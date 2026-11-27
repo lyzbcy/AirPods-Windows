@@ -23,7 +23,7 @@ assert.match(issue,/请确认/);
 assert.match(issue,/先在 Windows 声音设置确认耳机为默认输出并点「测试」[\s\S]*仅当这副耳机的播放项显示「已停用」时启用它[\s\S]*手动关开电脑蓝牙[\s\S]*只遗忘这副耳机并重新配对[\s\S]*重启电脑/);
 assert.match(issue,/新款型号连接问题/);
 assert.match(html,/\.orb\.warn\{/);
-assert.match(html,/\.st\.warn\{/);
+assert.match(html,/\.st\.warn \.dot\{/);
 assert.doesNotMatch(issue,/AirPods 5 等新款/);
 assert.match(html,/AirPods 4\/5、Pro 3：开盖、耳机留在盒内，轻敲盒正面两下至白灯闪烁/);
 assert.match(html,/id="micPicker"/);

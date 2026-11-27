@@ -3,7 +3,9 @@ import subprocess,sys
 sys.stdout.reconfigure(encoding='utf-8')
 ROOT=Path(__file__).resolve().parents[1]
 source=(ROOT/'airpods_buddy.ahk').read_text(encoding='utf-8-sig')
-names=['DoAction','BeginDeviceOp','OpCurrent','SetOpState','CanRoute','ProbeDeviceRender','StateProbeCurrent','FindDevByName','ValidEndpointId','AtomicWriteText','SavePriority','LoadPriority','SettingRead','SettingWrite','MicPreferenceSet','MicModeGet','MicModeSet','Join','SortDevices','DevLess','DeviceSortKey','IsAppleDevice','DeviceAudioState','DeviceProgressJson','BuildDevicesJson','StartLinkVerify','StartDownVerify','DeviceKey','DeviceLabel','JsonStr','FinishBluetoothAction','DaysSince','ValidBridgeArgs','AutostartEnabled','AutostartSet','WatchAudioRoutes']
+# The background-job library is read as well, for the progress forwarding it owns.
+source+=(ROOT/'lib/BackgroundJobs.ahk').read_text(encoding='utf-8-sig')
+names=['DoAction','BeginDeviceOp','OpCurrent','SetOpState','CanRoute','ProbeDeviceRender','StateProbeCurrent','FindDevByName','ValidEndpointId','AtomicWriteText','SavePriority','LoadPriority','SettingRead','SettingWrite','MicPreferenceSet','MicModeGet','MicModeSet','Join','SortDevices','DevLess','DeviceSortKey','IsAppleDevice','DeviceAudioState','DeviceProgressJson','BuildDevicesJson','StartLinkVerify','StartDownVerify','DeviceKey','DeviceLabel','JsonStr','FinishBluetoothAction','DaysSince','ValidBridgeArgs','AutostartEnabled','AutostartSet','WatchAudioRoutes','FinishWPodsSetup','JobProgressJson']
 body=r'''
 #Requires AutoHotkey v2.0
 #SingleInstance Off
@@ -19,6 +21,7 @@ linkStarts := 0, downStarts := 0
 deviceOps := Map(), operationSerial := 0, routeOwner := 0, actionEpoch := 0, pendingRetryDisconnect := 0
 petStates := []
 workerFails := true, petFails := false
+wpodsSetupBusy := false, wpodsSetupJob := 0, lastEventData := ""
 devices := [{name:"A",info:Buffer(560)}]
 result := DoAction("A", "connect")
 Check("backend_exception_returns_failure", result = "fail")
@@ -165,6 +168,16 @@ Check("mic_mode_bridge_only_accepts_fixed_choices", ValidBridgeArgs("getmicmode"
 Check("wpods_guide_only_fixed_read_and_link", ValidBridgeArgs("getwpodsstatus", ["getwpodsstatus","1",""]) && ValidBridgeArgs("openwpodsguide", ["openwpodsguide","1",""]) && ValidBridgeArgs("openwpodsdownload", ["openwpodsdownload","1",""]) && !ValidBridgeArgs("openwpodsdownload", ["openwpodsdownload","1","evil"]) && !ValidBridgeArgs("openwpodsguide", ["openwpodsguide","1","other"]))
 Check("advanced_status_read_only_bridge_accepts_no_argument", ValidBridgeArgs("advancedstatus", ["advancedstatus","1",""]))
 Check("window_shape_accepts_only_three_named_modes", ValidBridgeArgs("windowshape", ["windowshape","1","closed"]) && ValidBridgeArgs("windowshape", ["windowshape","1","open"]) && ValidBridgeArgs("windowshape", ["windowshape","1","modal"]) && !ValidBridgeArgs("windowshape", ["windowshape","1","0-0 W99999 H99999"]))
+Check("lid_clip_accepts_only_a_bounded_integer_top", ValidBridgeArgs("windowshape", ["windowshape","1","lid0"]) && ValidBridgeArgs("windowshape", ["windowshape","1","lid108"]) && !ValidBridgeArgs("windowshape", ["windowshape","1","lid109"]) && !ValidBridgeArgs("windowshape", ["windowshape","1","lid-5"]) && !ValidBridgeArgs("windowshape", ["windowshape","1","lid5x"]))
+Check("setup_bridge_takes_no_arguments_at_all", ValidBridgeArgs("wpodssetup", ["wpodssetup","1",""]) && ValidBridgeArgs("wpodssetupcancel", ["wpodssetupcancel","1",""]) && !ValidBridgeArgs("wpodssetup", ["wpodssetup","1","https://evil.invalid/a.exe"]) && !ValidBridgeArgs("wpodssetupcancel", ["wpodssetupcancel","1","x"]))
+Check("job_progress_forwards_only_fixed_keys_and_tokens", JobProgressJson("phase=install`ndetail=installer`nservice=running`nelapsed=42`ncmd=calc.exe`nbytes=abc`n") = '{"phase":"install","detail":"installer","service":"running","elapsed":42}')
+Check("job_progress_cannot_carry_script", JobProgressJson("phase=download`nline=`");alert(1)`n") = '{"phase":"download"}')
+wpodsSetupBusy := true, wpodsSetupJob := 1
+FinishWPodsSetup(Map("status","fail","phase","download","code","hash","error","C:\Users\someone\private"), 0)
+Check("setup_result_event_carries_tokens_only_and_clears_busy", lastEventData = '{"status":"fail","phase":"download","code":"hash"}' && !wpodsSetupBusy && wpodsSetupJob = 0 && routeEvents[routeEvents.Length] = "setupdone")
+FinishWPodsSetup(Map("status","not a status","phase","x y","code",";drop table"), 0)
+Check("setup_result_event_rejects_odd_values", lastEventData = '{"status":"fail"}')
+
 Check("bridge_address_not_name", ValidBridgeArgs("connect", ["connect","1","001122334455"]) && !ValidBridgeArgs("connect", ["connect","1","Same"]))
 Check("invalid_date_falls_back", DaysSince("garbage") = 999 && DaysSince("20261399999999") = 999)
 Check("calendar_day_arithmetic", DaysSince(DateAdd(A_Now, -16, "days")) = 16)
@@ -302,8 +315,8 @@ PetSchedule(state, *) {
         throw Error("injected pet display failure")
 }
 PushEvent(event, data) {
-    global routeEvents
-    routeEvents.Push(event)
+    global routeEvents, lastEventData
+    routeEvents.Push(event), lastEventData := data
 }
 LinkVerifyTick(*) {
     global linkStarts

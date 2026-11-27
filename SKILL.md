@@ -18,8 +18,8 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 
 ## 目录地图
 - `airpods_buddy.ahk`：Windows 主程序——托盘、窗口、RPC、每设备状态机、设置；`APP_VERSION` 是版本唯一字段。
-- `lib/`：`AudioRouting.ahk`（默认设备路由）、`Diagnostics.ahk`（脱敏日志、设备发现、导出）、`BackgroundJobs.ahk`（子进程作业）、`AgentHelp.ahk`（Agent 并排窗口）、`TrayPopup.ahk`（托盘快捷弹层）、`WebView2/`、`Promise.ahk`、`ComVar.ahk`。
-- `scripts/`：`KsBluetooth.cs/.psm1`（KS 后端）、`background-worker.ps1`（阻塞调用子进程）、`UpdateCore.psm1` + `update-swap.ps1`（更新事务）、`RepairCore.psm1`（端点只读诊断与显式修复）、`build-deploy.ps1`（构建 / 事务部署）、`ui_fixture_shots.py`（无头截图核对排版）、`package-windows-release.py`（发布打包校验）、`release-precheck.py` / `strict_gate.py`（发版门禁）、`release_downloads.py`（下载趋势）；独立 `probe-os-battery.ps1` / `BatteryObservation.psm1`（精确目标只读系统电量属性，未嵌入主程序）。
+- `lib/`：`AudioRouting.ahk`（默认设备路由）、`Diagnostics.ahk`（脱敏日志、设备发现、导出）、`BackgroundJobs.ahk`（子进程作业，可把 worker 写的进度文件转发成页面事件）、`WPodsStereoCapture.ahk`（外部 WPods 端点的只读识别与适用系统判断）、`AgentHelp.ahk`（Agent 并排窗口）、`TrayPopup.ahk`（托盘快捷弹层）、`WebView2/`、`Promise.ahk`、`ComVar.ahk`。
+- `scripts/`：`KsBluetooth.cs/.psm1`（KS 后端）、`background-worker.ps1`（阻塞调用子进程）、`UpdateCore.psm1` + `update-swap.ps1`（更新事务）、`RepairCore.psm1`（端点只读诊断与显式修复）、`build-deploy.ps1`（构建 / 事务部署）、`WPodsSetup.psm1`（固定版本下载、校验、启动并等待官方安装器；当前目标是 WPods 0.4.4）、`ui_fixture_shots.py`（无头截图核对排版）、`ui_geometry_check.py`（两态几何、点击与通话麦向导）、`ui_case_motion_check.py`（开合动效逐帧）、`package-windows-release.py`（发布打包校验）、`release-precheck.py` / `strict_gate.py`（发版门禁）、`release_downloads.py`（下载趋势）；独立 `probe-os-battery.ps1` / `BatteryObservation.psm1`（精确目标只读系统电量属性，未嵌入主程序）。
 - `webui/`：`index.html`（整窗开盒 UI）、`pet.html`（右下角小精灵）、`tray.html`（托盘弹层）、`agent.html`（Agent 窗口）、`assets/`。
 - `assets/`：`airpods-brand.png/.ico`（程序、窗口、托盘同源图标）、`brand-tray-*.ico`、`make_brand_tray_icons.py`、`align_pet_sheets.py`。
 - `tests/`：离线套件。`verification/`：本机原始验收证据，不提交，只上传脱敏回执。
@@ -40,6 +40,8 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 6. 测试与构建：`python tests/run_suite.py --output <私有临时结果目录>`，串行、低负载、不连真机。页面改动后先跑 `powershell -NoProfile -ExecutionPolicy Bypass -File webui/build_ui.ps1`，再用 `python scripts/ui_fixture_shots.py --output <仓库外目录> --poster` 无头截图看排版（离线测试只管逻辑，不管布局；`--poster` 额外导出降噪说明的分享长图），然后 `scripts/build-deploy.ps1`；加 `-Deploy -Destination <实际安装目录>` 才替换本机安装（事务替换 + 健康回执 + 保留回退）。夜间不默认替换用户正在运行的安装。bat 文件保持 CRLF 与纯 ASCII。
 7. 文档同生命周期：改设计必须同步模块文档、`CHANGELOG.md`、`docs/roadmap.md`；单份文档超过 300 行就拆；进度和待办只写在 `docs/roadmap.md`。
 8. 隐私：设备地址、端点/容器、名字、路径、令牌、密钥都不进公开资料和远端；原始日志、聊天缓存、用户截图留在受控本机。仓库是公开的：`AGENTS.md` 在远端只是一份简短的英文协作指南，工作区里的完整版含所有者的内部工作说明，提交前运行 `python scripts/stage_public_agents.py`，不要让 `git add -A` 把工作区版本带上去。
+9. 多会话并行：同一仓库同时有多个 Agent 会话时，每个会话用自己的 git worktree 和分支，不共用一个工作树，也不往别人的工作树写。合并时先给另两方做只读快照提交，再做真实 `git merge`；任何一方的 `AGENTS.md` 本地版本都不进提交。2026-11-27 实际发生过三方并行，做法见 docs/15 §13。
+10. 单独测试 `lib/` 里的函数时，库引用的每个主程序函数（例如 `Join`、`PushEvent`）都要在测试脚本里放桩，否则加载阶段会弹警告框、在管道里表现为静默退出或挂起。见 docs/15 §10。
 
 手动重连维护经验：Windows connected/ready 不能证明实际有声，已连状态也应保留显式恢复入口；串行断开→核实→连接必须绑定同目标、设备代次及用户操作序号，失败停止，不做被动自动重连。见 [docs/09](docs/09-Windows连接方案选型.md)。
 
@@ -69,12 +71,12 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 | 一键连接（KS） | 已实现；AirPods 冷连接在通用 USB 适配器上 4 次成功（独立实验 1 次 + 已安装产品 3 次），用户实听确认 1 次。1.9.41 复测两轮完整通过，第 3 轮失败；其他型号未验收 | `scripts/KsBluetooth.cs`、[docs/09](docs/09-Windows连接方案选型.md) | `tests/ks_backend_test.ps1`、`tests/ks_retry_behavior.py` |
 | 通话与麦克风 | 部分实现：默认不切麦、通话中不做播放探测；10 秒真机录音会话验证 1 次。长时通话、多应用争用未验收 | `lib/AudioRouting.ahk`、[docs/11](docs/11-通话音频与麦克风.md) | `tests/call_audio_test.py` |
 | 降噪 / 通透 / 自适应 | 未实现。调研确认 Windows 微软蓝牙栈的用户态打不开 AAP 的 L2CAP 通道，所有竞品都靠内核驱动；实验室只有协议与 UI 门控 | `beta/`、[docs/13](docs/13-AAP实验版.md)、[docs/14](docs/14-竞品对标与高级能力路线.md) | `dotnet run --project beta/tests -c Release`（3115 项） |
-| 高音质耳机麦 | Win11 外部方案单次真机通过；1.9.51 候选支持显式开启的 WPods A2DP 输入，精确匹配、失败不切免提，不安装驱动；集成版真机待测 | `lib/WPodsStereoCapture.ahk`、[docs/11](docs/11-通话音频与麦克风.md) | `tests/wpods_stereo_capture_test.ahk` |
+| 高音质耳机麦 | 过渡路线：单一入口 + 一键安装框架（1.9.59，固定目标 WPods 0.4.4），精确匹配、失败不切免提；Win11 外部方案单次真机通过，集成版未测。所有者 2026-11-27 调整为直接使用 usbip-win2、不依赖 WPods，本路线待替换 | `lib/WPodsStereoCapture.ahk`、`scripts/WPodsSetup.psm1`、[docs/11](11-通话音频与麦克风.md) | `tests/wpods_stereo_capture_test.ahk`、`tests/wpods_setup_test.ps1`、`scripts/ui_geometry_check.py` |
 | 自动更新 | 已实现：每日首次查新、点击强制查新、绑定目标、SHA-256、事务替换、健康回执、失败回退；新版确认后只留最近几份回退（1.9.39 起，尚待真实升级验收） | `scripts/UpdateCore.psm1`、[docs/08](docs/08-更新与后台任务.md) | `tests/update_health_test.ps1`（8 项） |
 | 日志与排障模式 | 已实现：队列、批写、轮转、七天、脱敏、详细开关 | `lib/Diagnostics.ahk`、[docs/10](docs/10-诊断日志与隐私.md) | `tests/diagnostics_test.py`、`tests/standards_logging_test.py` |
 | 反馈 | 已实现：企业微信机器人直发文本 + 日志附件，用户勾选才附日志；未配置通道时走 GitHub / 复制。「遇到问题反馈」是主窗口左栏、失败面板和托盘菜单里的一级入口 | `airpods_buddy.ahk`、`webui/index.html`、`webui/tray.html` | `tests/feedback_consent_test.py`、`tests/rpc_test.cjs`、`tests/tray_popup_test.cjs` |
 | 求好评 | 已实现：第 10 次成功连接触发，之后每 50 次；关闭后 15 天内不再弹 | `airpods_buddy.ahk` | `tests/run_behavior.py`（7 项） |
-| 界面 / 小精灵 / 托盘 | 已实现：整窗开盒、四套 7×7 精灵、托盘快捷弹层与悬浮卡 | `webui/`、`lib/TrayPopup.ahk` | `tests/rpc_test.cjs`、`tests/pet_popup_test.cjs`、`tests/tray_popup_test.cjs` |
+| 界面 / 小精灵 / 托盘 | 已实现：整窗开盒（1.9.59 起为真实转轴，原生裁剪逐帧跟随）、四套 7×7 精灵、托盘快捷弹层与悬浮卡；真机窗口未验 | `webui/`、`lib/TrayPopup.ahk`、[docs/16](16-视觉与设计规范.md) | `tests/rpc_test.cjs`、`tests/pet_popup_test.cjs`、`tests/tray_popup_test.cjs`、`scripts/ui_geometry_check.py`、`scripts/ui_case_motion_check.py` |
 | AI-Native | 已实现：Agent 并排窗口与接口说明 | `AI_NATIVE.md`、`webui/agent.html` | `tests/agent_help_test.cjs` |
 | 软件中心适配 | 产品 ID `airpods-buddy`、便携 ZIP；描述文件在根目录。权威软件中心工程严格自查 36 项通过；生产 scanInstalled 补搜受管目录；在内存删除关联/来源/回执后恢复 1.9.50 真实路径，状态文件不变，不伪造正式发行回执 | `launcher-adapter.json` | 启动器适配 Skill 的 `check_adapter.py --strict` |
 | 系统电量 | 独立工具已核对本机指定目标节点和容器均无值；主程序不展示；无扫描、无左右耳推断 | `scripts/probe-os-battery.ps1`、[docs/14](docs/14-竞品对标与高级能力路线.md) | `tests/os_battery_probe_test.ps1`（8 项） |
@@ -83,4 +85,4 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 未完成项：严格五轮冷连接与更多型号；长时通话稳定性；AAP 控制（等可信的已签名驱动通道）；立体声麦集成版真机验证；更新器的镜像下载线路；软件中心发布后目录/网页同步；公开发版需当次授权。
 
 ## 当前状态
-- 版本：源码候选 **1.9.56**（开盒动效及统一通话麦克风，已构建、未安装），本机运行 **1.9.50**，公开正式 **1.9.24**，实验室 **1.10.0-beta.3** ｜ 进度与待办详见 [docs/roadmap.md](docs/roadmap.md)，最近一轮见 [1.9.56 维护记录](reference/maintenance/maintenance-20261127-mic-return.md)。
+- 版本：源码候选 **1.9.59**（三条并行进度已合并，未构建、未安装），本机运行 **1.9.58**，公开正式 **1.9.24**，实验室 **1.10.0-beta.3** ｜ 进度与待办详见 [docs/roadmap.md](docs/roadmap.md)，最近一轮见 [合并记录](reference/maintenance/maintenance-20261127-merge.md)。产品方向已改为直接使用 usbip-win2、不依赖 WPods。
