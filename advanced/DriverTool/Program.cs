@@ -66,7 +66,7 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
         }
     }
     RecoveryOwner.RequireProtectedDirectory();
-    if (File.Exists(Path.Combine(RecoveryOwner.DirectoryPath, "adapter-recovery.json")))
+    if (File.Exists(Path.Combine(RecoveryOwner.DirectoryPath, "adapter-recovery.json")) || RecoveryOwner.HasVirtualJournal)
         throw new InvalidOperationException("Recover the previous adapter transaction first");
     using var client = args[0] == "radio-auto" ? InstalledUsbIpClient.Open() : null;
     using var watcher = await RecoveryOwner.StartWatcherAsync();
@@ -112,14 +112,16 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
             var serving = export.RunAsync(duration.Token);
             if (serving.IsCompleted) await serving;
             Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-export", port = export.Port, busId = "1-1" }));
-            int? virtualPort = null;
+            bool virtualCleanupRecorded = false;
             try
             {
                 if (client is not null)
                 {
+                    RecoveryOwner.RecordVirtualExport(export.Port);
+                    virtualCleanupRecorded = true;
                     using var attachDeadline = CancellationTokenSource.CreateLinkedTokenSource(duration.Token);
                     attachDeadline.CancelAfter(TimeSpan.FromSeconds(10));
-                    virtualPort = await client.AttachAsync(export.Port, attachDeadline.Token);
+                    int virtualPort = await client.AttachAsync(export.Port, attachDeadline.Token);
                     Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-attach", virtualPort }));
                 }
                 if (requestedMode is NoiseMode mode)
@@ -147,10 +149,10 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
             {
                 try
                 {
-                    if (client is not null && virtualPort is int attached)
+                    if (virtualCleanupRecorded)
                     {
                         using var detachDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-                        await client.DetachAsync(attached, detachDeadline.Token);
+                        await RecoveryOwner.RecoverVirtualAsync(detachDeadline.Token, client);
                     }
                 }
                 finally

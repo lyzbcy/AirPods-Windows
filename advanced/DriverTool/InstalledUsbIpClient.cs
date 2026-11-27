@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using Microsoft.Win32;
+using AirPodsBuddy.Transport;
 
 [SupportedOSPlatform("windows")]
 sealed class InstalledUsbIpClient : IDisposable
@@ -57,6 +58,15 @@ sealed class InstalledUsbIpClient : IDisposable
 
     public async Task DetachAsync(int port, CancellationToken cancellation) =>
         _ = await RunAsync(cancellation, "detach", "--port", Decimal(port));
+
+    public async Task DetachExportAsync(int tcpPort, CancellationToken cancellation)
+    {
+        string listing = await RunAsync(cancellation, "port");
+        int? attached = UsbIpPortListing.FindLoopback(listing, tcpPort);
+        if (attached is int port) await DetachAsync(port, cancellation);
+        if (UsbIpPortListing.FindLoopback(await RunAsync(cancellation, "port"), tcpPort) is not null)
+            throw new IOException("Expected USB/IP export is still attached");
+    }
 
     public async Task CheckAsync(CancellationToken cancellation)
     {

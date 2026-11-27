@@ -62,7 +62,43 @@ static class RecoveryOwner
     public static bool Recover()
     {
         RequireProtectedDirectory();
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            RecoverVirtualAsync(deadline.Token).GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // The physical journal must still be processed when virtual cleanup fails.
+            new AdapterBindingTransaction(DirectoryPath, new WindowsAdapterBindingBackend()).Recover();
+            throw;
+        }
         return new AdapterBindingTransaction(DirectoryPath, new WindowsAdapterBindingBackend()).Recover();
+    }
+
+    static string VirtualJournal => Path.Combine(DirectoryPath, "virtual-export.txt");
+
+    public static bool HasVirtualJournal => File.Exists(VirtualJournal);
+
+    public static void RecordVirtualExport(int tcpPort)
+    {
+        RequireProtectedDirectory();
+        if (tcpPort is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(tcpPort));
+        using var file = new FileStream(VirtualJournal, FileMode.CreateNew, FileAccess.Write,
+            FileShare.None, 4096, FileOptions.WriteThrough);
+        file.Write(System.Text.Encoding.ASCII.GetBytes(tcpPort.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        file.Flush(true);
+    }
+
+    public static async Task RecoverVirtualAsync(CancellationToken cancellation, InstalledUsbIpClient? existing = null)
+    {
+        if (!HasVirtualJournal) return;
+        if (new FileInfo(VirtualJournal).Length > 5 ||
+            !int.TryParse(File.ReadAllText(VirtualJournal), out int tcpPort) || tcpPort is < 1024 or > 65535)
+            throw new InvalidDataException("Invalid protected USB/IP cleanup record");
+        using var owned = existing is null ? InstalledUsbIpClient.Open() : null;
+        await (existing ?? owned!).DetachExportAsync(tcpPort, cancellation);
+        File.Delete(VirtualJournal);
     }
 
     public static async Task<Process> StartWatcherAsync()

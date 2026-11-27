@@ -598,6 +598,19 @@ using (var importer = new TcpClient())
 importStop.Cancel();
 await runningExport.WaitAsync(TimeSpan.FromSeconds(3));
 Check(importUsb.Disposed && importTarget.Current is null, "import_shutdown_disposes_physical_backend_and_revokes_target");
+string importedPortListing = "Imported USB devices\r\n" +
+    "Port 03: device in use at High Speed\r\n    -> usbip://127.0.0.1:32400/1-1\r\n" +
+    "Port 08: device in use at High Speed\r\n    -> usbip://127.0.0.1:3240/1-1\r\n" +
+    "Port 11: device in use at High Speed\r\n    -> usbip://127.0.0.1:3240/1-10\r\n";
+Check(UsbIpPortListing.FindLoopback(importedPortListing, 3240) == 8 &&
+    UsbIpPortListing.FindLoopback(importedPortListing, 9999) is null,
+    "virtual_cleanup_matches_tcp_port_and_bus_id_exactly");
+try
+{
+    UsbIpPortListing.FindLoopback(importedPortListing + "Port 12: device in use at High Speed\n -> usbip://127.0.0.1:3240/1-1", 3240);
+    throw new Exception("Ambiguous virtual cleanup accepted");
+}
+catch (InvalidDataException) { Check(true, "virtual_cleanup_refuses_ambiguous_port_ownership"); }
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeHciUsb : IUsbTransferDevice, IDisposable
