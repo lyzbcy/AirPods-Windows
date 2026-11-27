@@ -18,7 +18,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\EmbeddedRadioWorker.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.71"
+APP_VERSION   := "1.9.72"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -581,9 +581,23 @@ PetOnMsg(core, args) {
 }
 
 PetOpenRadioMenu() {
-    global petVisible
-    if IsSet(petVisible) && petVisible
+    global petVisible, myGui, wv
+    static settingsMenu := 0, showing := false
+    if !IsSet(petVisible) || !petVisible || showing
+        return
+    if RadioMenuAvailable() {
         ShowRadioMenu()
+        return
+    }
+    if !IsSet(myGui) || !IsObject(myGui) || !IsSet(wv) || !IsObject(wv)
+        return
+    if !settingsMenu {
+        settingsMenu := Menu()
+        settingsMenu.Add("降噪与高级控制", ShowAdvancedExplanation)
+    }
+    showing := true
+    try settingsMenu.Show()
+    finally showing := false
 }
 
 RadioMenuAvailable() {
