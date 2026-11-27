@@ -1,8 +1,7 @@
 #Requires AutoHotkey v2.0
 #Include RadioControlPipe.ahk
 
-; Owns one explicitly supplied diagnostic session. The application does not
-; start a driver takeover when opening the menu.
+; Presents a single verified worker session. Opening the menu only shows controls.
 class RadioQuickControl {
     title := "降噪与通透"
     hint := "等待耳机回报"
@@ -16,10 +15,11 @@ class RadioQuickControl {
     process := 0
     nextPoll := 0
 
-    __New(parent, nonce, pid, onAvailability := false, selectedTarget := "") {
+    __New(parent, nonce, pid, onAvailability := false, selectedTarget := "", onStopped := false) {
         this.parent := parent
         this.onAvailability := onAvailability
         this.selectedTarget := selectedTarget
+        this.onStopped := onStopped
         this.pipe := RadioControlPipe(nonce, pid)
         this.process := DllCall("kernel32\OpenProcess", "uint", 0x100000, "int", false, "uint", pid, "ptr")
         if !this.process
@@ -42,7 +42,8 @@ class RadioQuickControl {
 
     Poll() {
         try {
-            if DllCall("kernel32\WaitForSingleObject", "ptr", this.process, "uint", 0) != 258
+            exited := DllCall("kernel32\WaitForSingleObject", "ptr", this.process, "uint", 0) != 258
+            if exited && this.stage != "greeting"
                 return this.Stop()
             if this.stage = "connection" {
                 if !this.pipe.TryConnect() {
@@ -60,10 +61,15 @@ class RadioQuickControl {
             if A_TickCount >= this.deadline
                 return this.Stop()
             record := this.pipe.Read()
-            if record = ""
+            if record = "" {
+                if exited
+                    this.Stop()
                 return
+            }
             switch this.stage {
                 case "greeting":
+                    if RegExMatch(record, '\A\{"operation":"radio-startup","state":"(RecoveryRequired|RecoveryUnavailable|TargetAbsent|AmbiguousTarget|UnsupportedRadio)"\}\z', &failure)
+                        return this.Stop(failure[1])
                     if this.selectedTarget != "" && record = '{"operation":"radio-session","state":"select-target"}' {
                         this.pipe.SelectTarget(this.selectedTarget)
                         this.selectedTarget := ""
@@ -153,7 +159,7 @@ class RadioQuickControl {
         return true
     }
 
-    Stop(*) {
+    Stop(reason := "Closed", *) {
         if this.stage = "closed"
             return
         if this.HasOwnProp("tick") {
@@ -171,6 +177,8 @@ class RadioQuickControl {
             DllCall("kernel32\CloseHandle", "ptr", this.process)
             this.process := 0
         }
+        if this.onStopped
+            try this.onStopped.Call(reason)
     }
 
     NotifyAvailability(available) {

@@ -15,9 +15,10 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\AgentHelp.ahk
 #Include lib\TrayPopup.ahk
 #Include lib\RadioQuickControl.ahk
+#Include lib\EmbeddedRadioWorker.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.67"
+APP_VERSION   := "1.9.68"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -598,6 +599,38 @@ ShowRadioMenu() {
     trayRadioSession.ShowAt(pointer.x, pointer.y)
 }
 
+StartEmbeddedRadioSession(key) {
+    global trayRadioSession
+    static starting := false
+    if starting || (IsSet(trayRadioSession) && trayRadioSession.stage != "closed")
+        return "Busy"
+    if !EmbeddedRadioWorker.Available()
+        return "MissingWorker"
+    if !A_IsAdmin
+        return "AdministratorRequired"
+    dev := FindDevByName(key)
+    if !dev || DeviceKey(dev) != key || !dev.connected || !IsAppleDevice(dev.name)
+        return "TargetAbsent"
+    starting := true
+    try {
+        nonce := NewResourceRunId()
+        pid := EmbeddedRadioWorker.Start(nonce, DllCall("GetCurrentProcessId", "uint"))
+        trayRadioSession := RadioQuickControl(A_TrayMenu, nonce, pid,
+            available => PushEvent("radiomenu", available ? "true" : "false"), key,
+            reason => PushEvent("radiostopped", JsonStr(reason)))
+        return "Starting"
+    } catch {
+        LogMsg("Embedded radio worker could not start", "WARN")
+        return "LaunchFailed"
+    } finally starting := false
+}
+
+StopEmbeddedRadioSession(*) {
+    global trayRadioSession
+    if IsSet(trayRadioSession)
+        trayRadioSession.Stop()
+}
+
 PetApply(state, detail := "") {
     global petWv, petReady, petPending
     if (!IsSet(petReady) || !petReady) {
@@ -1098,11 +1131,11 @@ if A_Args.Length = 3 && A_Args[1] = "/radio-session" {
     try {
         trayRadioSession := RadioQuickControl(A_TrayMenu, A_Args[2], Integer(A_Args[3]),
             available => PushEvent("radiomenu", available ? "true" : "false"))
-        OnExit(ObjBindMethod(trayRadioSession, "Stop"))
     } catch {
         LogMsg("Could not initialize the supplied radio control session", "WARN")
     }
 }
+OnExit(StopEmbeddedRadioSession)
 try {
     A_TrayMenu.Default := trayToggleName   ; 单击左键即触发，右键才弹菜单
     A_TrayMenu.ClickCount := 1   ; v2 属性名是 ClickCount；v1 的 Click 会被当普通属性静默赋值（左键单击失效根因，v1.8.1 修复）
@@ -1913,6 +1946,8 @@ WebMessageHandler(core, args) {
         case "advancedstatus":    Reply(id, FileExist(AdvancedLabPath()) ? "true" : "false")
         case "openadvanced":      Reply(id, OpenAdvancedControl() ? "true" : "false")
         case "radiomenustatus":    Reply(id, RadioMenuAvailable() ? "true" : "false")
+        case "radioworker":        Reply(id, EmbeddedRadioWorker.Available() ? "true" : "false")
+        case "startembeddedradio": Reply(id, JsonStr(StartEmbeddedRadioSession(arg1)))
         case "radiomenu":
             available := RadioMenuAvailable()
             if available
@@ -2769,8 +2804,10 @@ ValidBridgeArgs(cmd, parts) {
     argc := parts.Length - 2
     if (argc = 1 && parts[3] = "")
         argc := 0
-    if cmd = "usbipstatus" || cmd = "radiomenustatus" || cmd = "radiomenu"
+    if cmd = "usbipstatus" || cmd = "radiomenustatus" || cmd = "radiomenu" || cmd = "radioworker"
         return argc = 0
+    if cmd = "startembeddedradio"
+        return argc = 1 && RegExMatch(parts[3], "\A[0-9A-F]{12}\z") != 0
     if cmd = "setprio" {
         if (argc > 128)
             return false

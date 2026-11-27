@@ -99,8 +99,12 @@ fixed-length selection frame before any driver operation. The desktop checks
 the worker PID before answering. A failed recovery or device preflight returns
 only a fixed startup status and exits. After a successful selection the pipe
 becomes the existing control stream when the AAP channel opens. This protocol
-is exercised by the AutoHotkey menu test. Normal application startup still
-needs a worker launcher, and split-token UAC has yet to be validated.
+is exercised by the AutoHotkey menu test. The bundled desktop launcher is
+available through the explicit advanced-panel action in 1.9.68 when the app
+runs as an administrator. It verifies the embedded file and the protected
+Program Files copy, starts it with a dedicated runtime cache and explicit
+environment, and tracks the PID it started. Split-token UAC launch and
+physical Bluetooth recovery have yet to be validated.
 
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 

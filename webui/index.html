@@ -872,6 +872,7 @@
       <div><button class="btn" id="usbipInstall" hidden onclick="installUsbIp()">安装内置 USB/IP 驱动</button></div>
       <span id="radioMenuState" role="status"></span>
       <div><button class="btn" id="radioMenu" hidden onclick="openRadioMenu()">调整降噪与通透</button></div>
+      <div><button class="btn" id="radioStart" hidden onclick="startRadioControl()">启动降噪控制</button></div>
     </div>
 
     <ol class="flow" aria-label="降噪与通透的驱动说明">
@@ -1076,6 +1077,7 @@ function rpc(cmd,...args){
 window.__rpc=(id,data)=>{const p=pending[id];if(p){clearTimeout(p.timer);delete pending[id];p.resolve(data)}};
 window.__event=(name,data)=>{
   if(name==='radiomenu'){setRadioMenuState(data===true);return}
+  if(name==='radiostopped'){setRadioStartState(data);return}
   if(name==='usbipdone'){finishUsbIp(data);return}if(name==='update')showUpdate(data);if(name==='starask')showStarAsk();
   if(name==='setupprogress')onSetupProgress(data);if(name==='setupdone')onSetupDone(data);
   if(name==='toast')toast(data);if(name==='audioheld')onAudioHeld(data);
@@ -1766,16 +1768,40 @@ function finishUsbIp(d){
   usbIpInstalling=false;
   refreshUsbIpStatus(['installed','existing'].includes(d?.code)?'':messages[d?.code]||'安装任务未完成。');
 }
-let radioMenuRevision=0;
+let radioMenuRevision=0,radioBundleAvailable=false,radioStarting=false;
 function setRadioMenuState(available){
   ++radioMenuRevision;
   document.getElementById('radioMenu').hidden=!available;
-  document.getElementById('radioMenuState').textContent=available?'耳机控制通道已连接。':'当前没有可用的耳机控制会话。';
+  if(available)radioStarting=false;
+  const canStart=radioBundleAvailable&&!available;
+  document.getElementById('radioStart').hidden=!canStart;
+  document.getElementById('radioStart').disabled=radioStarting;
+  document.getElementById('radioMenuState').textContent=available?'耳机控制通道已连接。':
+    radioStarting?'正在等待耳机控制通道…':canStart?'启动时蓝牙可能短暂断开。':'当前没有可用的耳机控制会话。';
 }
 async function refreshRadioMenu(){
   const revision=++radioMenuRevision;
-  const available=await rpc('radiomenustatus').catch(()=>false);
+  const [available,bundled]=await Promise.all([rpc('radiomenustatus').catch(()=>false),rpc('radioworker').catch(()=>false)]);
+  radioBundleAvailable=bundled===true;
   if(revision===radioMenuRevision)setRadioMenuState(available===true);
+}
+function setRadioStartState(result){
+  radioStarting=result==='Starting'||result==='Busy';
+  setRadioMenuState(false);
+  const messages={AdministratorRequired:'请以管理员身份打开小助手，再启动降噪控制。',
+    TargetAbsent:'请先选中并连接 AirPods。',AmbiguousTarget:'无法确认选中耳机使用的蓝牙适配器。',
+    UnsupportedRadio:'选中耳机的蓝牙适配器尚不可用。',RecoveryRequired:'上次蓝牙驱动尚待恢复，请先恢复适配器。',
+    RecoveryUnavailable:'无法确认蓝牙驱动恢复状态。',MissingWorker:'当前版本未内置控制组件。',
+    LaunchFailed:'控制组件未能启动。',Closed:'耳机控制会话已结束。'};
+  if(messages[result])document.getElementById('radioMenuState').textContent=messages[result];
+}
+async function startRadioControl(){
+  const t=orbTarget();
+  if(!t?.apple||!t.connected)return setRadioStartState('TargetAbsent');
+  setRadioStartState('Starting');
+  const revision=radioMenuRevision;
+  const result=await rpc('startembeddedradio',t.id).catch(()=> 'LaunchFailed');
+  if(revision===radioMenuRevision)setRadioStartState(result);
 }
 async function openRadioMenu(){
   if(await rpc('radiomenu').catch(()=>false)!==true)refreshRadioMenu();

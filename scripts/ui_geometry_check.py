@@ -303,6 +303,8 @@ with sync_playwright() as pw:
             if(cmd==='usbipstatus')return usbIpFixture;
             if(cmd==='usbipavailable')return true;
             if(cmd==='usbipsetup'){calls.push([cmd]);return 'started'}
+            if(cmd==='radioworker')return true;
+            if(cmd==='startembeddedradio'){calls.push([cmd,...args]);return 'Starting'}
             if(cmd==='radiomenustatus')return radioMenuFixture;
             if(cmd==='radiomenu'){calls.push([cmd]);return radioMenuFixture}
             return previousRpc(cmd,...args);
@@ -326,7 +328,13 @@ with sync_playwright() as pw:
         page.wait_for_function("()=>calls.some(c=>c[0]==='radiomenu')")
         page.evaluate("()=>{radioMenuFixture=false;window.__event('radiomenu',false)}")
         ok('advanced_menu_opens_for_a_live_session_and_hides_on_close',
-           not page.locator('#radioMenu').is_visible() and '没有可用' in page.locator('#radioMenuState').inner_text())
+           not page.locator('#radioMenu').is_visible() and page.locator('#radioStart').is_visible())
+        page.evaluate("""()=>{devices=[{id:'020000000001',apple:true,connected:true}];selectedDeviceId='020000000001'}""")
+        page.locator('#radioStart').click()
+        page.wait_for_function("()=>calls.some(c=>c[0]==='startembeddedradio'&&c[1]==='020000000001')")
+        page.evaluate("()=>window.__event('radiostopped','RecoveryRequired')")
+        ok('advanced_start_uses_the_selected_peer_and_reports_pending_recovery',
+           not page.locator('#radioStart').is_disabled() and '尚待恢复' in page.locator('#radioMenuState').inner_text())
         assert not errors,errors
     finally:
         browser.close()
