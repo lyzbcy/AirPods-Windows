@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AirPodsBuddy.Transport;
+using AirPodsBuddy.Beta;
 
 // No device identifier is printed or put in a process command line. No automatic
 // radio discovery occurs. Recovery uses only the fixed administrator-owned journal.
@@ -24,12 +25,15 @@ if (args.Length == 3 && args[0] == "watch" && int.TryParse(args[1], out int pare
     await RecoveryOwner.WatchAsync(parentId, startTicks);
     return;
 }
-if (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe" or "radio-export")
+if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
+    (args.Length is >= 1 and <= 3 && args[0] == "radio-export"))
 {
     string radio = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
         ?? throw new ArgumentException("An exact owner-selected USB radio is required");
     AdapterDriverBinding.Validate(radio, "winusb.inf");
     byte[]? target = null;
+    NoiseMode? requestedMode = null;
+    byte? requestedLevel = null;
     if (args[0] == "radio-export")
     {
         string address = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_TARGET")
@@ -37,6 +41,21 @@ if (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe" or "radi
         target = Convert.FromHexString(address);
         Array.Reverse(target); // Windows displays the address in reverse HCI wire order.
         _ = new HciTargetLink(target);
+        if (args.Length >= 2)
+            requestedMode = args[1] switch
+            {
+                "anc" => NoiseMode.Anc,
+                "transparency" => NoiseMode.Transparency,
+                "adaptive" => NoiseMode.Adaptive,
+                "off" => NoiseMode.Off,
+                _ => throw new ArgumentException("Expected anc, transparency, adaptive or off")
+            };
+        if (args.Length == 3)
+        {
+            if (requestedMode != NoiseMode.Adaptive || !byte.TryParse(args[2], out byte level) || level > 100)
+                throw new ArgumentException("Only adaptive accepts a level from 0 to 100");
+            requestedLevel = level;
+        }
     }
     RecoveryOwner.RequireProtectedDirectory();
     if (File.Exists(Path.Combine(RecoveryOwner.DirectoryPath, "adapter-recovery.json")))
@@ -68,17 +87,50 @@ if (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe" or "radi
                 description = radioUsb.ReadExportDescription();
                 _ = radioUsb.ReadHciEndpoints();
             }
+            var firstImport = new TaskCompletionSource<HciUsbBridge>(TaskCreationOptions.RunContinuationsAsynchronously);
             var export = new UsbIpExportServer(description.Device, description.Interfaces, () =>
             {
                 var usb = new WinUsbRadio(path);
-                try { return new HciUsbBridge(usb, usb.ReadHciEndpoints(), new HciTargetLink(target)); }
+                try
+                {
+                    var bridge = new HciUsbBridge(usb, usb.ReadHciEndpoints(), new HciTargetLink(target));
+                    firstImport.TrySetResult(bridge);
+                    return bridge;
+                }
                 catch { usb.Dispose(); throw; }
             });
             using var duration = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             var serving = export.RunAsync(duration.Token);
             if (serving.IsCompleted) await serving;
             Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-export", port = export.Port, busId = "1-1" }));
-            await serving;
+            try
+            {
+                if (requestedMode is NoiseMode mode)
+                {
+                    var bridge = await firstImport.Task.WaitAsync(duration.Token);
+                    await bridge.WaitForControlReadyAsync(duration.Token);
+                    // Diagnostic reservation for a single channel. The bridge
+                    // checks for Windows selecting this CID while forwarding.
+                    await using var aap = await bridge.OpenAapAsync(0x1001, 0xff00, 253, 254, 255,
+                        TimeSpan.FromSeconds(8), duration.Token);
+                    var observed = await aap.ChangeNoiseAsync(mode, TimeSpan.FromSeconds(5));
+                    byte? observedLevel = null;
+                    if (requestedLevel is byte level && observed == NoiseMode.Adaptive)
+                        observedLevel = await aap.ChangeAdaptiveLevelAsync(level, TimeSpan.FromSeconds(5));
+                    Console.WriteLine(JsonSerializer.Serialize(new
+                    {
+                        operation = "radio-control", requestedMode = mode.ToString(), observedMode = observed.ToString(),
+                        requestedLevel, observedLevel,
+                        matched = observed == mode && requestedLevel == observedLevel
+                    }));
+                }
+                else await serving;
+            }
+            finally
+            {
+                duration.Cancel();
+                await serving;
+            }
         }
     }
     finally
@@ -89,7 +141,7 @@ if (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe" or "radi
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover | binding-roundtrip | radio-probe | radio-export | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover | binding-roundtrip | radio-probe | radio-export [mode [level]] | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);

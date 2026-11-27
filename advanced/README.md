@@ -9,6 +9,15 @@ exits. A pending recovery journal prevents takeover. Native export and Windows
 virtual enumeration are still unverified. The loopback TCP test uses a
 synthetic physical backend and exercises the real import and release paths.
 
+With `radio-export anc`, `radio-export transparency`, `radio-export adaptive 55`,
+or `radio-export off`, the diagnostic waits for the first import and selected
+encrypted link, then reports requested and observed values separately. The
+adaptive level is sent only after the peer reports Adaptive mode. The operator
+must attach the local export with the installed USB/IP client. The diagnostic
+is bounded by the export deadline and uses reserved signaling IDs and one
+diagnostic CID. That reservation is still subject to Windows collision
+detection and has not been tested on hardware.
+
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
 Build and run the transport tests with a .NET 8 SDK.

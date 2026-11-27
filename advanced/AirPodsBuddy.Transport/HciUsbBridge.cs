@@ -44,6 +44,24 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
 
     public bool Faulted { get { lock (gate) return faulted; } }
 
+    public async Task WaitForControlReadyAsync(CancellationToken cancellation)
+    {
+        while (true)
+        {
+            Task changed;
+            lock (gate)
+            {
+                DemandActive();
+                if (untrackedWrites)
+                    throw new IOException("The controller sent ACL data before buffer capacity could be observed");
+                if (credits is not null && aclPacketLength != 0 && target.Current is not null)
+                    return;
+                changed = progress.Task;
+            }
+            await changed.WaitAsync(cancellation);
+        }
+    }
+
     public async Task<AirPodsBuddy.Beta.Session> OpenAapAsync(ushort psm, ushort localChannel,
         byte connectId, byte configureId, byte disconnectId, TimeSpan timeout, CancellationToken cancellation)
     {
@@ -145,7 +163,11 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
                     lock (gate)
                     {
                         DemandActive();
-                        if (credits is null) untrackedWrites = true;
+                        if (credits is null && !untrackedWrites)
+                        {
+                            untrackedWrites = true;
+                            Pulse();
+                        }
                         routed = router?.Route(request.Payload, windowsToController: true) ?? new([request.Payload], []);
                     }
                     await SendPacketsAsync(request, routed.Forward, AclSender.Windows, null, cancellation);

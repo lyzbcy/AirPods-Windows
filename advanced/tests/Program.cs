@@ -518,10 +518,14 @@ Check(firstControl.State == L2capChannelState.Closed && !bootstrap.Faulted,
 var appTarget = new HciTargetLink(Convert.FromHexString("060504030201"));
 var appUsb = new FakeHciUsb();
 var appBridge = new HciUsbBridge(appUsb, new HciUsbEndpoints(2, 2, 1), appTarget);
+var appReady = appBridge.WaitForControlReadyAsync(usbDeadline.Token);
 appUsb.Reads.Enqueue(Convert.FromHexString("0E0B010510001B00400A000200"));
 appUsb.Reads.Enqueue(targetConnected);
 await appBridge.TransferAsync(usbEvent, usbDeadline.Token);
+Check(!appReady.IsCompleted, "readiness_waits_for_the_selected_link_even_after_receiving_buffer_capacity");
 await appBridge.TransferAsync(usbEvent, usbDeadline.Token);
+await appReady;
+Check(appTarget.Current.HasValue, "readiness_wakes_after_the_selected_encrypted_link_is_observed");
 var beginAap = appBridge.OpenAapAsync(0x1001, 0x43, 7, 8, 9, TimeSpan.FromSeconds(2), usbDeadline.Token);
 Check(!beginAap.IsCompleted && appUsb.Writes.Count == 1, "opening_aap_waits_for_bidirectional_l2cap_configuration");
 var appLease = appTarget.Current!.Value;
