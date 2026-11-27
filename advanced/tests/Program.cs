@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Net;
 using System.Net.Sockets;
@@ -621,6 +623,47 @@ if (OperatingSystem.IsWindows())
     await controlClient.WriteAsync("quit\n"u8.ToArray(), pipeLimit.Token);
     await servingControl.WaitAsync(pipeLimit.Token);
     Check(!pipeLimit.IsCancellationRequested, "local_pipe_quit_returns_control_to_the_import_owner");
+}
+if (OperatingSystem.IsWindows() && args.Length == 2)
+{
+    async Task<(int ExitCode, string Output, string Error)> RunDesktopClient(uint expectedPid)
+    {
+        string nonce = Guid.NewGuid().ToString("N");
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        await using var pipe = LocalRadioControl.CreatePipe(nonce);
+        var server = LocalRadioControl.ServeAsync(pipe, bridgeAap, limit.Token);
+        var start = new ProcessStartInfo(args[0])
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        foreach (string argument in new[] { args[1], "radio-client", nonce, expectedPid.ToString(CultureInfo.InvariantCulture) })
+            start.ArgumentList.Add(argument);
+        using var client = Process.Start(start)!;
+        var output = client.StandardOutput.ReadToEndAsync(limit.Token);
+        var error = client.StandardError.ReadToEndAsync(limit.Token);
+        try
+        {
+            await client.StandardInput.WriteAsync("status\nquit\n".AsMemory(), limit.Token);
+            client.StandardInput.Close();
+            await client.WaitForExitAsync(limit.Token);
+            await server.WaitAsync(limit.Token);
+            return (client.ExitCode, await output, await error);
+        }
+        finally
+        {
+            if (!client.HasExited) client.Kill();
+        }
+    }
+
+    var desktop = await RunDesktopClient((uint)Environment.ProcessId);
+    Check(desktop.ExitCode == 0 && desktop.Output.Contains("\"observedLevel\":58") &&
+        appUsb.Writes.Count == writesBeforeStatus,
+        "standalone_desktop_client_reads_the_selected_worker_and_returns_the_real_status");
+    var wrongWorker = await RunDesktopClient(uint.MaxValue);
+    Check(wrongWorker.ExitCode != 0 && wrongWorker.Output.Length == 0 &&
+        wrongWorker.Error.Contains("does not belong") && appUsb.Writes.Count == writesBeforeStatus,
+        "standalone_desktop_client_refuses_a_different_server_pid_before_sending");
 }
 await bridgeAap.DisposeAsync();
 Check(appUsb.Writes.Last().AsSpan(8).SequenceEqual(disconnectSignal),

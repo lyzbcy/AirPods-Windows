@@ -56,6 +56,15 @@ disconnect ends the session and returns control to the normal cleanup path.
 The offline test exercises a real same-account pipe with simulated USB and
 AAP traffic. A UAC split-token client connection still needs verification.
 
+The desktop-side `radio-client <nonce> <worker-pid>` relays commands
+and responses between standard streams and this pipe. It checks the
+actual server process ID before forwarding even a read-only request.
+Launchers must pass the PID of the specific worker they launched and
+keep its process handle for the lifetime of the client. The relay does
+not start the worker or open a Bluetooth device. To include the separate
+client process in the offline test, build DriverTool and pass the absolute
+dotnet host and DriverTool.dll paths as the two test arguments after `--`.
+
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
 Build and run the transport tests with a .NET 8 SDK.

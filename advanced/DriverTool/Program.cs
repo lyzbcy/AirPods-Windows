@@ -5,6 +5,17 @@ using AirPodsBuddy.Transport;
 // radio discovery occurs. Recovery uses only the fixed administrator-owned journal.
 if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess)
     throw new PlatformNotSupportedException("Windows x64 is required");
+if (args.Length == 3 && args[0] == "radio-client" && uint.TryParse(args[2], out uint serverPid))
+{
+    try { await RadioControlClient.RunAsync(args[1], serverPid); }
+    catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException
+        or System.ComponentModel.Win32Exception or OperationCanceledException)
+    {
+        Console.Error.WriteLine("The radio control client could not continue");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
 if (args.Length == 1 && args[0] == "usbip-client-check")
 {
     using var client = InstalledUsbIpClient.Open();
@@ -188,7 +199,7 @@ if (interactive || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover-status | recover | usbip-client-check | binding-roundtrip | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [--pipe <nonce>] | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover-status | recover | usbip-client-check | binding-roundtrip | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [--pipe <nonce>] | radio-client <nonce> <worker-pid> | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);
