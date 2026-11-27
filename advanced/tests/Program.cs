@@ -562,6 +562,35 @@ QueueAppFrame(0x45, [2]);
 var ordinaryRead = await appBridge.TransferAsync(appIn, usbDeadline.Token);
 Check(ordinaryRead.Input[^1] == 2 && await bridgeNoiseRequest == AirPodsBuddy.Beta.NoiseMode.Anc,
     "usb_bridge_delivers_aap_report_and_keeps_unrelated_windows_input");
+Check(RadioNoiseCommand.Parse("level", "101") is null && RadioNoiseCommand.Parse("anc", "55") is null &&
+    RadioNoiseCommand.Parse("level") is null,
+    "radio_session_rejects_invalid_control_commands");
+int writesBeforeLevel = appUsb.Writes.Count;
+var levelCommand = RadioNoiseCommand.Parse("level", "55")!;
+var refusedLevel = await levelCommand.ApplyAsync(bridgeAap, controlTimeout);
+Check(!refusedLevel.Matched && refusedLevel.ObservedLevel is null && appUsb.Writes.Count == writesBeforeLevel &&
+    bridgeAap.IsOpen, "level_without_an_adaptive_report_does_not_write_or_close_the_session");
+var transparency = RadioNoiseCommand.Parse("transparency")!.ApplyAsync(bridgeAap, controlTimeout);
+QueueAppFrame(0x43, ancReport);
+QueueAppFrame(0x45, [3]);
+await appBridge.TransferAsync(appIn, usbDeadline.Token);
+var transparencyResult = await transparency;
+Check(!transparencyResult.Matched && transparencyResult.RequestedMode == AirPodsBuddy.Beta.NoiseMode.Transparency &&
+    transparencyResult.ObservedMode == AirPodsBuddy.Beta.NoiseMode.Anc,
+    "radio_session_reports_peer_mode_even_when_it_does_not_match_the_request");
+var adaptiveMode = RadioNoiseCommand.Parse("adaptive")!.ApplyAsync(bridgeAap, controlTimeout);
+QueueAppFrame(0x43, AirPodsBuddy.Beta.Protocol.SetNoise(AirPodsBuddy.Beta.NoiseMode.Adaptive));
+QueueAppFrame(0x45, [4]);
+await appBridge.TransferAsync(appIn, usbDeadline.Token);
+Check((await adaptiveMode).Matched, "radio_session_can_switch_modes_without_a_second_import");
+var acceptedLevel = levelCommand.ApplyAsync(bridgeAap, controlTimeout);
+QueueAppFrame(0x43, AirPodsBuddy.Beta.Protocol.SetAdaptiveLevel(58));
+QueueAppFrame(0x45, [5]);
+await appBridge.TransferAsync(appIn, usbDeadline.Token);
+var levelResult = await acceptedLevel;
+Check(!levelResult.Matched && levelResult.RequestedLevel == 55 && levelResult.ObservedLevel == 58 &&
+    appUsb.Writes.Last().AsSpan(8).SequenceEqual(AirPodsBuddy.Beta.Protocol.SetAdaptiveLevel(55)),
+    "standalone_level_command_writes_only_the_level_and_reports_the_actual_peer_value");
 await bridgeAap.DisposeAsync();
 Check(appUsb.Writes.Last().AsSpan(8).SequenceEqual(disconnectSignal),
     "disposing_aap_session_sends_l2cap_disconnect_on_physical_usb");

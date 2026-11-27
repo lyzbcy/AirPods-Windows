@@ -18,9 +18,9 @@ or `radio-export off`, the diagnostic waits for the first import and selected
 encrypted link, then reports requested and observed values separately. The
 adaptive level is sent only after the peer reports Adaptive mode. The operator
 must attach the local export with the installed USB/IP client. The diagnostic
-is bounded by the export deadline and uses reserved signaling IDs and one
-diagnostic CID. That reservation is still subject to Windows collision
-detection and has not been tested on hardware.
+is bounded by the export deadline. It selects identifiers and a local CID
+that avoid observed Windows requests and channel allocations. Coexistence
+has not been tested on hardware.
 
 `usbip-client-check` locates the installed 0.9.8.1 x64 client through its
 machine-wide installer record, checks the pinned executable hash, and reads
@@ -29,6 +29,17 @@ client to attach only the current loopback export and detach the reported
 virtual port before physical-driver recovery. The command uses one-shot
 attach and does not register a persistent import. Attach and detach remain
 unverified on the physical radio.
+
+`radio-session` uses the same automatic import and accepts sequential commands
+on standard input for the lifetime of one AAP channel and the same 45-second
+export. After the `channel-open` message, send one line at a time and wait for
+the result before sending `anc`, `transparency`, `adaptive`, `off` or
+`level 55`. Values from 0 through 100 are accepted for `level` after the peer
+reports Adaptive mode. Results contain requested and observed values separately,
+including a missing or different readback. Send `quit` or close input to
+detach and restore the original driver. The opening message only confirms
+the channel is ready to receive requests. The repeated-command test uses a
+synthetic peer, and the command is not part of the installed UI.
 
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
