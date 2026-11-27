@@ -23,3 +23,7 @@
 使用内置 imagegen，以已有原创角色表作身份参考，生成了追逐到戴上的动作设计稿。第一稿仍继承指胸口姿势；第二稿修正待机手势，所有者反馈要更活泼；第三稿增加蓄势、扑抓、抱耳机和庆祝。随后按最新桌面跑动要求拆为追逐循环与收尾动作，正在生成专用跑步循环。原图与候选留在本机私有 verification 目录，不把生成稿误当已安装资源。
 
 提示词核心：same original chibi girl identity; 7 columns × 7 rows, 49 sequential frames; fixed camera and scale; transparent background; continuous running/reaching poses; hair and bag follow-through; no chest-pointing hand; seamless loop; no catch or headphone wearing during connecting.
+
+跑步候选已整理为 49 个不同帧、20fps、7×7 WebP，以及可逐帧暂停的本地页面预览；全帧使用相同缩放，脚底横向锚点为 63.53–64.49、基线为 118.58–119.44。无头浏览器已确认资源正常显示。这些指标说明对齐和资源有效，不证明循环衔接与跨状态连续性已验收。
+
+生图两次出现末行鞋子裁切，均不作为合格资源。后续生成留足余量的 64 连续帧，选取完整的前 49 帧，再重排成 7×7；没有重复填格或凭空补出丢失的脚。生产处理必须固定全套缩放，不能逐格按姿态高度缩放，否则跑步屈膝时会出现身体忽大忽小。拔耳机动作已生成第一稿，仍需检查裁切与收尾衔接，未接入产品。
