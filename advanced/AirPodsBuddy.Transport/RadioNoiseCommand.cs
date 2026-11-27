@@ -29,13 +29,13 @@ public sealed class RadioNoiseCommand
             ? new(mode, level) : null;
     }
 
-    public async Task<RadioNoiseResult> ApplyAsync(Session session, TimeSpan timeout)
+    public async Task<RadioNoiseResult> ApplyAsync(Session session, TimeSpan timeout, CancellationToken cancellation = default)
     {
-        NoiseMode? observedMode = mode is { } chosen ? await session.ChangeNoiseAsync(chosen, timeout) : null;
+        NoiseMode? observedMode = mode is { } chosen ? await session.ChangeNoiseAsync(chosen, timeout, cancellation) : null;
         byte? observedLevel = null;
         if (level is { } chosenLevel && (mode is null || observedMode == NoiseMode.Adaptive))
         {
-            try { observedLevel = await session.ChangeAdaptiveLevelAsync(chosenLevel, timeout); }
+            try { observedLevel = await session.ChangeAdaptiveLevelAsync(chosenLevel, timeout, cancellation); }
             catch (InvalidOperationException) when (session.IsOpen)
             {
                 // The latest peer report did not confirm Adaptive mode.

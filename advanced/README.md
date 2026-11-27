@@ -170,7 +170,7 @@ command bytes follow [publicly documented AACP mic behavior](https://github.com/
 This path still needs hardware verification of virtual endpoint enumeration
 and on-device duplex audio.
 
-The hardware entry point is `radio-mic [--selected] <vid> <pid> [--audio-class2]`.
+The hardware entry point is `radio-mic [--selected] <vid> <pid> [--audio-class2] [--pipe <nonce>]`.
 The optional flag selects the high-speed USB Audio 2.0 profile for the actual
 earbud-to-USB diagnostic path. The hardware entry point uses the same
 explicit radio and target selection as `radio-auto`. The operator supplies
@@ -190,6 +190,13 @@ of the streaming alternate setting, decoder output, and the first nonempty
 PCM reply written to the USB/IP connection. The last receipt reports a byte
 count, with no microphone data. Windows capture-client receipt or audible
 stereo still requires a separate real call observation.
+
+With `--pipe`, use the existing `radio-client <nonce> <worker-pid>` or attach
+the diagnostic desktop menu to the same worker. This shares the H2 AAP session
+between the microphone stream and mode/level requests, so the radio is not
+attached twice. Quitting the controls stops capture. If capture ends first,
+the control pipe closes and the same recovery path runs. This is a bounded
+diagnostic, and real earbuds and call audio still need hardware validation.
 
 `mic-enumerate-test <vid> <pid>` briefly attaches an isolated synthetic USB
 microphone using explicitly authorized test IDs. It counts imports, control and

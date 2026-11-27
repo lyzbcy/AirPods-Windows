@@ -932,6 +932,7 @@ Check(bridgeAap.ReadNoiseState() == new AirPodsBuddy.Beta.NoiseState(true, AirPo
     appUsb.Writes.Count == writesBeforeStatus, "bridge_status_reports_the_peer_level_without_sending_traffic");
 if (OperatingSystem.IsWindows())
 {
+    await AacEldProbe.CheckCombinedControlAsync(Check);
     Check(LocalRadioControl.DetermineEndState(true, true, false) == LocalRadioControl.EndState.Restored &&
         LocalRadioControl.DetermineEndState(true, true, true) == LocalRadioControl.EndState.RecoveryRequired &&
         LocalRadioControl.DetermineEndState(true, false, false) == LocalRadioControl.EndState.RecoveryUnconfirmed &&

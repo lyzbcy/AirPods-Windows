@@ -94,7 +94,9 @@ if (args.Length == 1 && args[0] == "radio-preflight")
 bool selectedSession = args.Length == 4 && args[0] == "radio-session" && args[1] == "--selected" && args[2] == "--pipe";
 bool microphoneCommand = args.Length >= 3 && args[0] == "radio-mic";
 bool selectedMicrophone = microphoneCommand && args[1] == "--selected";
-bool class2Microphone = microphoneCommand && args[^1] == "--audio-class2";
+string? microphonePipe = microphoneCommand && args.Length >= 5 && args[^2] == "--pipe" ? args[^1] : null;
+int microphoneArgumentsEnd = args.Length - (microphonePipe is null ? 0 : 2);
+bool class2Microphone = microphoneCommand && args[microphoneArgumentsEnd - 1] == "--audio-class2";
 int microphoneIds = selectedMicrophone ? 2 : 1;
 int desktopPid = 0;
 bool desktopSession = args.Length == 4 && args[0] == "radio-session" && args[1] == "--desktop" &&
@@ -102,11 +104,12 @@ bool desktopSession = args.Length == 4 && args[0] == "radio-session" && args[1] 
 bool selected = selectedSession || selectedMicrophone || desktopSession;
 bool interactive = args.Length > 0 && args[0] == "radio-session" &&
     (desktopSession || selectedSession || args.Length == 1 || (args.Length == 3 && args[1] == "--pipe"));
-bool captureMicrophone = microphoneCommand && args.Length == microphoneIds + 2 + (class2Microphone ? 1 : 0);
+bool captureMicrophone = microphoneCommand && microphoneArgumentsEnd == microphoneIds + 2 + (class2Microphone ? 1 : 0);
 if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
     (args.Length is >= 1 and <= 3 && args[0] is "radio-export" or "radio-auto"))
 {
-    using var pipe = interactive && args.Length >= 3 ? LocalRadioControl.CreatePipe(desktopSession ? args[2] : args[^1]) : null;
+    string? pipeNonce = interactive && args.Length >= 3 ? (desktopSession ? args[2] : args[^1]) : microphonePipe;
+    using var pipe = pipeNonce is null ? null : LocalRadioControl.CreatePipe(pipeNonce);
     using var desktop = desktopSession ? Process.GetProcessById(desktopPid) : null;
     string? address = null;
     string? desktopRadio = null;
@@ -136,7 +139,8 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
             throw new InvalidOperationException("Recover the previous adapter transaction first");
         Console.WriteLine(JsonSerializer.Serialize(new
         {
-            operation = "microphone-preflight", state = "recovery-required", profile = class2Microphone ? "Audio2" : "Audio1"
+            operation = "microphone-preflight", state = "recovery-required", profile = class2Microphone ? "Audio2" : "Audio1",
+            controlPipe = pipe is not null
         }));
         Environment.ExitCode = 2;
         return;
@@ -242,7 +246,12 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
                     startup.Token.ThrowIfCancellationRequested();
                     startup.CancelAfter(Timeout.InfiniteTimeSpan);
                     if (microphone is not null)
-                        await microphone.RunAsync(aap, bridge, client!, lifetime.Token);
+                    {
+                        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+                        Task Capture(CancellationToken stop) => microphone.RunAsync(aap, bridge, client!, stop);
+                        if (pipe is null) await Capture(lifetime.Token);
+                        else await LocalRadioControl.ServeDuringMicrophoneAsync(pipe, aap, Capture, lifetime.Token);
+                    }
                     else if (requestedCommand is not null)
                         Console.WriteLine(LocalRadioControl.FormatResult(await requestedCommand.ApplyAsync(aap, TimeSpan.FromSeconds(5))));
                     else if (pipe is not null)
@@ -263,7 +272,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
                             string? line = await input;
                             if (line is null || line == "quit") break;
                             lifetime.Token.ThrowIfCancellationRequested();
-                            Console.WriteLine(await LocalRadioControl.ExecuteAsync(line, aap, TimeSpan.FromSeconds(5)));
+                            Console.WriteLine(await LocalRadioControl.ExecuteAsync(line, aap, TimeSpan.FromSeconds(5), lifetime.Token));
                         }
                     }
                 }
@@ -307,7 +316,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover-status | confirm-recovered [--desktop <nonce> <owner-pid>] | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce> | --desktop <nonce> <owner-pid>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> [--audio-class2] | mic-enumerate-test <vid> <pid> [--vendor-control | --audio-class2] | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover-status | confirm-recovered [--desktop <nonce> <owner-pid>] | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce> | --desktop <nonce> <owner-pid>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> [--audio-class2] [--pipe <nonce>] | mic-enumerate-test <vid> <pid> [--vendor-control | --audio-class2] | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);

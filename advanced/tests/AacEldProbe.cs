@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using System.Buffers.Binary;
+using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Threading.Channels;
 using AirPodsBuddy.Beta;
@@ -9,6 +12,42 @@ using AirPodsBuddy.Transport;
 // The sample is external. PCM stays in memory and is never played or recorded.
 static class AacEldProbe
 {
+    [SupportedOSPlatform("windows")]
+    public static async Task CheckCombinedControlAsync(Action<bool, string> check)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var wire = new CaptureProbeChannel();
+        await using var session = new Session(wire);
+        await session.StartAsync(true, TimeSpan.FromSeconds(1), limit.Token);
+        string nonce = Guid.NewGuid().ToString("N");
+        await using var server = LocalRadioControl.CreatePipe(nonce);
+        await using var desktop = new NamedPipeClientStream(".", "AirPodsBuddy-Radio-" + nonce,
+            PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+        var consumed = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var combined = LocalRadioControl.ServeDuringMicrophoneAsync(server, session,
+            token => session.CaptureMicrophoneAsync((frame, _) =>
+            {
+                consumed.TrySetResult(frame.Span[0]);
+                return ValueTask.CompletedTask;
+            }, TimeSpan.FromSeconds(2), token), limit.Token);
+        await desktop.ConnectAsync(limit.Token);
+        using var reader = new StreamReader(desktop);
+        check((await reader.ReadLineAsync(limit.Token))?.Contains("channel-open") == true && wire.Started,
+            "combined_diagnostic_exposes_the_noise_pipe_while_the_microphone_is_open");
+        await desktop.WriteAsync("transparency\n"u8.ToArray(), limit.Token);
+        await wire.NoiseWrite.Task.WaitAsync(limit.Token);
+        wire.SendAudio([[0x31, 0x32]]);
+        check(await consumed.Task.WaitAsync(limit.Token) == 0x31 && !wire.Stopped,
+            "h2_microphone_frames_continue_during_an_outstanding_noise_command");
+        wire.SendReport(Protocol.SetNoise(NoiseMode.Transparency));
+        using var reply = JsonDocument.Parse((await reader.ReadLineAsync(limit.Token))!);
+        check(reply.RootElement.GetProperty("observedMode").GetString() == "Transparency" &&
+            reply.RootElement.GetProperty("matched").GetBoolean(), "combined_diagnostic_returns_the_earbuds_noise_report");
+        await desktop.WriteAsync("quit\n"u8.ToArray(), limit.Token);
+        await combined.WaitAsync(limit.Token);
+        check(wire.Stopped, "quitting_combined_controls_sends_the_h2_microphone_stop");
+    }
+
     public static async Task RunAsync(string ffmpeg, string ffprobe, string sample)
     {
         const int expectedPackets = 16;
@@ -95,11 +134,13 @@ static class AacEldProbe
         readonly Channel<byte[]> incoming = Channel.CreateUnbounded<byte[]>();
         public bool Started { get; private set; }
         public bool Stopped { get; private set; }
+        public TaskCompletionSource NoiseWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task WriteAsync(byte[] packet, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             if (packet.AsSpan().SequenceEqual(AapMicrophoneProtocol.Start)) Started = true;
             if (packet.AsSpan().SequenceEqual(AapMicrophoneProtocol.Stop)) Stopped = true;
+            if (packet.AsSpan().SequenceEqual(Protocol.SetNoise(NoiseMode.Transparency))) NoiseWrite.TrySetResult();
             return Task.CompletedTask;
         }
         public void SendAudio(IEnumerable<byte[]> frames)
@@ -112,7 +153,11 @@ static class AacEldProbe
                 packet.Write([0, 0, 0, 0, (byte)frame.Length]);
                 packet.Write(frame);
             }
-            if (!incoming.Writer.TryWrite(packet.ToArray())) throw new InvalidOperationException("The fixture channel ended");
+            SendReport(packet.ToArray());
+        }
+        public void SendReport(byte[] packet)
+        {
+            if (!incoming.Writer.TryWrite(packet)) throw new InvalidOperationException("The fixture channel ended");
         }
         public async Task<byte[]> ReadAsync(CancellationToken cancellation) => await incoming.Reader.ReadAsync(cancellation);
         public ValueTask DisposeAsync() { incoming.Writer.TryComplete(); return ValueTask.CompletedTask; }

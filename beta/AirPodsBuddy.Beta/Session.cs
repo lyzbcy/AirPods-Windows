@@ -105,11 +105,11 @@ public sealed class Session : IAsyncDisposable
         }
     }
 
-    public async Task<NoiseMode> ChangeNoiseAsync(NoiseMode mode, TimeSpan timeout) =>
-        (await ChangeAsync<Noise>(Protocol.SetNoise(mode), timeout)).Mode;
+    public async Task<NoiseMode> ChangeNoiseAsync(NoiseMode mode, TimeSpan timeout, CancellationToken cancellation = default) =>
+        (await ChangeAsync<Noise>(Protocol.SetNoise(mode), timeout, cancellation)).Mode;
 
-    public async Task<byte> ChangeAdaptiveLevelAsync(int level, TimeSpan timeout) =>
-        (await ChangeAsync<AdaptiveNoise>(Protocol.SetAdaptiveLevel(level), timeout, adaptiveOnly: true)).Level;
+    public async Task<byte> ChangeAdaptiveLevelAsync(int level, TimeSpan timeout, CancellationToken cancellation = default) =>
+        (await ChangeAsync<AdaptiveNoise>(Protocol.SetAdaptiveLevel(level), timeout, cancellation, adaptiveOnly: true)).Level;
 
     public async Task CaptureMicrophoneAsync(Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> consume,
         TimeSpan firstPacketTimeout, CancellationToken cancellation)
@@ -178,9 +178,10 @@ public sealed class Session : IAsyncDisposable
         }
     }
 
-    async Task<T> ChangeAsync<T>(byte[] packet, TimeSpan timeout, bool adaptiveOnly = false) where T : Report
+    async Task<T> ChangeAsync<T>(byte[] packet, TimeSpan timeout, CancellationToken cancellation, bool adaptiveOnly = false) where T : Report
     {
-        await commands.WaitAsync(lifetime.Token);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellation);
+        await commands.WaitAsync(limit.Token);
         bool operationStarted = false;
         try
         {
@@ -191,7 +192,6 @@ public sealed class Session : IAsyncDisposable
                     if (observedMode != NoiseMode.Adaptive)
                         throw new InvalidOperationException("Adaptive mode has not been observed");
             }
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             limit.CancelAfter(timeout);
             operationStarted = true;
             await channel.WriteAsync(packet, limit.Token);

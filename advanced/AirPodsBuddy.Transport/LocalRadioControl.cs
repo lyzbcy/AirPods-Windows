@@ -53,6 +53,18 @@ public static class LocalRadioControl
         finally { session.Ended -= OnEnded; }
     }
 
+    public static async Task ServeDuringMicrophoneAsync(NamedPipeServerStream pipe, Session session,
+        Func<CancellationToken, Task> capture, CancellationToken cancellation)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        Task capturing = capture(stop.Token);
+        Task control = ServeAsync(pipe, session, stop.Token);
+        Task first = await Task.WhenAny(capturing, control);
+        stop.Cancel();
+        try { await Task.WhenAll(capturing, control); }
+        catch (OperationCanceledException) when (first.IsCompletedSuccessfully || cancellation.IsCancellationRequested) { }
+    }
+
     [SupportedOSPlatform("windows")]
     public static async Task AuthenticateDesktopAsync(NamedPipeServerStream pipe, uint ownerPid,
         CancellationToken cancellation)
@@ -145,7 +157,7 @@ public static class LocalRadioControl
             length = 0;
             if (command == "quit") return;
             cancellation.ThrowIfCancellationRequested();
-            string result = await ExecuteAsync(command, session, TimeSpan.FromSeconds(5));
+            string result = await ExecuteAsync(command, session, TimeSpan.FromSeconds(5), cancellation);
             await WriteLineAsync(pipe, result, cancellation);
         }
     }
@@ -153,7 +165,7 @@ public static class LocalRadioControl
     static Task WriteLineAsync(Stream output, string value, CancellationToken cancellation) =>
         output.WriteAsync(Encoding.UTF8.GetBytes(value + "\n"), cancellation).AsTask();
 
-    public static async Task<string> ExecuteAsync(string line, Session session, TimeSpan timeout)
+    public static async Task<string> ExecuteAsync(string line, Session session, TimeSpan timeout, CancellationToken cancellation = default)
     {
         if (line == "status")
         {
@@ -166,7 +178,7 @@ public static class LocalRadioControl
         }
         var words = line.Length <= MaximumCommandLength ? line.Split(' ', 3) : [];
         var command = words.Length is 1 or 2 ? RadioNoiseCommand.Parse(words[0], words.Length == 2 ? words[1] : null) : null;
-        return command is null ? InvalidCommand : FormatResult(await command.ApplyAsync(session, timeout));
+        return command is null ? InvalidCommand : FormatResult(await command.ApplyAsync(session, timeout, cancellation));
     }
 
     const string InvalidCommand = "{\"operation\":\"radio-control\",\"state\":\"invalid-command\"}";
