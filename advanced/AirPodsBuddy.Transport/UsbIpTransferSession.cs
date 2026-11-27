@@ -1,9 +1,16 @@
 namespace AirPodsBuddy.Transport;
 
-public sealed record UsbCompletion(int Status, byte[] Input, int ActualLength);
+// For ISO input, Input holds concatenated packet payloads without transfer-buffer gaps.
+public sealed record UsbCompletion(int Status, byte[] Input, int ActualLength,
+    IReadOnlyList<UsbIsoResult>? IsoPackets = null, int? StartFrame = null);
 public interface IUsbTransferDevice
 {
     Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation);
+}
+
+public interface IUsbIsoInputDevice : IUsbTransferDevice
+{
+    Task<UsbCompletion> TransferIsoInputAsync(UsbRequest request, CancellationToken cancellation);
 }
 
 // Runs after USB/IP import has selected a particular device. The caller owns
@@ -78,7 +85,15 @@ public sealed class UsbIpTransferSession
         try
         {
             await endpoint.WaitAsync(token.Token);
-            try { completion = await device.TransferAsync(request, token.Token); }
+            try
+            {
+                if (request.Packets <= 0)
+                    completion = await device.TransferAsync(request, token.Token);
+                else if (device is IUsbIsoInputDevice iso)
+                    completion = await iso.TransferIsoInputAsync(request, token.Token);
+                else
+                    completion = new(-95, [], 0);
+            }
             finally { endpoint.Release(); }
         }
         catch (OperationCanceledException) { completion = new(-110, [], 0); }
@@ -93,7 +108,7 @@ public sealed class UsbIpTransferSession
                 lock (gate) { stillPending = RemoveOwned(request.Sequence, token); }
                 if (stillPending)
                 {
-                    byte[] reply = UsbIpWire.SubmitReply(request, completion.Status, completion.Input, completion.ActualLength);
+                    byte[] reply = UsbIpWire.SubmitReply(request, completion);
                     await stream.WriteAsync(reply, lifetime.Token);
                 }
             }

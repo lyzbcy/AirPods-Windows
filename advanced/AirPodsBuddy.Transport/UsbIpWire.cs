@@ -6,7 +6,9 @@ namespace AirPodsBuddy.Transport;
 // exchanges URBs with the signed USB/IP client; it does not own a physical radio.
 public sealed record UsbRequest(uint Sequence, uint Device, bool Input, byte Endpoint,
     uint Flags, int Length, int StartFrame, int Packets, uint Interval, byte[] Setup,
-    byte[] Payload, byte[] IsoDescriptors);
+    byte[] Payload, IReadOnlyList<UsbIsoPacket> IsoPackets);
+public readonly record struct UsbIsoPacket(int Offset, int Length);
+public readonly record struct UsbIsoResult(int ActualLength, int Status);
 public sealed record UsbUnlink(uint Sequence, uint TargetSequence);
 
 public static class UsbIpWire
@@ -14,6 +16,7 @@ public static class UsbIpWire
     public const int HeaderSize = 48;
     public const int MaxTransfer = 1024 * 1024;
     public const int MaxIsoPackets = 1024;
+    const int IsoDescriptorSize = 16;
 
     public static uint U32(ReadOnlySpan<byte> bytes, int offset) =>
         BinaryPrimitives.ReadUInt32BigEndian(bytes[offset..]);
@@ -42,40 +45,67 @@ public static class UsbIpWire
         int length = I32(header, 24), packets = I32(header, 32);
         if (length < 0 || length > MaxTransfer || packets < -1 || packets > MaxIsoPackets)
             throw new InvalidDataException("Transfer exceeds supported bounds");
-        if (packets > 0)
-            throw new InvalidDataException("ISO transport backend is not connected");
         bool input = U32(header, 12) == 1;
+        byte endpoint = (byte)U32(header, 16);
+        if (packets > 0 && (!input || endpoint == 0))
+            throw new InvalidDataException("Only ISO input on non-control endpoints is supported");
         byte[] payload = input ? [] : new byte[length];
         if (payload.Length != 0) await stream.ReadExactlyAsync(payload, token);
-        byte[] iso = [];
-        return new UsbRequest(sequence, device, input, (byte)U32(header, 16), U32(header, 20),
+        UsbIsoPacket[] iso = packets > 0 ? new UsbIsoPacket[packets] : [];
+        if (iso.Length > 0)
+        {
+            var descriptors = new byte[packets * IsoDescriptorSize];
+            await stream.ReadExactlyAsync(descriptors, token);
+            int previousEnd = 0;
+            for (int i = 0; i < packets; i++)
+            {
+                int entry = i * IsoDescriptorSize;
+                int offset = I32(descriptors, entry), size = I32(descriptors, entry + 4);
+                if (offset < previousEnd || offset > length || size < 0 || size > length - offset)
+                    throw new InvalidDataException("ISO input packet exceeds the buffer or overlaps another packet");
+                iso[i] = new(offset, size);
+                previousEnd = offset + size;
+            }
+        }
+        return new UsbRequest(sequence, device, input, endpoint, U32(header, 20),
             length, I32(header, 28), packets, U32(header, 36), header[40..48], payload, iso);
     }
 
-    public static byte[] SubmitReply(UsbRequest request, int status, byte[] input, int actualLength)
+    public static byte[] SubmitReply(UsbRequest request, UsbCompletion completion)
     {
+        var (status, input, actualLength, packetResults, startFrame) = completion;
         if (actualLength < 0 || actualLength > request.Length || (request.Input && input.Length != actualLength))
             throw new InvalidDataException("Invalid completion length");
         if (!request.Input && input.Length != 0)
             throw new InvalidDataException("OUT completion cannot contain input data");
-        // ISO execution requires per-packet completions. Until that backend is
-        // connected, report EOPNOTSUPP for every packet rather than claim audio.
-        if (request.Packets > 0 && (status == 0 || actualLength != 0))
-            throw new InvalidDataException("ISO backend not connected");
-        var reply = new byte[HeaderSize + input.Length + request.IsoDescriptors.Length];
+        int packets = request.IsoPackets.Count;
+        if (packets != Math.Max(0, request.Packets) ||
+            (packets == 0 && (packetResults is not null || startFrame is not null)) ||
+            (packets > 0 && (packetResults is null ? status >= 0 || actualLength != 0 : packetResults.Count != packets)))
+            throw new InvalidDataException("Invalid ISO completion metadata");
+        var reply = new byte[HeaderSize + input.Length + packets * IsoDescriptorSize];
         Put(reply, 0, 3); Put(reply, 4, request.Sequence);
         Put(reply, 20, unchecked((uint)status)); Put(reply, 24, (uint)actualLength);
-        Put(reply, 28, unchecked((uint)request.StartFrame));
+        Put(reply, 28, unchecked((uint)(startFrame ?? request.StartFrame)));
         Put(reply, 32, unchecked((uint)request.Packets));
-        Put(reply, 36, request.Packets > 0 ? (uint)request.Packets : 0);
         input.CopyTo(reply, HeaderSize);
-        for (int i = 0; i < request.IsoDescriptors.Length; i += 16)
+        int sum = 0, errors = 0;
+        for (int i = 0; i < packets; i++)
         {
-            int offset = HeaderSize + input.Length + i;
-            request.IsoDescriptors.AsSpan(i, 8).CopyTo(reply.AsSpan(offset));
-            Put(reply, offset + 8, 0);
-            Put(reply, offset + 12, unchecked((uint)status));
+            var packet = request.IsoPackets[i];
+            var result = packetResults?[i] ?? new UsbIsoResult(0, status);
+            if (result.ActualLength < 0 || result.ActualLength > packet.Length || result.Status > 0)
+                throw new InvalidDataException("Invalid ISO packet completion");
+            sum += result.ActualLength;
+            if (result.Status != 0) errors++;
+            int offset = HeaderSize + input.Length + i * IsoDescriptorSize;
+            Put(reply, offset, (uint)packet.Offset); Put(reply, offset + 4, (uint)packet.Length);
+            Put(reply, offset + 8, (uint)result.ActualLength);
+            Put(reply, offset + 12, unchecked((uint)result.Status));
         }
+        if (packets > 0 && sum != actualLength)
+            throw new InvalidDataException("ISO completions must contain exactly the packed packet data");
+        Put(reply, 36, (uint)errors);
         return reply;
     }
 

@@ -45,14 +45,37 @@ await Reject(Header(1, 0, length: UsbIpWire.MaxTransfer + 1));
 await Reject(Header(1, 0, endpoint: 16));
 await Reject(Header(5, 0));
 var wrongDevice = Header(1, 0); wrongDevice[11] ^= 1; await Reject(wrongDevice);
-var iso = Header(1, 0); BinaryPrimitives.WriteUInt32BigEndian(iso.AsSpan(32), 1); await Reject(iso);
-Check(true, "invalid_lengths_endpoints_device_commands_and_iso_are_rejected");
-byte[] reply = UsbIpWire.SubmitReply(request, 0, [1, 2, 3], 3);
+Check(true, "invalid_lengths_endpoints_device_and_commands_are_rejected");
+byte[] IsoRequest(uint sequence, bool input = true, byte endpoint = 3, int secondOffset = 8)
+{
+    var header = Header(1, sequence, input, endpoint, 12);
+    BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(28), 120);
+    BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(32), 2);
+    var descriptors = new byte[32];
+    BinaryPrimitives.WriteInt32BigEndian(descriptors.AsSpan(4), 4);
+    BinaryPrimitives.WriteInt32BigEndian(descriptors.AsSpan(16), secondOffset);
+    BinaryPrimitives.WriteInt32BigEndian(descriptors.AsSpan(20), 4);
+    return header.Concat(descriptors).ToArray();
+}
+var validIso = IsoRequest(8);
+var isoRequest = (UsbRequest)(await UsbIpWire.ReadAsync(new FragmentedStream(validIso), DeviceId, default))!;
+Check(isoRequest.StartFrame == 120 && isoRequest.Payload.Length == 0 &&
+    isoRequest.IsoPackets.SequenceEqual(new UsbIsoPacket[] { new(0, 4), new(8, 4) }),
+    "fragmented_iso_input_preserves_packet_offsets_without_reading_out_data");
+await Reject(IsoRequest(0, input: false));
+await Reject(IsoRequest(0, endpoint: 0));
+await Reject(IsoRequest(0, secondOffset: 3));
+await Reject(IsoRequest(0, secondOffset: 9));
+try { await UsbIpWire.ReadAsync(new FragmentedStream(validIso[..^1]), DeviceId, default); throw new Exception("Truncated ISO accepted"); }
+catch (EndOfStreamException) { Check(true, "iso_rejects_truncated_overlapping_out_of_range_control_and_out_requests"); }
+byte[] reply = UsbIpWire.SubmitReply(request, new(0, [1, 2, 3], 3));
 Check(reply.Length == 51 && UsbIpWire.U32(reply, 0) == 3 && UsbIpWire.U32(reply, 4) == 6 &&
     reply.AsSpan(8, 12).ToArray().All(x => x == 0) && UsbIpWire.U32(reply, 24) == 3,
     "submit_reply_matches_network_byte_order_and_reserved_fields");
-try { UsbIpWire.SubmitReply(request, 0, [1], 2); throw new Exception("Bad completion accepted"); }
+try { UsbIpWire.SubmitReply(request, new(0, [1], 2)); throw new Exception("Bad completion accepted"); }
 catch (InvalidDataException) { Check(true, "backend_length_mismatch_cannot_escape"); }
+try { UsbIpWire.SubmitReply(isoRequest, new(0, [1], 1, [new(1, 0), new(3, 0)])); throw new Exception("Bad ISO completion accepted"); }
+catch (InvalidDataException) { Check(true, "iso_packet_lengths_must_account_for_all_compact_input_bytes"); }
 
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();
@@ -81,6 +104,15 @@ Check(UsbIpWire.U32(completion, 0) == 3 && UsbIpWire.U32(completion, 4) == 10 &&
 await wire.WriteAsync(unlink, deadline.Token);
 await wire.ReadExactlyAsync(ack, deadline.Token);
 Check(UsbIpWire.U32(ack, 20) == 0, "unlink_after_completion_does_not_cancel_another_transfer");
+await wire.WriteAsync(validIso, deadline.Token);
+byte[] unavailableIso = new byte[80];
+await wire.ReadExactlyAsync(unavailableIso, deadline.Token);
+await wire.WriteAsync(Header(1, 12), deadline.Token);
+await wire.ReadExactlyAsync(completion, deadline.Token);
+Check(UsbIpWire.U32(unavailableIso, 20) == unchecked((uint)-95) && UsbIpWire.U32(unavailableIso, 36) == 2 &&
+    UsbIpWire.U32(unavailableIso, 60) == unchecked((uint)-95) && UsbIpWire.U32(unavailableIso, 76) == unchecked((uint)-95) &&
+    UsbIpWire.U32(completion, 4) == 12 && UsbIpWire.U32(completion, 20) == 0,
+    "ordinary_usb_backends_refuse_iso_without_dispatching_it_or_ending_the_transport");
 client.Client.Shutdown(SocketShutdown.Send);
 await run.WaitAsync(deadline.Token);
 try { await session.RunAsync(Stream.Null, default); throw new Exception("Session reused"); }
@@ -98,6 +130,23 @@ invalidConfiguration[9] = 0;
 try { UsbIpRadioDescription.Create(usbDevice, invalidConfiguration, 3); throw new Exception("Malformed descriptor accepted"); }
 catch (InvalidDataException) { Check(true, "zero_length_nested_descriptor_is_rejected"); }
 using var serverStop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+var simulatedCaptureExport = new UsbIpExportServer(descriptor, interfaceRecords, new FakeIsoInputDevice());
+var captureServing = simulatedCaptureExport.RunAsync(serverStop.Token);
+using (var captureClient = new TcpClient())
+{
+    await captureClient.ConnectAsync(IPAddress.Loopback, simulatedCaptureExport.Port, serverStop.Token);
+    var stream = captureClient.GetStream();
+    await stream.WriteAsync(Op(0x8003).Concat(descriptor.AsSpan(256, 32).ToArray()).ToArray(), serverStop.Token);
+    await stream.ReadExactlyAsync(new byte[320], serverStop.Token);
+    await stream.WriteAsync(IsoRequest(61), serverStop.Token);
+    byte[] packets = new byte[83];
+    await stream.ReadExactlyAsync(packets, serverStop.Token);
+    Check(UsbIpWire.U32(packets, 4) == 61 && UsbIpWire.U32(packets, 24) == 3 &&
+        UsbIpWire.U32(packets, 28) == 123 && UsbIpWire.U32(packets, 36) == 1 &&
+        packets.AsSpan(48, 3).SequenceEqual(new byte[] { 12, 34, 56 }) &&
+        packets.AsSpan(51).SequenceEqual(Convert.FromHexString("00000000000000040000000300000000000000080000000400000000FFFFFFB9")),
+        "loopback_iso_input_compacts_payload_and_keeps_offsets_lengths_and_error_status");
+}
 var export = new UsbIpExportServer(descriptor, interfaceRecords, backend);
 var serving = export.RunAsync(serverStop.Token);
 byte[] Op(ushort code) {
@@ -145,6 +194,7 @@ using (var foreign = await Open()) {
 }
 serverStop.Cancel();
 await serving.WaitAsync(TimeSpan.FromSeconds(3));
+await captureServing.WaitAsync(TimeSpan.FromSeconds(3));
 
 WinUsbRadio.Validate(request);
 WinUsbRadio.Validate(output);
@@ -857,6 +907,20 @@ sealed class FakeBindingBackend : IAdapterBindingBackend
             if (UnhealthyRecovery) Current = Current with { Started = false, Problem = 31 };
         }
         return false;
+    }
+}
+
+sealed class FakeIsoInputDevice : IUsbIsoInputDevice
+{
+    public Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation) =>
+        Task.FromResult(new UsbCompletion(-95, [], 0));
+
+    public Task<UsbCompletion> TransferIsoInputAsync(UsbRequest request, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (!request.IsoPackets.SequenceEqual(new UsbIsoPacket[] { new(0, 4), new(8, 4) }))
+            throw new InvalidDataException("Fixture did not receive the requested block layout");
+        return Task.FromResult(new UsbCompletion(0, [12, 34, 56], 3, [new(3, 0), new(0, -71)], 123));
     }
 }
 
