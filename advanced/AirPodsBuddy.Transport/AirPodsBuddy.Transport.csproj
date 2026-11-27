@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../beta/AirPodsBuddy.Beta/Protocol.cs" Link="Aap/Protocol.cs" />
     <Compile Include="../../beta/AirPodsBuddy.Beta/Session.cs" Link="Aap/Session.cs" />
+    <Compile Include="../../beta/AirPodsBuddy.Beta/AapMicrophoneProtocol.cs" Link="Aap/AapMicrophoneProtocol.cs" />
   </ItemGroup>
 </Project>

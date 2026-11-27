@@ -103,9 +103,10 @@ executable and feeds the bounded PCM buffer used by the USB microphone.
 Stopping its owner terminates the owned decoder and clears queued samples.
 The optional probe uses already installed FFmpeg and ffprobe and a local
 [FATE AAC-ELD sample](https://fate-suite.ffmpeg.org/aac/er_eld2000np_48_ep0.mp4).
-It requires streamed PCM before input EOF and compares the virtual
-microphone's USB/IP payload byte-for-byte with direct decoding of the same
-16 frames. Run from the repository root:
+It wraps the 16 public sample frames in synthetic AAP microphone packets,
+requires streamed PCM before input EOF, and compares the virtual
+microphone's USB/IP payload byte-for-byte with direct decoding.
+Run from the repository root:
 
 ```powershell
 dotnet run --project advanced/tests -c Release -- --aac-eld-probe <ffmpeg.exe> <ffprobe.exe> <sample.mp4>
@@ -114,8 +115,17 @@ dotnet run --project advanced/tests -c Release -- --aac-eld-probe <ffmpeg.exe> <
 FFmpeg 9.0.1 on the development machine returned 8,192 mono samples at 48 kHz
 through the USB capture backend. The earlier 32-frame decoder comparison
 also verified the Matroska path; LATM failed on those frames. The test does
-not bundle or redistribute FFmpeg or the sample. AirPods capture frames,
-Windows endpoint enumeration, and on-device duplex operation remain pending.
+not bundle or redistribute FFmpeg or the sample. The test uses the sample's
+codec configuration. The separately documented AirPods configuration and
+actual capture frames have not been decoded from the physical radio.
+
+The H2-enabled AAP session can explicitly start a capture and deliver its
+access units on a bounded queue while other AAP commands continue. Ordinary
+sessions never start the microphone. Cancellation and timeout send STOP;
+if STOP cannot be delivered, the channel is closed. The frame layout and
+command bytes follow [publicly documented AACP mic behavior](https://github.com/librepods-org/librepods/pull/655).
+This path still needs a hardware-facing microphone command and verification
+of both virtual endpoint enumeration and on-device duplex audio.
 
 AdapterDriverBinding reads the exact radio's installed INF, class, description, service, driver version, started status and PnP problem code. SetupAPI binding selects the generic WINUSB section instead of Billboard/ADB models. Restoration matches the original description and version in its existing system INF and requires a started, healthy device. Wildcard instances and arbitrary INF paths are rejected.
 

@@ -149,6 +149,9 @@ Check(eldFrame.AsSpan(5, 3).SequenceEqual(Convert.FromHexString("E78100")) &&
     "aac_access_units_are_preserved_with_timestamps_derived_from_samples");
 try { _ = new AacEldMatroska(Convert.FromHexString("119000")); throw new Exception("Non-ELD config accepted"); }
 catch (ArgumentException) { Check(true, "non_eld_audio_is_rejected_before_starting_the_decoder"); }
+var earbudEld = new AacEldMatroska(AirPodsBuddy.Beta.AapMicrophoneProtocol.AudioSpecificConfig);
+Check(earbudEld.Header().AsSpan().IndexOf(Convert.FromHexString("63A284F8E63000")) >= 0,
+    "known_earbud_eld_configuration_can_be_forwarded_without_rewriting_it");
 var simulatedCaptureExport = new UsbIpExportServer(descriptor, interfaceRecords, new FakeIsoInputDevice());
 var captureServing = simulatedCaptureExport.RunAsync(serverStop.Token);
 using (var captureClient = new TcpClient())

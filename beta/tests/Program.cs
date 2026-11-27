@@ -154,6 +154,60 @@ await using (var session = new Session(fake))
     Check(session.ReadNoiseState() == default, "closed session suppresses old readback");
 }
 
+byte[] micPacket = [.. Hex("0400040058000100"), .. new byte[14],
+    1, 0, 0, 0, 2, 0xaa, 0xbb, 2, 0, 0, 0, 1, 0xcc];
+var micFrames = AapMicrophoneProtocol.DecodeAccessUnits(micPacket);
+Check(micFrames.Count == 2 && micFrames[0].Span.SequenceEqual(Hex("AABB")) &&
+    micFrames[1].Span.SequenceEqual(Hex("CC")), "microphone extracts ordered access units");
+Check(AapMicrophoneProtocol.DecodeAccessUnits(micPacket[..^1]).Count == 0 &&
+    AapMicrophoneProtocol.DecodeAccessUnits(AapMicrophoneProtocol.Stop).Count == 0,
+    "an invalid audio tail or non-audio subtype contributes no partial frame");
+
+fake = new FakeChannel();
+await using (var session = new Session(fake))
+{
+    await session.StartAsync(false, TimeSpan.FromSeconds(1));
+    try
+    {
+        await session.CaptureMicrophoneAsync((_, _) => ValueTask.CompletedTask, TimeSpan.FromSeconds(1), default);
+        Check(false, "unapproved capture started");
+    }
+    catch (InvalidOperationException)
+    {
+        Check(fake.Writes.Count == 2, "ordinary AAP sessions never start the microphone");
+    }
+}
+fake = new FakeChannel();
+await using (var session = new Session(fake))
+{
+    await session.StartAsync(true, TimeSpan.FromSeconds(1));
+    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+    int consumed = 0;
+    var capture = session.CaptureMicrophoneAsync((_, _) =>
+    {
+        Interlocked.Increment(ref consumed);
+        return ValueTask.CompletedTask;
+    }, TimeSpan.FromSeconds(1), stop.Token);
+    Check(fake.Writes.Last().SequenceEqual(AapMicrophoneProtocol.Start), "only explicit capture sends microphone START");
+    fake.Push(micPacket[..^1]);
+    fake.Push(micPacket);
+    var noise = session.ChangeNoiseAsync(NoiseMode.Transparency, TimeSpan.FromSeconds(1));
+    fake.Push(Protocol.SetNoise(NoiseMode.Transparency));
+    Check(await noise == NoiseMode.Transparency, "noise commands and audio share one connection");
+    await Until(() => Volatile.Read(ref consumed) == 2);
+    stop.Cancel();
+    try { await capture; }
+    catch (OperationCanceledException) { }
+    Check(fake.Writes.Last().SequenceEqual(AapMicrophoneProtocol.Stop) && session.IsOpen,
+        "capture cancellation sends STOP but keeps the control connection");
+    try { await session.CaptureMicrophoneAsync((_, _) => ValueTask.CompletedTask, TimeSpan.FromMilliseconds(30), default); }
+    catch (OperationCanceledException)
+    {
+        Check(fake.Writes.Last().SequenceEqual(AapMicrophoneProtocol.Stop) && session.IsOpen,
+            "first audio timeout also sends STOP");
+    }
+}
+
 Console.WriteLine($"BETA_PASS assertions={checks} hardware=false");
 
 static async Task Until(Func<bool> predicate)

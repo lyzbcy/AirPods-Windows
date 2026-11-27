@@ -70,7 +70,8 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
     }
 
     public async Task<AirPodsBuddy.Beta.Session> OpenAapAsync(ushort psm, ushort localChannel,
-        byte connectId, byte configureId, byte disconnectId, TimeSpan timeout, CancellationToken cancellation)
+        byte connectId, byte configureId, byte disconnectId, TimeSpan timeout, CancellationToken cancellation,
+        bool enableH2 = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(timeout);
@@ -97,7 +98,7 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
                 }
                 if (session is null) await changed.WaitAsync(deadline.Token);
             }
-            await session.StartAsync(false, timeout, deadline.Token);
+            await session.StartAsync(enableH2, timeout, deadline.Token);
             return session;
         }
         catch

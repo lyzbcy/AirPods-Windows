@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Buffers.Binary;
 using System.Text.Json;
+using System.Threading.Channels;
+using AirPodsBuddy.Beta;
 using AirPodsBuddy.Transport;
 
 // Optional offline test of the decoder already installed on the test machine.
@@ -27,22 +29,45 @@ static class AacEldProbe
         await capture.TransferAsync(control with { Setup = Convert.FromHexString("0009010000000000") }, limit.Token);
         await capture.TransferAsync(control with { Setup = Convert.FromHexString("010B010001000000") }, limit.Token);
         await using var decoder = await FfmpegAacEldDecoder.StartAsync(ffmpeg, config, pcmBuffer, limit.Token);
+        var wire = new CaptureProbeChannel();
+        await using var aap = new Session(wire);
+        await aap.StartAsync(true, TimeSpan.FromSeconds(2), limit.Token);
+        using var stopCapture = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        var allAccessUnits = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int decoded = 0;
+        var receiving = aap.CaptureMicrophoneAsync(async (frame, cancellation) =>
+        {
+            await decoder.WriteAsync(frame, cancellation);
+            if (++decoded == expectedPackets) allAccessUnits.TrySetResult();
+        }, TimeSpan.FromSeconds(5), stopCapture.Token);
+        if (!wire.Started) throw new InvalidDataException("AAP microphone start was not sent");
         using var source = File.OpenRead(sample);
+        var group = new List<byte[]>();
         int count = 0;
         foreach (var packet in probe.RootElement.GetProperty("packets").EnumerateArray())
         {
             int size = int.Parse(packet.GetProperty("size").GetString()!);
             long position = long.Parse(packet.GetProperty("pos").GetString()!);
-            if (size is < 1 or > 4096 || position < 0 || position > source.Length - size)
+            if (size is < 1 or > 255 || position < 0 || position > source.Length - size)
                 throw new InvalidDataException("Invalid AAC sample bounds");
             source.Position = position;
             var payload = new byte[size];
             await source.ReadExactlyAsync(payload, limit.Token);
-            await decoder.WriteAsync(payload, limit.Token);
+            group.Add(payload);
             count++;
+            if (group.Count == 4)
+            {
+                wire.SendAudio(group);
+                group.Clear();
+            }
         }
         if (count != expectedPackets) throw new InvalidDataException("AAC sample is missing test packets");
+        await allAccessUnits.Task.WaitAsync(limit.Token);
         await decoder.WaitForPcmAsync(limit.Token);
+        stopCapture.Cancel();
+        try { await receiving; }
+        catch (OperationCanceledException) when (stopCapture.IsCancellationRequested) { }
+        if (!wire.Stopped) throw new InvalidDataException("AAP microphone stop was not sent");
         await decoder.CompleteAsync(limit.Token);
         string[] outputArgs = ["-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", "-f", "s16le", "-flush_packets", "1", "pipe:1"];
         byte[] reference = await RunAsync(ffmpeg, ["-nostdin", "-v", "error", "-xerror", "-i", sample,
@@ -63,6 +88,34 @@ static class AacEldProbe
         if (await pcmBuffer.ReadAsync(new byte[2], limit.Token) != 0)
             throw new InvalidDataException("Decoder disposal retained PCM");
         Console.WriteLine($"AAC_ELD_USB_PASS packets={count} pcmSamples={reference.Length / 2} sampleRate=48000 channels=1");
+    }
+
+    sealed class CaptureProbeChannel : IChannel
+    {
+        readonly Channel<byte[]> incoming = Channel.CreateUnbounded<byte[]>();
+        public bool Started { get; private set; }
+        public bool Stopped { get; private set; }
+        public Task WriteAsync(byte[] packet, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (packet.AsSpan().SequenceEqual(AapMicrophoneProtocol.Start)) Started = true;
+            if (packet.AsSpan().SequenceEqual(AapMicrophoneProtocol.Stop)) Stopped = true;
+            return Task.CompletedTask;
+        }
+        public void SendAudio(IEnumerable<byte[]> frames)
+        {
+            using var packet = new MemoryStream();
+            packet.Write(Convert.FromHexString("0400040058000100"));
+            packet.Write(new byte[14]);
+            foreach (byte[] frame in frames)
+            {
+                packet.Write([0, 0, 0, 0, (byte)frame.Length]);
+                packet.Write(frame);
+            }
+            if (!incoming.Writer.TryWrite(packet.ToArray())) throw new InvalidOperationException("The fixture channel ended");
+        }
+        public async Task<byte[]> ReadAsync(CancellationToken cancellation) => await incoming.Reader.ReadAsync(cancellation);
+        public ValueTask DisposeAsync() { incoming.Writer.TryComplete(); return ValueTask.CompletedTask; }
     }
 
     static async Task<byte[]> RunAsync(string executable, string[] args, CancellationToken cancellation)

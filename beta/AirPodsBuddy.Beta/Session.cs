@@ -1,3 +1,5 @@
+using System.Threading.Channels;
+
 namespace AirPodsBuddy.Beta;
 
 public interface IChannel : IAsyncDisposable
@@ -19,6 +21,9 @@ public sealed class Session : IAsyncDisposable
     Type? pendingType;
     NoiseMode? observedMode;
     byte? observedAdaptiveLevel;
+    Channel<IReadOnlyList<ReadOnlyMemory<byte>>>? microphone;
+    bool microphoneAccepting;
+    bool h2Enabled;
     int closed;
     public bool IsOpen => Volatile.Read(ref closed) == 0 && reader != null && !reader.IsCompleted;
     public event Action<Report>? Observed;
@@ -42,6 +47,7 @@ public sealed class Session : IAsyncDisposable
             await channel.WriteAsync(Protocol.Handshake, limit.Token);
             if (enableH2) await channel.WriteAsync(Protocol.H2Features, limit.Token);
             await channel.WriteAsync(Protocol.Subscribe, limit.Token);
+            lock (gate) h2Enabled = enableH2;
         }
         catch { await DisposeAsync(); throw; }
     }
@@ -55,6 +61,18 @@ public sealed class Session : IAsyncDisposable
             {
                 var packet = await channel.ReadAsync(lifetime.Token);
                 if (packet.Length == 0) throw new IOException("End of control channel");
+                if (AapMicrophoneProtocol.IsAudio(packet))
+                {
+                    Channel<IReadOnlyList<ReadOnlyMemory<byte>>>? capture;
+                    lock (gate) capture = microphoneAccepting ? microphone : null;
+                    if (capture is not null)
+                    {
+                        var frames = AapMicrophoneProtocol.DecodeAccessUnits(packet);
+                        if (frames.Count > 0 && !capture.Writer.TryWrite(frames))
+                            capture.Writer.TryComplete(new IOException("The microphone decoder did not keep up"));
+                    }
+                    continue;
+                }
                 foreach (var report in Protocol.Decode(packet))
                 {
                     lock (gate)
@@ -92,6 +110,73 @@ public sealed class Session : IAsyncDisposable
 
     public async Task<byte> ChangeAdaptiveLevelAsync(int level, TimeSpan timeout) =>
         (await ChangeAsync<AdaptiveNoise>(Protocol.SetAdaptiveLevel(level), timeout, adaptiveOnly: true)).Level;
+
+    public async Task CaptureMicrophoneAsync(Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> consume,
+        TimeSpan firstPacketTimeout, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(consume);
+        if (firstPacketTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(firstPacketTimeout));
+        using var active = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellation);
+        var capture = Channel.CreateBounded<IReadOnlyList<ReadOnlyMemory<byte>>>(8);
+        lock (gate)
+        {
+            if (!h2Enabled || !IsOpen || microphone is not null)
+                throw new InvalidOperationException("Microphone capture requires one active H2 session");
+            microphone = capture;
+        }
+
+        bool startAttempted = false;
+        try
+        {
+            IReadOnlyList<ReadOnlyMemory<byte>> frames;
+            using (var firstPacket = CancellationTokenSource.CreateLinkedTokenSource(active.Token))
+            {
+                firstPacket.CancelAfter(firstPacketTimeout);
+                await commands.WaitAsync(firstPacket.Token);
+                try
+                {
+                    startAttempted = true;
+                    await channel.WriteAsync(AapMicrophoneProtocol.Start, firstPacket.Token);
+                    lock (gate) microphoneAccepting = true;
+                }
+                finally { commands.Release(); }
+                frames = await capture.Reader.ReadAsync(firstPacket.Token);
+            }
+            while (true)
+            {
+                foreach (var frame in frames)
+                {
+                    active.Token.ThrowIfCancellationRequested();
+                    await consume(frame, active.Token);
+                }
+                frames = await capture.Reader.ReadAsync(active.Token);
+            }
+        }
+        finally
+        {
+            lock (gate) microphoneAccepting = false;
+            capture.Writer.TryComplete();
+            try
+            {
+                if (startAttempted && IsOpen)
+                {
+                    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    await commands.WaitAsync(stop.Token);
+                    try { await channel.WriteAsync(AapMicrophoneProtocol.Stop, stop.Token); }
+                    finally { commands.Release(); }
+                }
+            }
+            catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException)
+            {
+                // A channel close is the fallback when STOP has no reliable delivery.
+                await DisposeAsync();
+            }
+            finally
+            {
+                lock (gate) microphone = null;
+            }
+        }
+    }
 
     async Task<T> ChangeAsync<T>(byte[] packet, TimeSpan timeout, bool adaptiveOnly = false) where T : Report
     {
