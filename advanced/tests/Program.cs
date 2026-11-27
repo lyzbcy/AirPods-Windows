@@ -1015,6 +1015,14 @@ try
     await cleanup.RecoverAsync((port, kind, _) => { calls.Add((port, kind)); return Task.CompletedTask; }, default);
     Check(calls.SequenceEqual(new[] { (4567, UsbIpExportKind.Microphone) }) &&
         !cleanup.Pending, "recovery_retry_reuses_only_the_still_pending_microphone_identity");
+    cleanup.Record(4321, UsbIpExportKind.Radio);
+    cleanup.Record(4567, UsbIpExportKind.Microphone);
+    calls.Clear();
+    await cleanup.RecoverOneAsync(UsbIpExportKind.Microphone,
+        (port, kind, _) => { calls.Add((port, kind)); return Task.CompletedTask; }, default);
+    Check(calls.SequenceEqual(new[] { (4567, UsbIpExportKind.Microphone) }) &&
+        cleanup.PendingFor(UsbIpExportKind.Radio) && !cleanup.PendingFor(UsbIpExportKind.Microphone),
+        "isolated_microphone_recovery_cannot_touch_the_radio_record");
 }
 finally
 {

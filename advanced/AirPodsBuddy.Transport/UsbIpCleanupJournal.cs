@@ -16,7 +16,8 @@ public sealed class UsbIpCleanupJournal(string directory)
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     });
 
-    public bool Pending => cleanupOrder.Any(kind => File.Exists(Entry(kind)));
+    public bool Pending => cleanupOrder.Any(PendingFor);
+    public bool PendingFor(UsbIpExportKind kind) => File.Exists(Entry(kind));
 
     public void Record(int tcpPort, UsbIpExportKind kind)
     {
@@ -32,18 +33,9 @@ public sealed class UsbIpCleanupJournal(string directory)
         Exception? failure = null;
         foreach (var kind in cleanupOrder)
         {
-            string path = Entry(kind);
-            if (!File.Exists(path)) continue;
             try
             {
-                if (new FileInfo(path).Length > 5 ||
-                    !int.TryParse(File.ReadAllText(path), NumberStyles.None, CultureInfo.InvariantCulture, out int port) ||
-                    port is < 1024 or > 65535)
-                    throw new InvalidDataException("Invalid protected USB/IP cleanup record");
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                timeout.CancelAfter(TimeSpan.FromSeconds(6));
-                await detach(port, kind, timeout.Token);
-                File.Delete(path);
+                await RecoverOneAsync(kind, detach, cancellation);
             }
             catch (Exception e) when (e is IOException or InvalidDataException or OperationCanceledException or UnauthorizedAccessException)
             {
@@ -51,5 +43,20 @@ public sealed class UsbIpCleanupJournal(string directory)
             }
         }
         if (failure is not null) throw new IOException("USB/IP cleanup did not finish", failure);
+    }
+
+    public async Task RecoverOneAsync(UsbIpExportKind kind, Func<int, UsbIpExportKind, CancellationToken, Task> detach,
+        CancellationToken cancellation)
+    {
+        string path = Entry(kind);
+        if (!File.Exists(path)) return;
+        if (new FileInfo(path).Length > 5 ||
+            !int.TryParse(File.ReadAllText(path), NumberStyles.None, CultureInfo.InvariantCulture, out int port) ||
+            port is < 1024 or > 65535)
+            throw new InvalidDataException("Invalid protected USB/IP cleanup record");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        await detach(port, kind, timeout.Token);
+        File.Delete(path);
     }
 }

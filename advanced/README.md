@@ -143,6 +143,14 @@ of the 45-second diagnostic closes the capture. The command changes no
 default audio routes. A PCM receipt reports decoder output from the selected
 session. It does not report Windows endpoint enumeration or audible stereo.
 
+`mic-enumerate-test <vid> <pid>` briefly attaches an isolated synthetic USB
+microphone using explicitly authorized test IDs. It counts imports, control and
+descriptor requests, stalls, and input requests. It uses no radio or decoder,
+changes no default audio routes, and recovers only the microphone bus entry.
+On the Windows 10 test host the signed driver imported the fixture and made
+five descriptor requests without stalls. No matching PnP device or capture
+endpoint appeared. The virtual port detached successfully.
+
 The diagnostic observes the selected headset's SCO and eSCO connection events
 and stops its own capture when a hands-free link is observed. Changes that
 invalidate the selected encrypted ACL also end the capture. It forwards the

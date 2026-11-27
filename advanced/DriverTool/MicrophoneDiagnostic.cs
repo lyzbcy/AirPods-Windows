@@ -10,10 +10,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
 {
     public static MicrophoneDiagnostic Open(string vendorText, string productText)
     {
-        if (vendorText.Length != 4 || !ushort.TryParse(vendorText, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ushort vendor) ||
-            vendor is 0 or ushort.MaxValue || productText.Length != 4 ||
-            !ushort.TryParse(productText, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ushort product) || product == 0)
-            throw new ArgumentException("The owner must supply authorized USB vendor and product IDs in four hexadecimal digits");
+        var (vendor, product) = ReadIds(vendorText, productText);
         string path = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_FFMPEG")
             ?? throw new ArgumentException("The owner must supply the local FFmpeg binary");
         string hash = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_FFMPEG_SHA256")
@@ -28,6 +25,101 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
             return new MicrophoneDiagnostic(path, file, vendor, product);
         }
         catch { file.Dispose(); throw; }
+    }
+
+    static (ushort Vendor, ushort Product) ReadIds(string vendorText, string productText)
+    {
+        if (vendorText.Length != 4 || !ushort.TryParse(vendorText, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort vendor) ||
+            vendor is 0 or ushort.MaxValue || productText.Length != 4 ||
+            !ushort.TryParse(productText, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort product) || product == 0)
+            throw new ArgumentException("The owner must supply authorized USB vendor and product IDs in four hexadecimal digits");
+        return (vendor, product);
+    }
+
+    // An isolated enumeration test. No Bluetooth adapter or audio source is
+    // opened, and the crash watcher is restricted to the microphone journal.
+    public static async Task EnumerateTestAsync(string vendorText, string productText)
+    {
+        var (vendor, product) = ReadIds(vendorText, productText);
+        RecoveryOwner.RequireProtectedDirectory();
+        if (RecoveryOwner.HasVirtualJournal)
+            throw new InvalidOperationException("A previous USB/IP export is awaiting cleanup");
+        using var client = InstalledUsbIpClient.Open();
+        using var watcher = await RecoveryOwner.StartWatcherAsync(microphoneOnly: true);
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var testDevice = new UsbAudioMicrophone(vendor, product, (_, _) => ValueTask.FromResult(0));
+        var observed = new EnumerationFixture(testDevice);
+        var description = testDevice.DescribeExport();
+        int imports = 0;
+        var server = new UsbIpExportServer(description.Device, description.Interfaces, () =>
+        {
+            Interlocked.Increment(ref imports);
+            return observed;
+        });
+        var serving = server.RunAsync(lifetime.Token);
+        bool recorded = false;
+        try
+        {
+            if (serving.IsCompleted) await serving;
+            RecoveryOwner.RecordVirtualExport(server.Port, UsbIpExportKind.Microphone);
+            recorded = true;
+            using (var attach = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token))
+            {
+                attach.CancelAfter(TimeSpan.FromSeconds(8));
+                int port = await client.AttachAsync(server.Port, attach.Token, UsbIpExportKind.Microphone);
+                Console.WriteLine(JsonSerializer.Serialize(new { operation = "microphone-enumeration", attached = true, virtualPort = port }));
+            }
+            await Task.Delay(TimeSpan.FromSeconds(10), lifetime.Token);
+        }
+        finally
+        {
+            try
+            {
+                if (recorded)
+                {
+                    await RecoveryOwner.RecoverMicrophoneOnlyAsync(client);
+                    Console.WriteLine("{\"operation\":\"microphone-enumeration\",\"detached\":true}");
+                }
+            }
+            finally
+            {
+                lifetime.Cancel();
+                await serving;
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    operation = "microphone-enumeration",
+                    imports, observed.ControlRequests, observed.DescriptorRequests, observed.Stalls, observed.InputRequests
+                }));
+            }
+        }
+    }
+
+    sealed class EnumerationFixture(UsbAudioMicrophone device) : IUsbIsoInputDevice
+    {
+        int control, descriptors, stalls, input;
+        public int ControlRequests => Volatile.Read(ref control);
+        public int DescriptorRequests => Volatile.Read(ref descriptors);
+        public int Stalls => Volatile.Read(ref stalls);
+        public int InputRequests => Volatile.Read(ref input);
+
+        public async Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation)
+        {
+            if (request.Endpoint == 0)
+            {
+                Interlocked.Increment(ref control);
+                if (request.Setup.Length == 8 && request.Setup[0] == 0x80 && request.Setup[1] == 6)
+                    Interlocked.Increment(ref descriptors);
+            }
+            var result = await device.TransferAsync(request, cancellation);
+            if (result.Status == -32) Interlocked.Increment(ref stalls);
+            return result;
+        }
+
+        public Task<UsbCompletion> TransferIsoInputAsync(UsbRequest request, CancellationToken cancellation)
+        {
+            Interlocked.Increment(ref input);
+            return device.TransferIsoInputAsync(request, cancellation);
+        }
     }
 
     public async Task RunAsync(Session session, HciUsbBridge bridge, InstalledUsbIpClient client, CancellationToken cancellation)

@@ -96,7 +96,16 @@ static class RecoveryOwner
         await VirtualJournal.RecoverAsync((existing ?? owned!).DetachExportAsync, cancellation);
     }
 
-    public static async Task<Process> StartWatcherAsync()
+    public static async Task RecoverMicrophoneOnlyAsync(InstalledUsbIpClient? existing = null)
+    {
+        RequireProtectedDirectory();
+        if (!VirtualJournal.PendingFor(UsbIpExportKind.Microphone)) return;
+        using var owned = existing is null ? InstalledUsbIpClient.Open() : null;
+        await VirtualJournal.RecoverOneAsync(UsbIpExportKind.Microphone,
+            (existing ?? owned!).DetachExportAsync, CancellationToken.None);
+    }
+
+    public static async Task<Process> StartWatcherAsync(bool microphoneOnly = false)
     {
         RequireProtectedDirectory();
         using var owner = Process.GetCurrentProcess();
@@ -108,7 +117,7 @@ static class RecoveryOwner
         };
         if (string.Equals(Path.GetFileNameWithoutExtension(Environment.ProcessPath), "dotnet", StringComparison.OrdinalIgnoreCase))
             start.ArgumentList.Add(System.Reflection.Assembly.GetEntryAssembly()!.Location);
-        start.ArgumentList.Add("watch");
+        start.ArgumentList.Add(microphoneOnly ? "watch-microphone" : "watch");
         start.ArgumentList.Add(owner.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
         start.ArgumentList.Add(owner.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var watcher = Process.Start(start) ?? throw new IOException("Recovery watcher could not be started");
@@ -127,7 +136,7 @@ static class RecoveryOwner
         }
     }
 
-    public static async Task WatchAsync(int parentId, long startTicks)
+    public static async Task WatchAsync(int parentId, long startTicks, bool microphoneOnly = false)
     {
         RequireProtectedDirectory();
         if (parentId == Environment.ProcessId) throw new ArgumentException("A recovery owner cannot watch itself");
@@ -143,7 +152,13 @@ static class RecoveryOwner
         await parent.WaitForExitAsync();
         // A crashing parent releases its transaction lock when Windows closes
         // its handles. A surviving normal owner restores before exiting.
-        bool recovered = Recover();
+        bool recovered;
+        if (microphoneOnly)
+        {
+            await RecoverMicrophoneOnlyAsync();
+            recovered = true;
+        }
+        else recovered = Recover();
         string result = System.Text.Json.JsonSerializer.Serialize(new { operation = "watch", recovered });
         // A real crashing owner closes its redirected pipe. Recovery must still
         // finish successfully rather than failing merely while printing a receipt.
