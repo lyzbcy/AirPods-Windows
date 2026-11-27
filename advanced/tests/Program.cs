@@ -360,6 +360,39 @@ stale.Start(0x1001);
 targetLink.Invalidate();
 Check(stale.State == L2capChannelState.Closed && stale.Close() is null,
     "lost_link_cannot_send_teardown_to_a_reused_acl_handle");
+var measured = HciAclCredits.ReadClassicBufferSize(Convert.FromHexString("0E0B010510001B004003000200"));
+Check(measured == (27, 3), "read_buffer_size_supplies_actual_acl_packet_limits");
+var credits = new HciAclCredits(measured.PacketCount);
+Check(credits.TryReserve(0x42, AclSender.Windows)
+    && credits.TryReserve(0x42, AclSender.Control)
+    && credits.TryReserve(0x42, AclSender.Windows)
+    && !credits.TryReserve(0x43, AclSender.Control) && credits.Available == 0,
+    "windows_and_control_share_the_physical_controller_capacity");
+byte[] mixedCompletion = Convert.FromHexString("1309024200020043000100");
+Check(credits.FilterControllerEvent(mixedCompletion)!.SequenceEqual(Convert.FromHexString("1309024200010043000100"))
+    && credits.Available == 2, "controller_completions_are_attributed_in_order_and_preserve_other_pools");
+try
+{
+    credits.FilterControllerEvent(Convert.FromHexString("1309024200010042000100"));
+    throw new Exception("Duplicate completion handle accepted");
+}
+catch (InvalidDataException) { Check(credits.Available == 2, "malformed_event_does_not_consume_valid_credits"); }
+Check(credits.TryReserve(0x42, AclSender.Control)
+    && credits.FilterControllerEvent(Convert.FromHexString("13050142000100"))!.SequenceEqual(Convert.FromHexString("13050142000100"))
+    && credits.FilterControllerEvent(Convert.FromHexString("13050142000100")) is null
+    && credits.Available == 3, "control_only_completion_is_hidden_from_windows");
+try
+{
+    credits.FilterControllerEvent(Convert.FromHexString("13050142000100"));
+    throw new Exception("Unrecorded completion accepted");
+}
+catch (InvalidDataException) { Check(credits.Available == 3, "duplicate_completion_cannot_mint_credits"); }
+credits.TryReserve(0x42, AclSender.Windows);
+credits.TryReserve(0x42, AclSender.Control);
+credits.Disconnect(0x42);
+Check(credits.Available == 3 && credits.TryReserve(0x42, AclSender.Windows)
+    && credits.FilterControllerEvent(Convert.FromHexString("13050142000100")) is not null,
+    "disconnect_flushes_pending_ownership_before_handle_reuse");
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeBindingBackend : IAdapterBindingBackend
