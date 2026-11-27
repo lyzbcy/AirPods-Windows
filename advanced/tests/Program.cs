@@ -134,6 +134,23 @@ using (var foreign = await Open()) {
 }
 serverStop.Cancel();
 await serving.WaitAsync(TimeSpan.FromSeconds(3));
+
+WinUsbRadio.Validate(request);
+WinUsbRadio.Validate(output);
+Check(true, "native_backend_accepts_bounded_bulk_requests");
+byte[] setup = new byte[] { 0x80, 6, 0, 1, 0, 0, 8, 0 };
+WinUsbRadio.Validate(request with { Endpoint = 0, Setup = setup });
+Check(true, "control_setup_direction_and_length_are_validated");
+foreach (var bad in new[] {
+    request with { Endpoint = 0, Setup = new byte[8] },
+    request with { Endpoint = 0, Length = 4097 },
+    output with { Payload = new byte[1] },
+    request with { Endpoint = 16 },
+    request with { Packets = 1 }
+}) {
+    try { WinUsbRadio.Validate(bad); throw new Exception("Bad native request accepted"); }
+    catch (InvalidDataException) { Check(true, "invalid_native_transfer_rejected_before_device_io"); }
+}
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeDevice : IUsbTransferDevice
