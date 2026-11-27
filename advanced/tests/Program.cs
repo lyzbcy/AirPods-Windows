@@ -233,6 +233,49 @@ Check(targetLink.Current is not null && targetLink.Current != firstLink,
 targetLink.Observe(Convert.FromHexString("0E0401030C00"));
 targetLink.Observe(Convert.FromHexString("080400420002"));
 Check(targetLink.Current is null, "reset_discards_target_until_connection_is_observed_again");
+byte[] targetConnected = Convert.FromHexString("030B0042000605040302010101");
+targetLink.Observe(targetConnected);
+var acl = new HciAclFraming(targetLink);
+var aclLease = targetLink.Current!.Value;
+byte[] l2capPayload = [1, 3, 5, 7, 9];
+var fragments = HciAclFraming.Encode(aclLease, 0x0042, l2capPayload, 5);
+Check(fragments.Count == 2
+    && fragments[0].SequenceEqual(Convert.FromHexString("420005000500420001"))
+    && fragments[1].SequenceEqual(Convert.FromHexString("4210040003050709")),
+    "outgoing_acl_uses_negotiated_fragment_size_and_boundary_flags");
+Check(acl.Receive(fragments[0]) is null, "partial_l2cap_pdu_does_not_deliver");
+Check(acl.Receive(Convert.FromHexString("43100100FF")) is null, "another_link_fragment_is_ignored");
+var frame = acl.Receive(fragments[1]);
+Check(frame is { Channel: 0x42 } && frame.Link == aclLease && frame.Payload.SequenceEqual(l2capPayload),
+    "target_l2cap_frames_reassemble_without_consuming_another_peers_data");
+Check(acl.Receive(fragments[1]) is null, "orphaned_continuation_does_not_deliver");
+acl.Receive(fragments[0]);
+targetLink.Observe(Convert.FromHexString("050400420013"));
+targetLink.Observe(targetConnected);
+Check(acl.Receive(fragments[1]) is null, "fragment_does_not_cross_reused_handle_generation");
+acl.Receive(fragments[0]);
+Check(acl.Receive(Convert.FromHexString("4210050003050709FF")) is null
+    && acl.Receive(fragments[1]) is null, "overrun_drops_pending_pdu");
+Check(acl.Receive(Convert.FromHexString("422002000500")) is null
+    && acl.Receive(Convert.FromHexString("4210070042000103050709"))?.Payload.SequenceEqual(l2capPayload) == true,
+    "l2cap_header_can_cross_acl_fragments");
+var connectSignal = L2capSignaling.Connect(7, 0x1001, 0x0043);
+var configSignal = L2capSignaling.Configure(8, 0x0044, 672);
+var disconnectSignal = L2capSignaling.Disconnect(9, 0x0044, 0x0043);
+Check(connectSignal.SequenceEqual(Convert.FromHexString("0207040001104300"))
+    && configSignal.SequenceEqual(Convert.FromHexString("04080800440000000102A002"))
+    && disconnectSignal.SequenceEqual(Convert.FromHexString("0609040044004300")),
+    "br_edr_signaling_addresses_peer_and_local_channels_in_wire_order");
+var signals = L2capSignaling.Decode(configSignal.Concat(disconnectSignal).ToArray());
+Check(signals.Count == 2 && signals[0].Identifier == 8 && signals[1].Identifier == 9
+    && signals[1].Body.Span.SequenceEqual(Convert.FromHexString("44004300")),
+    "batched_signaling_preserves_each_command_and_identifier");
+try
+{
+    L2capSignaling.Decode(configSignal.Concat(disconnectSignal[..^1]).ToArray());
+    throw new Exception("Truncated signal accepted");
+}
+catch (InvalidDataException) { Check(true, "truncated_frame_does_not_return_partial_signals"); }
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeBindingBackend : IAdapterBindingBackend
