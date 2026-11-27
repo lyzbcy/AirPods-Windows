@@ -92,14 +92,17 @@ if (args.Length == 1 && args[0] == "radio-preflight")
     return;
 }
 bool selectedSession = args.Length == 4 && args[0] == "radio-session" && args[1] == "--selected" && args[2] == "--pipe";
-bool selectedMicrophone = args.Length == 4 && args[0] == "radio-mic" && args[1] == "--selected";
+bool microphoneCommand = args.Length >= 3 && args[0] == "radio-mic";
+bool selectedMicrophone = microphoneCommand && args[1] == "--selected";
+bool class2Microphone = microphoneCommand && args[^1] == "--audio-class2";
+int microphoneIds = selectedMicrophone ? 2 : 1;
 int desktopPid = 0;
 bool desktopSession = args.Length == 4 && args[0] == "radio-session" && args[1] == "--desktop" &&
     int.TryParse(args[3], out desktopPid) && desktopPid > 0;
 bool selected = selectedSession || selectedMicrophone || desktopSession;
 bool interactive = args.Length > 0 && args[0] == "radio-session" &&
     (desktopSession || selectedSession || args.Length == 1 || (args.Length == 3 && args[1] == "--pipe"));
-bool captureMicrophone = selectedMicrophone || (args.Length == 3 && args[0] == "radio-mic");
+bool captureMicrophone = microphoneCommand && args.Length == microphoneIds + 2 + (class2Microphone ? 1 : 0);
 if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
     (args.Length is >= 1 and <= 3 && args[0] is "radio-export" or "radio-auto"))
 {
@@ -128,7 +131,16 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
         }
     }
     if (selected && RecoveryPending())
-        throw new InvalidOperationException("Recover the previous adapter transaction first");
+    {
+        if (!captureMicrophone)
+            throw new InvalidOperationException("Recover the previous adapter transaction first");
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            operation = "microphone-preflight", state = "recovery-required", profile = class2Microphone ? "Audio2" : "Audio1"
+        }));
+        Environment.ExitCode = 2;
+        return;
+    }
     string radio = (desktopRadio ?? (selected ? PairedUsbRadio.Resolve(SelectedAddress()).Instance
         : Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")))
         ?? throw new ArgumentException("A healthy USB Bluetooth radio for the selected device is required");
@@ -150,7 +162,8 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
     if (RecoveryPending())
         throw new InvalidOperationException("Recover the previous adapter transaction first");
     using var client = args[0] is "radio-auto" or "radio-session" or "radio-mic" ? InstalledUsbIpClient.Open() : null;
-    using var microphone = captureMicrophone ? MicrophoneDiagnostic.Open(args[^2], args[^1]) : null;
+    using var microphone = captureMicrophone
+        ? MicrophoneDiagnostic.Open(args[microphoneIds], args[microphoneIds + 1], class2Microphone) : null;
     using var watcher = await RecoveryOwner.StartWatcherAsync();
     if (desktop?.HasExited == true) return;
     using var lifetime = new CancellationTokenSource();
@@ -294,7 +307,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover-status | confirm-recovered [--desktop <nonce> <owner-pid>] | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce> | --desktop <nonce> <owner-pid>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> | mic-enumerate-test <vid> <pid> [--vendor-control | --audio-class2] | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover-status | confirm-recovered [--desktop <nonce> <owner-pid>] | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce> | --desktop <nonce> <owner-pid>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> [--audio-class2] | mic-enumerate-test <vid> <pid> [--vendor-control | --audio-class2] | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);

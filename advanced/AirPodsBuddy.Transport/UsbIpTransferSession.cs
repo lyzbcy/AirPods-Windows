@@ -24,13 +24,16 @@ public sealed class UsbIpTransferSession
     readonly Dictionary<uint, CancellationTokenSource> pending = [];
     readonly SemaphoreSlim[] endpoints = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
     readonly TimeSpan transferTimeout;
+    readonly Action<int>? onIsoInputSent;
     bool used;
 
-    public UsbIpTransferSession(IUsbTransferDevice device, uint deviceId, TimeSpan? transferTimeout = null)
+    public UsbIpTransferSession(IUsbTransferDevice device, uint deviceId, TimeSpan? transferTimeout = null,
+        Action<int>? onIsoInputSent = null)
     {
         this.device = device;
         this.deviceId = deviceId;
         this.transferTimeout = transferTimeout ?? TimeSpan.FromSeconds(20);
+        this.onIsoInputSent = onIsoInputSent;
         if (this.transferTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(transferTimeout));
     }
 
@@ -110,6 +113,8 @@ public sealed class UsbIpTransferSession
                 {
                     byte[] reply = UsbIpWire.SubmitReply(request, completion);
                     await stream.WriteAsync(reply, lifetime.Token);
+                    if (request.Input && request.Packets > 0 && completion.Status == 0 && completion.ActualLength > 0)
+                        onIsoInputSent?.Invoke(completion.ActualLength);
                 }
             }
             finally { writes.Release(); }

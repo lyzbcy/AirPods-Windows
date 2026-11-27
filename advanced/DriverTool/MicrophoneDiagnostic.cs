@@ -6,9 +6,9 @@ using AirPodsBuddy.Beta;
 using AirPodsBuddy.Transport;
 
 [SupportedOSPlatform("windows")]
-sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable, ushort vendor, ushort product) : IDisposable
+sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable, ushort vendor, ushort product, bool class2) : IDisposable
 {
-    public static MicrophoneDiagnostic Open(string vendorText, string productText)
+    public static MicrophoneDiagnostic Open(string vendorText, string productText, bool class2)
     {
         var (vendor, product) = ReadIds(vendorText, productText);
         string path = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_FFMPEG")
@@ -22,7 +22,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         {
             if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(file), Convert.FromHexString(hash)))
                 throw new IOException("FFmpeg checksum did not match");
-            return new MicrophoneDiagnostic(path, file, vendor, product);
+            return new MicrophoneDiagnostic(path, file, vendor, product, class2);
         }
         catch { file.Dispose(); throw; }
     }
@@ -155,13 +155,19 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
             return;
         }
         var buffer = new PcmCaptureBuffer();
-        using var microphone = new UsbAudioMicrophone(vendor, product, buffer);
+        using var microphone = new UsbAudioMicrophone(vendor, product, buffer, class2: class2);
         var description = microphone.DescribeExport();
         int import = 0;
+        int firstUsbBytes = 0;
         var server = new UsbIpExportServer(description.Device, description.Interfaces, () =>
         {
             if (Interlocked.Exchange(ref import, 1) != 0) throw new IOException("Microphone diagnostic import ended");
             return microphone;
+        }, onIsoInputSent: bytes =>
+        {
+            if (Interlocked.CompareExchange(ref firstUsbBytes, bytes, 0) != 0) return;
+            try { Console.WriteLine(JsonSerializer.Serialize(new { operation = "microphone-usb", firstPcmBytesSent = bytes })); }
+            catch (IOException) { }
         });
         using var servingLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var serving = server.RunAsync(servingLifetime.Token);
@@ -173,7 +179,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
             {
                 attach.CancelAfter(TimeSpan.FromSeconds(10));
                 int virtualPort = await client.AttachAsync(server.Port, attach.Token, UsbIpExportKind.Microphone);
-                Console.WriteLine(JsonSerializer.Serialize(new { operation = "microphone-attach", virtualPort }));
+                Console.WriteLine(JsonSerializer.Serialize(new { operation = "microphone-attach", virtualPort, profile = class2 ? "Audio2" : "Audio1" }));
             }
             var state = microphone.CaptureState;
             while (!state.Streaming)
@@ -188,7 +194,10 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
                 state = microphone.CaptureState;
             }
             if (state.Streaming)
+            {
+                Console.WriteLine("{\"operation\":\"microphone-usb\",\"streamingInterfaceSelected\":true}");
                 await RunCaptureAsync(session, microphone, state.Generation, buffer, conflict, cancellation);
+            }
         }
         finally
         {

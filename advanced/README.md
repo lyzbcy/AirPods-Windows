@@ -170,7 +170,9 @@ command bytes follow [publicly documented AACP mic behavior](https://github.com/
 This path still needs hardware verification of virtual endpoint enumeration
 and on-device duplex audio.
 
-The hardware entry point is `radio-mic <vid> <pid>`. It uses the same
+The hardware entry point is `radio-mic [--selected] <vid> <pid> [--audio-class2]`.
+The optional flag selects the high-speed USB Audio 2.0 profile for the actual
+earbud-to-USB diagnostic path. The hardware entry point uses the same
 explicit radio and target selection as `radio-auto`. The operator supplies
 the virtual microphone's authorized four-digit hexadecimal USB IDs and a
 trusted local FFmpeg executable via `AIRPODS_BUDDY_FFMPEG` and
@@ -183,8 +185,11 @@ The radio and microphone are separately imported on loopback under
 The microphone starts capture only after the host selects its streaming
 interface. Returning to zero bandwidth, detaching the device, or expiration
 of the 45-second diagnostic closes the capture. The command changes no
-default audio routes. A PCM receipt reports decoder output from the selected
-session. It does not report Windows endpoint enumeration or audible stereo.
+default audio routes. Receipts distinguish virtual port attachment, selection
+of the streaming alternate setting, decoder output, and the first nonempty
+PCM reply written to the USB/IP connection. The last receipt reports a byte
+count, with no microphone data. Windows capture-client receipt or audible
+stereo still requires a separate real call observation.
 
 `mic-enumerate-test <vid> <pid>` briefly attaches an isolated synthetic USB
 microphone using explicitly authorized test IDs. It counts imports, control and

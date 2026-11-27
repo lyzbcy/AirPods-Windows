@@ -16,18 +16,19 @@ public sealed class UsbIpExportServer
     readonly uint deviceId;
     readonly IUsbTransferDevice? device;
     readonly Func<IUsbTransferDevice>? openImport;
+    readonly Action<int>? onIsoInputSent;
     readonly TcpListener listener = new(IPAddress.Loopback, 0);
     int imported;
     bool started;
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
-    public UsbIpExportServer(byte[] descriptor, byte[] interfaces, IUsbTransferDevice device)
-        : this(descriptor, interfaces) => this.device = device;
+    public UsbIpExportServer(byte[] descriptor, byte[] interfaces, IUsbTransferDevice device, Action<int>? onIsoInputSent = null)
+        : this(descriptor, interfaces, onIsoInputSent) => this.device = device;
 
-    public UsbIpExportServer(byte[] descriptor, byte[] interfaces, Func<IUsbTransferDevice> openImport)
-        : this(descriptor, interfaces) => this.openImport = openImport;
+    public UsbIpExportServer(byte[] descriptor, byte[] interfaces, Func<IUsbTransferDevice> openImport, Action<int>? onIsoInputSent = null)
+        : this(descriptor, interfaces, onIsoInputSent) => this.openImport = openImport;
 
-    UsbIpExportServer(byte[] descriptor, byte[] interfaces)
+    UsbIpExportServer(byte[] descriptor, byte[] interfaces, Action<int>? onIsoInputSent)
     {
         if (descriptor.Length != 312 || interfaces.Length != descriptor[311] * 4)
             throw new ArgumentException("Invalid USB/IP device description");
@@ -40,6 +41,7 @@ public sealed class UsbIpExportServer
             throw new ArgumentException("Invalid USB/IP device identifier");
         this.descriptor = (byte[])descriptor.Clone();
         this.interfaces = (byte[])interfaces.Clone();
+        this.onIsoInputSent = onIsoInputSent;
         deviceId = number << 16 | address;
         busId = Encoding.ASCII.GetString(bus[..end]);
     }
@@ -113,7 +115,7 @@ public sealed class UsbIpExportServer
                 await stream.WriteAsync(reply, handshake.Token);
                 if (backend is not null)
                 {
-                    var session = new UsbIpTransferSession(backend, deviceId);
+                    var session = new UsbIpTransferSession(backend, deviceId, onIsoInputSent: onIsoInputSent);
                     await session.RunAsync(stream, cancellation);
                 }
             }
