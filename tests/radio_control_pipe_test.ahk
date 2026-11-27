@@ -1,7 +1,29 @@
 #Requires AutoHotkey v2.0
-#Include ../lib/RadioControlPipe.ahk
+#Include ../lib/RadioQuickControl.ahk
 
 try {
+    if A_Args.Length = 3 && A_Args[3] = "menu" {
+        tray := Menu()
+        quick := RadioQuickControl(tray, A_Args[1], Integer(A_Args[2]))
+        if quick.visible
+            throw Error("Quick controls were shown before the worker replied")
+        deadline := A_TickCount + 3000
+        while !quick.visible {
+            if A_TickCount >= deadline || quick.stage = "closed"
+                throw Error("The supplied session did not populate the quick menu")
+            Sleep(15)
+        }
+        if !InStr(quick.hint, "58%")
+            throw Error("The quick menu did not display the earbud's reported level")
+        flags := DllCall("user32\GetMenuState", "ptr", quick.menu.Handle, "uint", 3, "uint", 0x400, "uint")
+        if flags = 0xffffffff || !(flags & 8)
+            throw Error("The quick menu did not check the reported Adaptive mode")
+        quick.Stop()
+        if quick.visible || quick.stage != "closed"
+            throw Error("Stopping the session left stale quick controls")
+        FileAppend("PASS AutoHotkey tray menu follows the active worker`n", "*")
+        ExitApp(0)
+    }
     pipe := RadioControlPipe(A_Args[1], Integer(A_Args[2]))
     if !pipe.TryConnect()
         throw Error("The test radio pipe was unavailable")

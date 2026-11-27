@@ -69,8 +69,17 @@ The AutoHotkey host can use `lib/RadioControlPipe.ahk` directly. It checks
 the server PID, polls without waiting for pipe data, rejects commands with
 embedded line breaks, and allows one outstanding request. To include the
 real AutoHotkey process in the test, run from the repository root and append
-the absolute AutoHotkey64.exe path as a third argument. The current client
-build does not open this session from its tray or pet menus.
+the absolute AutoHotkey64.exe path as a third argument. The test starts the
+host's real native tray submenu without showing it and checks the selected
+mode, observed level, and removal on stop.
+
+For a separately launched diagnostic session, start the desktop application
+with `/radio-session <nonce> <worker-pid>`. The application pins that process,
+waits for a valid status response, and then adds the native tray submenu.
+The controls are removed when the session closes. Launching this way uses
+the application's normal single-instance behavior. The tray does not
+start a driver takeover, and the normal launch path does not attach to a
+diagnostic session.
 
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 

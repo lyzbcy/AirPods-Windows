@@ -14,9 +14,10 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\Diagnostics.ahk
 #Include lib\AgentHelp.ahk
 #Include lib\TrayPopup.ahk
+#Include lib\RadioQuickControl.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.63"
+APP_VERSION   := "1.9.64"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -1070,6 +1071,14 @@ if LOG_VERBOSE
     A_TrayMenu.Check("详细排障日志")
 A_TrayMenu.Add("检查更新", (*) => CheckUpdate(true))
 A_TrayMenu.Add("退出", (*) => ExitApp())
+if A_Args.Length = 3 && A_Args[1] = "/radio-session" {
+    try {
+        trayRadioSession := RadioQuickControl(A_TrayMenu, A_Args[2], Integer(A_Args[3]))
+        OnExit(ObjBindMethod(trayRadioSession, "Stop"))
+    } catch {
+        LogMsg("Could not initialize the supplied radio control session", "WARN")
+    }
+}
 try {
     A_TrayMenu.Default := trayToggleName   ; 单击左键即触发，右键才弹菜单
     A_TrayMenu.ClickCount := 1   ; v2 属性名是 ClickCount；v1 的 Click 会被当普通属性静默赋值（左键单击失效根因，v1.8.1 修复）

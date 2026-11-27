@@ -626,7 +626,7 @@ if (OperatingSystem.IsWindows())
 }
 if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
 {
-    async Task<(int ExitCode, string Output, string Error)> RunDesktopClient(uint expectedPid, bool autoHotkey = false)
+    async Task<(int ExitCode, string Output, string Error)> RunDesktopClient(uint expectedPid, bool autoHotkey = false, bool menu = false)
     {
         string nonce = Guid.NewGuid().ToString("N");
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
@@ -641,6 +641,7 @@ if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
             [args[1], "radio-client"];
         foreach (string argument in prefix.Concat([nonce, expectedPid.ToString(CultureInfo.InvariantCulture)]))
             start.ArgumentList.Add(argument);
+        if (menu) start.ArgumentList.Add("menu");
         using var client = Process.Start(start)!;
         var output = client.StandardOutput.ReadToEndAsync(limit.Token);
         var error = client.StandardError.ReadToEndAsync(limit.Token);
@@ -675,6 +676,11 @@ if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
         var wrongHost = await RunDesktopClient(uint.MaxValue, autoHotkey: true);
         Check(wrongHost.ExitCode != 0 && (wrongHost.Error + wrongHost.Output).Contains("different worker") &&
             appUsb.Writes.Count == writesBeforeStatus, "autohotkey_refuses_an_unexpected_worker");
+        var hostMenu = await RunDesktopClient((uint)Environment.ProcessId, autoHotkey: true, menu: true);
+        if (hostMenu.ExitCode != 0)
+            throw new InvalidOperationException($"AutoHotkey menu exit {hostMenu.ExitCode}: {hostMenu.Error}{hostMenu.Output}");
+        Check(hostMenu.ExitCode == 0 && hostMenu.Output.Contains("tray menu follows the active worker") &&
+            appUsb.Writes.Count == writesBeforeStatus, "autohotkey_tray_menu_uses_peer_state_and_hides_after_stop");
     }
 }
 await bridgeAap.DisposeAsync();
