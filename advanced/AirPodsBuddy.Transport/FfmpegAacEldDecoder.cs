@@ -37,6 +37,7 @@ public sealed class FfmpegAacEldDecoder : IAsyncDisposable
         var framing = new AacEldMatroska(configuration.Span);
         var start = new ProcessStartInfo(executable)
         {
+            WorkingDirectory = Path.GetDirectoryName(executable)!,
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true
         };

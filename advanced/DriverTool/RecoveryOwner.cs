@@ -68,8 +68,7 @@ static class RecoveryOwner
         RequireProtectedDirectory();
         try
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-            RecoverVirtualAsync(deadline.Token).GetAwaiter().GetResult();
+            RecoverVirtualAsync(CancellationToken.None).GetAwaiter().GetResult();
         }
         catch
         {
@@ -80,29 +79,21 @@ static class RecoveryOwner
         return new AdapterBindingTransaction(DirectoryPath, new WindowsAdapterBindingBackend()).Recover();
     }
 
-    static string VirtualJournal => Path.Combine(DirectoryPath, "virtual-export.txt");
+    static UsbIpCleanupJournal VirtualJournal => new(DirectoryPath);
 
-    public static bool HasVirtualJournal => File.Exists(VirtualJournal);
+    public static bool HasVirtualJournal => VirtualJournal.Pending;
 
-    public static void RecordVirtualExport(int tcpPort)
+    public static void RecordVirtualExport(int tcpPort, UsbIpExportKind kind = UsbIpExportKind.Radio)
     {
         RequireProtectedDirectory();
-        if (tcpPort is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(tcpPort));
-        using var file = new FileStream(VirtualJournal, FileMode.CreateNew, FileAccess.Write,
-            FileShare.None, 4096, FileOptions.WriteThrough);
-        file.Write(System.Text.Encoding.ASCII.GetBytes(tcpPort.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        file.Flush(true);
+        VirtualJournal.Record(tcpPort, kind);
     }
 
     public static async Task RecoverVirtualAsync(CancellationToken cancellation, InstalledUsbIpClient? existing = null)
     {
         if (!HasVirtualJournal) return;
-        if (new FileInfo(VirtualJournal).Length > 5 ||
-            !int.TryParse(File.ReadAllText(VirtualJournal), out int tcpPort) || tcpPort is < 1024 or > 65535)
-            throw new InvalidDataException("Invalid protected USB/IP cleanup record");
         using var owned = existing is null ? InstalledUsbIpClient.Open() : null;
-        await (existing ?? owned!).DetachExportAsync(tcpPort, cancellation);
-        File.Delete(VirtualJournal);
+        await VirtualJournal.RecoverAsync((existing ?? owned!).DetachExportAsync, cancellation);
     }
 
     public static async Task<Process> StartWatcherAsync()

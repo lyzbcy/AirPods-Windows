@@ -6,7 +6,7 @@ namespace AirPodsBuddy.Transport;
 // Full-speed USB Audio 1.0 input, based on the USB-IF microphone example.
 // The source supplies little-endian mono PCM16 at 48 kHz. No implicit fallback
 // source is opened by this device.
-public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
+public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
 {
     public const int SampleRate = 48_000;
     public const int BytesPerFrame = SampleRate / 1000 * 2;
@@ -22,7 +22,9 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
     readonly TimeProvider time;
     bool configured;
     bool streaming;
+    bool disposed;
     int generation;
+    TaskCompletionSource changed = ChangeSignal();
     long streamStarted;
     TimeSpan? captureDue;
 
@@ -63,6 +65,33 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
     public (byte[] Device, byte[] Interfaces) DescribeExport() =>
         UsbIpRadioDescription.CreateMicrophone(device, configuration);
 
+    public (int Generation, bool Streaming) CaptureState
+    {
+        get
+        {
+            lock (gate)
+            {
+                if (disposed) throw new IOException("Virtual microphone was detached");
+                return (generation, streaming);
+            }
+        }
+    }
+
+    public async Task WaitForCaptureChangeAsync(int previousGeneration, CancellationToken cancellation)
+    {
+        while (true)
+        {
+            Task pending;
+            lock (gate)
+            {
+                if (disposed) throw new IOException("Virtual microphone was detached");
+                if (generation != previousGeneration) return;
+                pending = changed.Task;
+            }
+            await pending.WaitAsync(cancellation);
+        }
+    }
+
     public Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -72,7 +101,7 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
 
     UsbCompletion Control(UsbRequest request)
     {
-        if (request.Endpoint != 0 || request.Packets > 0 || request.Setup.Length != 8)
+        if (disposed || request.Endpoint != 0 || request.Packets > 0 || request.Setup.Length != 8)
             return new(PipeStall, [], 0);
         var setup = request.Setup.AsSpan();
         ushort value = BinaryPrimitives.ReadUInt16LittleEndian(setup[2..]);
@@ -126,6 +155,9 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
         streamStarted = time.GetTimestamp();
         captureDue = null;
         pcmBuffer?.Clear();
+        var previous = changed;
+        changed = ChangeSignal();
+        previous.TrySetResult();
         return [];
     }
 
@@ -172,4 +204,16 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
         lock (gate)
             return generation == lease ? new(0, pcm[..length], length, results) : new(PipeStall, [], 0);
     }
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true;
+            SetStreaming(false);
+        }
+    }
+
+    static TaskCompletionSource ChangeSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

@@ -61,7 +61,8 @@ if (args.Length == 3 && args[0] == "watch" && int.TryParse(args[1], out int pare
 }
 bool interactive = args.Length > 0 && args[0] == "radio-session" &&
     (args.Length == 1 || (args.Length == 3 && args[1] == "--pipe"));
-if (interactive || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
+bool captureMicrophone = args.Length == 3 && args[0] == "radio-mic";
+if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
     (args.Length is >= 1 and <= 3 && args[0] is "radio-export" or "radio-auto"))
 {
     string radio = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
@@ -70,14 +71,14 @@ if (interactive || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio
     byte[]? target = null;
     RadioNoiseCommand? requestedCommand = null;
     using var pipe = interactive && args.Length == 3 ? LocalRadioControl.CreatePipe(args[2]) : null;
-    if (args[0] is "radio-export" or "radio-auto" or "radio-session")
+    if (args[0] is "radio-export" or "radio-auto" or "radio-session" or "radio-mic")
     {
         string address = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_TARGET")
             ?? throw new ArgumentException("The exact target Bluetooth address is required");
         target = Convert.FromHexString(address);
         Array.Reverse(target); // Windows displays the address in reverse HCI wire order.
         _ = new HciTargetLink(target);
-        if (!interactive && args.Length >= 2)
+        if (!interactive && !captureMicrophone && args.Length >= 2)
             requestedCommand = (args[1] == "level" ? null :
                 RadioNoiseCommand.Parse(args[1], args.Length == 3 ? args[2] : null))
                 ?? throw new ArgumentException("Expected anc, transparency, adaptive [level] or off");
@@ -85,7 +86,8 @@ if (interactive || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio
     RecoveryOwner.RequireProtectedDirectory();
     if (File.Exists(Path.Combine(RecoveryOwner.DirectoryPath, "adapter-recovery.json")) || RecoveryOwner.HasVirtualJournal)
         throw new InvalidOperationException("Recover the previous adapter transaction first");
-    using var client = args[0] is "radio-auto" or "radio-session" ? InstalledUsbIpClient.Open() : null;
+    using var client = args[0] is "radio-auto" or "radio-session" or "radio-mic" ? InstalledUsbIpClient.Open() : null;
+    using var microphone = captureMicrophone ? MicrophoneDiagnostic.Open(args[1], args[2]) : null;
     using var watcher = await RecoveryOwner.StartWatcherAsync();
     var transaction = new AdapterBindingTransaction(RecoveryOwner.DirectoryPath, new WindowsAdapterBindingBackend());
     try
@@ -141,13 +143,15 @@ if (interactive || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio
                     int virtualPort = await client.AttachAsync(export.Port, attachDeadline.Token);
                     Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-attach", virtualPort }));
                 }
-                if (requestedCommand is not null || interactive)
+                if (requestedCommand is not null || interactive || microphone is not null)
                 {
                     var bridge = await firstImport.Task.WaitAsync(duration.Token);
                     await bridge.WaitForControlReadyAsync(duration.Token);
                     await using var aap = await bridge.OpenAapAsync(0x1001, 0, 0, 0, 0,
-                        TimeSpan.FromSeconds(8), duration.Token);
-                    if (requestedCommand is not null)
+                        TimeSpan.FromSeconds(8), duration.Token, enableH2: microphone is not null);
+                    if (microphone is not null)
+                        await microphone.RunAsync(aap, client!, duration.Token);
+                    else if (requestedCommand is not null)
                         Console.WriteLine(LocalRadioControl.FormatResult(await requestedCommand.ApplyAsync(aap, TimeSpan.FromSeconds(5))));
                     else if (pipe is not null)
                         await LocalRadioControl.ServeAsync(pipe, aap, duration.Token);
@@ -179,8 +183,7 @@ if (interactive || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio
                 {
                     if (virtualCleanupRecorded)
                     {
-                        using var detachDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-                        await RecoveryOwner.RecoverVirtualAsync(detachDeadline.Token, client);
+                        await RecoveryOwner.RecoverVirtualAsync(CancellationToken.None, client);
                     }
                 }
                 finally
@@ -199,7 +202,7 @@ if (interactive || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover-status | recover | usbip-client-check | binding-roundtrip | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [--pipe <nonce>] | radio-client <nonce> <worker-pid> | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover-status | recover | usbip-client-check | binding-roundtrip | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [--pipe <nonce>] | radio-client <nonce> <worker-pid> | radio-mic <vid> <pid> | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);

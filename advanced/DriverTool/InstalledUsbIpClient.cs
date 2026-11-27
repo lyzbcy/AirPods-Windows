@@ -46,10 +46,10 @@ sealed class InstalledUsbIpClient : IDisposable
         catch { file.Dispose(); throw; }
     }
 
-    public async Task<int> AttachAsync(int tcpPort, CancellationToken cancellation)
+    public async Task<int> AttachAsync(int tcpPort, CancellationToken cancellation, UsbIpExportKind kind = UsbIpExportKind.Radio)
     {
         string output = await RunAsync(cancellation, "--tcp-port", Decimal(tcpPort), "attach",
-            "--remote", "127.0.0.1", "--bus-id", "1-1", "--once", "--terse");
+            "--remote", "127.0.0.1", "--bus-id", UsbIpPortListing.BusId(kind), "--once", "--terse");
         if (!int.TryParse(output.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port) ||
             port is < 1 or > 255)
             throw new IOException("USB/IP did not return an exact virtual port");
@@ -59,12 +59,12 @@ sealed class InstalledUsbIpClient : IDisposable
     public async Task DetachAsync(int port, CancellationToken cancellation) =>
         _ = await RunAsync(cancellation, "detach", "--port", Decimal(port));
 
-    public async Task DetachExportAsync(int tcpPort, CancellationToken cancellation)
+    public async Task DetachExportAsync(int tcpPort, UsbIpExportKind kind, CancellationToken cancellation)
     {
         string listing = await RunAsync(cancellation, "port");
-        int? attached = UsbIpPortListing.FindLoopback(listing, tcpPort);
+        int? attached = UsbIpPortListing.FindLoopback(listing, tcpPort, kind);
         if (attached is int port) await DetachAsync(port, cancellation);
-        if (UsbIpPortListing.FindLoopback(await RunAsync(cancellation, "port"), tcpPort) is not null)
+        if (UsbIpPortListing.FindLoopback(await RunAsync(cancellation, "port"), tcpPort, kind) is not null)
             throw new IOException("Expected USB/IP export is still attached");
     }
 

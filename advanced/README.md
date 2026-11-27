@@ -124,8 +124,24 @@ access units on a bounded queue while other AAP commands continue. Ordinary
 sessions never start the microphone. Cancellation and timeout send STOP;
 if STOP cannot be delivered, the channel is closed. The frame layout and
 command bytes follow [publicly documented AACP mic behavior](https://github.com/librepods-org/librepods/pull/655).
-This path still needs a hardware-facing microphone command and verification
-of both virtual endpoint enumeration and on-device duplex audio.
+This path still needs hardware verification of virtual endpoint enumeration
+and on-device duplex audio.
+
+The hardware entry point is `radio-mic <vid> <pid>`. It uses the same
+explicit radio and target selection as `radio-auto`. The operator supplies
+the virtual microphone's authorized four-digit hexadecimal USB IDs and a
+trusted local FFmpeg executable via `AIRPODS_BUDDY_FFMPEG` and
+`AIRPODS_BUDDY_FFMPEG_SHA256`. Its exact contents are checked before
+takeover. This is a diagnostic command, outside the installed UI. Pending
+physical recovery or either virtual recovery record prevents startup.
+
+The radio and microphone are separately imported on loopback under
+`1-1` and `1-2`, with an independent persistent cleanup entry for each.
+The microphone starts capture only after the host selects its streaming
+interface. Returning to zero bandwidth, detaching the device, or expiration
+of the 45-second diagnostic closes the capture. The command changes no
+default audio routes. A PCM receipt reports decoder output from the selected
+session. It does not report Windows endpoint enumeration or audible stereo.
 
 AdapterDriverBinding reads the exact radio's installed INF, class, description, service, driver version, started status and PnP problem code. SetupAPI binding selects the generic WINUSB section instead of Billboard/ADB models. Restoration matches the original description and version in its existing system INF and requires a started, healthy device. Wildcard instances and arbitrary INF paths are rejected.
 

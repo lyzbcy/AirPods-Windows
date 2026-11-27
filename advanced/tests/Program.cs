@@ -182,7 +182,7 @@ async Task CheckUsbMicrophoneAsync()
     var pendingPcm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var releasePcm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     int reads = 0;
-    var microphone = new UsbAudioMicrophone(0x1234, 0x5678, async (buffer, token) =>
+    using var microphone = new UsbAudioMicrophone(0x1234, 0x5678, async (buffer, token) =>
     {
         if (++reads == 2)
         {
@@ -248,16 +248,25 @@ async Task CheckUsbMicrophoneAsync()
             "microphone_starts_at_zero_bandwidth_and_rejects_unconfigured_streaming");
         await RequestSample();
         Check((await Receive()).Status == -32 && reads == 0, "inactive_microphone_does_not_read_the_audio_source");
-        Check((await Control("010B010001000000")).Status == 0 &&
+        var idle = microphone.CaptureState;
+        Task activation = microphone.WaitForCaptureChangeAsync(idle.Generation, stop.Token);
+        Check(!idle.Streaming && !activation.IsCompleted &&
+            (await Control("010B010001000000")).Status == 0 &&
             (await Control("810A000001000100")).Data.SequenceEqual(new byte[] { 1 }),
             "microphone_streaming_alternate_setting_can_be_selected_and_read_back");
+        await activation;
+        Check(microphone.CaptureState.Streaming && microphone.CaptureState.Generation != idle.Generation,
+            "usb_host_activation_can_start_the_current_capture_generation");
         await RequestSample();
         var sample = await Receive();
         Check(sample.Status == 0 && sample.Data.Length == 112 && sample.Data.AsSpan(0, 96).ToArray().All(b => b == 0x36) &&
             UsbIpWire.U32(sample.Data, 104) == 96, "configured_microphone_exports_exact_pcm_from_the_supplied_source");
         await RequestSample();
         await pendingPcm.Task.WaitAsync(stop.Token);
+        Task deactivation = microphone.WaitForCaptureChangeAsync(microphone.CaptureState.Generation, stop.Token);
         Check((await Control("010B000001000000")).Status == 0, "microphone_can_disable_streaming_while_input_is_pending");
+        await deactivation;
+        Check(!microphone.CaptureState.Streaming, "closing_usb_stream_releases_the_capture_owner");
         releasePcm.SetResult();
         Check((await Receive()).Status == -32, "late_pcm_is_not_exported_after_switching_to_zero_bandwidth");
     }
@@ -941,6 +950,43 @@ string importedPortListing = "Imported USB devices\r\n" +
 Check(UsbIpPortListing.FindLoopback(importedPortListing, 3240) == 8 &&
     UsbIpPortListing.FindLoopback(importedPortListing, 9999) is null,
     "virtual_cleanup_matches_tcp_port_and_bus_id_exactly");
+string microphoneListing = importedPortListing + "\nPort 12: device in use at Full Speed\n -> usbip://127.0.0.1:3240/1-2\n";
+Check(UsbIpPortListing.FindLoopback(microphoneListing, 3240, UsbIpExportKind.Microphone) == 12 &&
+    UsbIpPortListing.FindLoopback(microphoneListing, 3240, UsbIpExportKind.Radio) == 8,
+    "same_port_radio_and_microphone_are_distinguished_by_their_full_export_identity");
+var temporaryJournal = Directory.CreateTempSubdirectory("apb-ip-cleanup-");
+try
+{
+    var cleanup = new UsbIpCleanupJournal(temporaryJournal.FullName);
+    string legacy = Path.Combine(temporaryJournal.FullName, "virtual-export.txt");
+    File.WriteAllText(legacy, "4321");
+    cleanup.Record(4567, UsbIpExportKind.Microphone);
+    var calls = new List<(int Port, UsbIpExportKind Kind)>();
+    try
+    {
+        await cleanup.RecoverAsync((port, kind, _) =>
+        {
+            calls.Add((port, kind));
+            return kind == UsbIpExportKind.Microphone ? Task.FromException(new IOException("test")) : Task.CompletedTask;
+        }, default);
+        throw new Exception("Failed cleanup unexpectedly succeeded");
+    }
+    catch (IOException)
+    {
+        Check(calls.SequenceEqual(new[] { (4567, UsbIpExportKind.Microphone), (4321, UsbIpExportKind.Radio) }) &&
+            cleanup.Pending && !File.Exists(legacy), "microphone_cleanup_failure_preserves_only_its_record_and_still_recovers_legacy_radio");
+    }
+    calls.Clear();
+    await cleanup.RecoverAsync((port, kind, _) => { calls.Add((port, kind)); return Task.CompletedTask; }, default);
+    Check(calls.SequenceEqual(new[] { (4567, UsbIpExportKind.Microphone) }) &&
+        !cleanup.Pending, "recovery_retry_reuses_only_the_still_pending_microphone_identity");
+}
+finally
+{
+    File.Delete(Path.Combine(temporaryJournal.FullName, "virtual-export.txt"));
+    File.Delete(Path.Combine(temporaryJournal.FullName, "virtual-microphone.txt"));
+    temporaryJournal.Delete();
+}
 try
 {
     UsbIpPortListing.FindLoopback(importedPortListing + "Port 12: device in use at High Speed\n -> usbip://127.0.0.1:3240/1-1", 3240);
