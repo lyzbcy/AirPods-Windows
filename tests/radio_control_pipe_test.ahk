@@ -5,8 +5,9 @@ try {
     if A_Args.Length = 3 && (A_Args[3] = "menu" || A_Args[3] = "desktop-menu") {
         tray := Menu()
         availability := []
+        stopped := []
         selection := A_Args[3] = "desktop-menu" ? "020000000001" : ""
-        quick := RadioQuickControl(tray, A_Args[1], Integer(A_Args[2]), available => availability.Push(available), selection)
+        quick := RadioQuickControl(tray, A_Args[1], Integer(A_Args[2]), available => availability.Push(available), selection, reason => stopped.Push(reason))
         if quick.IsAvailable() || availability.Length
             throw Error("Quick controls were shown before the worker replied")
         deadline := A_TickCount + 3000
@@ -22,7 +23,19 @@ try {
             throw Error("The quick menu did not check the reported Adaptive mode")
         if selection != "" && (!quick.RequestEnd() || quick.IsAvailable() || quick.stage != "stopping" || !quick.process)
             throw Error("Ending the session did not keep the worker pinned during cleanup")
-        quick.Stop()
+        if selection != "" {
+            deadline := A_TickCount + 3000
+            while quick.endReason = "" {
+                if A_TickCount >= deadline
+                    throw Error("The host did not receive a recovery receipt after quit")
+                Sleep(15)
+            }
+            if quick.endReason != "Restored" || stopped.Length
+                throw Error("The host published the recovery receipt before the worker exited")
+        }
+        quick.Stop(quick.endReason)
+        if selection != "" && (stopped.Length != 1 || stopped[1] != "Restored")
+            throw Error("The host did not pass the confirmed result to the page")
         expectedAvailabilityCount := selection = "" ? 2 : 1
         if quick.IsAvailable() || quick.stage != "closed" || availability.Length != expectedAvailabilityCount
             || !availability[1] || (selection = "" && availability[2])

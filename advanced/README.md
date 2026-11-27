@@ -111,6 +111,13 @@ import or channel setup. A worker lease serializes the radio takeover and
 ordinary recovery. Split-token UAC launch and physical Bluetooth recovery have
 yet to be validated.
 
+Once the desktop has received `channel-open`, ending control sends `quit`
+after the outstanding reply. It keeps the pipe open to receive `radio-ended`.
+The worker reports `Restored` only when the original driver was read back and
+no physical or virtual recovery records remain. A pending journal, an attempt without proof, and
+no binding attempt yield separate results. The desktop waits for worker exit
+before displaying the result. A missing receipt cannot imply restoration.
+
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
 Build and run the transport tests with a .NET 8 SDK.

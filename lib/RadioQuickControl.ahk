@@ -14,11 +14,15 @@ class RadioQuickControl {
     displaying := false
     process := 0
     nextPoll := 0
+    channelOpened := false
+    quitSent := false
+    endReason := ""
 
     __New(parent, nonce, pid, onAvailability := false, selectedTarget := "", onStopped := false) {
         this.parent := parent
         this.onAvailability := onAvailability
         this.selectedTarget := selectedTarget
+        this.desktopOwned := selectedTarget != ""
         this.onStopped := onStopped
         this.pipe := RadioControlPipe(nonce, pid)
         this.process := DllCall("kernel32\OpenProcess", "uint", 0x100000, "int", false, "uint", pid, "ptr")
@@ -43,14 +47,11 @@ class RadioQuickControl {
     Poll() {
         try {
             exited := DllCall("kernel32\WaitForSingleObject", "ptr", this.process, "uint", 0) != 258
-            if this.stage = "stopping" {
-                if exited
-                    this.Stop()
-                return
-            }
-            if exited && this.stage != "greeting"
-                return this.Stop()
+            if this.stage = "stopping"
+                return this.PollStopping(exited)
             if this.stage = "connection" {
+                if exited
+                    return this.Stop()
                 if !this.pipe.TryConnect() {
                     if A_TickCount >= this.deadline
                         this.RequestEnd()
@@ -59,6 +60,10 @@ class RadioQuickControl {
                 this.stage := "greeting"
             }
             if this.stage = "ready" {
+                if this.ReadEndReason(this.pipe.Read())
+                    return this.RequestEnd()
+                if exited
+                    return this.Stop()
                 if A_TickCount >= this.nextPoll
                     this.Request("status", "status")
                 return
@@ -66,6 +71,8 @@ class RadioQuickControl {
             if A_TickCount >= this.deadline
                 return this.RequestEnd()
             record := this.pipe.Read()
+            if this.ReadEndReason(record)
+                return this.RequestEnd()
             if record = "" {
                 if exited
                     this.Stop()
@@ -84,6 +91,7 @@ class RadioQuickControl {
                         return this.Stop()
                     if record != '{"operation":"radio-session","state":"channel-open"}'
                         return this.Stop()
+                    this.channelOpened := true
                     this.Request("status", "status")
                 case "command":
                     this.Request("status", "status")
@@ -94,7 +102,10 @@ class RadioQuickControl {
                     this.nextPoll := A_TickCount + 2000
             }
         } catch {
-            this.Stop()
+            if this.channelOpened {
+                this.RequestEnd()
+                this.pipe.Close()
+            } else this.Stop()
         }
     }
 
@@ -136,10 +147,35 @@ class RadioQuickControl {
             return false
         this.stage := "stopping"
         this.selectedTarget := ""
-        this.pipe.Close()
+        if !this.desktopOwned || !this.channelOpened
+            this.pipe.Close()
         if !this.displaying
             this.RemoveMenu()
         return true
+    }
+
+    ReadEndReason(record) {
+        if !this.desktopOwned || !RegExMatch(record,
+            '\A\{"operation":"radio-ended","state":"(NoChange|Restored|RecoveryRequired|RecoveryUnconfirmed)"\}\z', &result)
+            return false
+        this.endReason := result[1]
+        return true
+    }
+
+    PollStopping(exited) {
+        if this.pipe.handle && this.endReason = "" {
+            try {
+                this.ReadEndReason(this.pipe.Read())
+                if !exited && this.endReason = "" && !this.quitSent && !this.pipe.awaiting {
+                    this.pipe.Send("quit")
+                    this.quitSent := true
+                }
+            } catch {
+                this.pipe.Close()
+            }
+        }
+        if exited
+            this.Stop(this.endReason)
     }
 
     UpdateMenu(record) {
@@ -175,7 +211,7 @@ class RadioQuickControl {
         return true
     }
 
-    Stop(reason := "Closed", *) {
+    Stop(reason := "", *) {
         if this.stage = "closed"
             return
         if this.HasOwnProp("tick") {
@@ -193,6 +229,8 @@ class RadioQuickControl {
             DllCall("kernel32\CloseHandle", "ptr", this.process)
             this.process := 0
         }
+        if reason = ""
+            reason := this.desktopOwned && this.channelOpened ? "RecoveryUnconfirmed" : "Closed"
         if this.onStopped
             try this.onStopped.Call(reason)
     }

@@ -12,6 +12,7 @@ namespace AirPodsBuddy.Transport;
 
 public static class LocalRadioControl
 {
+    public enum EndState { NoChange, Restored, RecoveryRequired, RecoveryUnconfirmed }
     const int MaximumCommandLength = 24;
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -76,6 +77,24 @@ public static class LocalRadioControl
     public static Task ReportDesktopStartupFailureAsync(NamedPipeServerStream pipe, string state,
         CancellationToken cancellation) => WriteLineAsync(pipe, JsonSerializer.Serialize(new
         { operation = "radio-startup", state }), cancellation);
+
+    public static EndState DetermineEndState(bool bindingAttempted, bool restored, bool recoveryPending)
+    {
+        if (recoveryPending) return EndState.RecoveryRequired;
+        if (restored) return EndState.Restored;
+        return bindingAttempted ? EndState.RecoveryUnconfirmed : EndState.NoChange;
+    }
+
+    public static async Task ReportDesktopEndAsync(NamedPipeServerStream pipe, EndState state)
+    {
+        if (!pipe.IsConnected) return;
+        using var reply = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        try
+        {
+            await WriteLineAsync(pipe, JsonSerializer.Serialize(new { operation = "radio-ended", state = state.ToString() }), reply.Token);
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException) { }
+    }
 
     public static async Task CancelStartupOnPipeLossAsync(Stream pipe, CancellationTokenSource startup,
         CancellationToken monitor)

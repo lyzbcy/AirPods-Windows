@@ -331,7 +331,12 @@ with sync_playwright() as pw:
         page.wait_for_function("()=>document.getElementById('radioStop').disabled")
         ok('stopping_radio_control_waits_for_worker_exit_before_reenabling_start',
            not page.locator('#radioStart').is_visible() and '正在结束' in page.locator('#radioMenuState').inner_text())
-        page.evaluate("()=>{radioMenuFixture=false;window.__event('radiostopped','Closed')}")
+        page.evaluate("()=>{radioMenuFixture=false;window.__event('radiostopped','Restored')}")
+        ok('ending_control_reports_original_driver_recovery_only_with_receipt',
+           '已确认恢复' in page.locator('#radioMenuState').inner_text())
+        page.evaluate("()=>window.__event('radiostopped','RecoveryUnconfirmed')")
+        ok('ending_control_with_unconfirmed_recovery_presents_unknown',
+           '还未确认' in page.locator('#radioMenuState').inner_text())
         page.evaluate("()=>{radioMenuFixture=false;window.__event('radiomenu',false)}")
         ok('advanced_menu_opens_for_a_live_session_and_hides_on_close',
            not page.locator('#radioMenu').is_visible() and page.locator('#radioStart').is_visible())

@@ -1078,7 +1078,11 @@ function rpc(cmd,...args){
 window.__rpc=(id,data)=>{const p=pending[id];if(p){clearTimeout(p.timer);delete pending[id];p.resolve(data)}};
 window.__event=(name,data)=>{
   if(name==='radiomenu'){setRadioMenuState(data===true);return}
-  if(name==='radiostopped'){setRadioStartState(data);return}
+  if(name==='radiostopped'){
+    setRadioStartState(data);
+    if(!usbIpInstalling)refreshUsbIpStatus();
+    return;
+  }
   if(name==='usbipdone'){finishUsbIp(data);return}if(name==='update')showUpdate(data);if(name==='starask')showStarAsk();
   if(name==='setupprogress')onSetupProgress(data);if(name==='setupdone')onSetupDone(data);
   if(name==='toast')toast(data);if(name==='audioheld')onAudioHeld(data);
@@ -1794,9 +1798,11 @@ function setRadioStartState(result){
   setRadioMenuState(false);
   const messages={AdministratorRequired:'请以管理员身份打开小助手，再启动降噪控制。',
     TargetAbsent:'请先选中并连接 AirPods。',AmbiguousTarget:'无法确认选中耳机使用的蓝牙适配器。',
-    UnsupportedRadio:'选中耳机的蓝牙适配器尚不可用。',RecoveryRequired:'上次蓝牙驱动尚待恢复，请先恢复适配器。',
+    UnsupportedRadio:'选中耳机的蓝牙适配器尚不可用。',RecoveryRequired:'蓝牙驱动尚待恢复，或虚拟设备清理尚未完成。',
     RecoveryUnavailable:'无法确认蓝牙驱动恢复状态。',MissingWorker:'当前版本未内置控制组件。',
-    LaunchFailed:'控制组件未能启动。',Closed:'耳机控制会话已结束。'};
+    LaunchFailed:'控制组件未能启动。',Closed:'耳机控制会话已结束。',
+    Restored:'控制已结束，原蓝牙驱动已确认恢复。',NoChange:'控制已结束，未开始切换蓝牙驱动。',
+    RecoveryUnconfirmed:'控制已结束，原蓝牙驱动的恢复结果还未确认。'};
   if(messages[result])document.getElementById('radioMenuState').textContent=messages[result];
 }
 async function startRadioControl(){

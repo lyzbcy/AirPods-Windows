@@ -140,10 +140,11 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
     Task monitor = desktopSession
         ? LocalRadioControl.CancelStartupOnPipeLossAsync(pipe!, startup, monitorStop.Token) : Task.CompletedTask;
     var transaction = new AdapterBindingTransaction(RecoveryOwner.DirectoryPath, new WindowsAdapterBindingBackend());
-    bool ownsTransaction = false;
+    bool ownsTransaction = false, bindingAttempted = false;
     try
     {
         startup.Token.ThrowIfCancellationRequested();
+        bindingAttempted = true;
         bool restartRequired = transaction.TakeOver(radio);
         ownsTransaction = true;
         startup.Token.ThrowIfCancellationRequested();
@@ -257,8 +258,18 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
     {
         monitorStop.Cancel();
         await monitor;
-        bool restored = ownsTransaction && transaction.Recover();
-        Console.WriteLine(JsonSerializer.Serialize(new { operation = "binding-roundtrip", stage = "recovery-finished", restored }));
+        bool restored = false;
+        try
+        {
+            restored = ownsTransaction && transaction.Recover();
+            Console.WriteLine(JsonSerializer.Serialize(new { operation = "binding-roundtrip", stage = "recovery-finished", restored }));
+        }
+        finally
+        {
+            if (desktopSession)
+                await LocalRadioControl.ReportDesktopEndAsync(pipe!,
+                    LocalRadioControl.DetermineEndState(bindingAttempted, restored, RecoveryPending()));
+        }
     }
     return;
 }

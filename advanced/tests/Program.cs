@@ -871,6 +871,12 @@ Check(bridgeAap.ReadNoiseState() == new AirPodsBuddy.Beta.NoiseState(true, AirPo
     appUsb.Writes.Count == writesBeforeStatus, "bridge_status_reports_the_peer_level_without_sending_traffic");
 if (OperatingSystem.IsWindows())
 {
+    Check(LocalRadioControl.DetermineEndState(true, true, false) == LocalRadioControl.EndState.Restored &&
+        LocalRadioControl.DetermineEndState(true, true, true) == LocalRadioControl.EndState.RecoveryRequired &&
+        LocalRadioControl.DetermineEndState(true, false, false) == LocalRadioControl.EndState.RecoveryUnconfirmed &&
+        LocalRadioControl.DetermineEndState(false, false, false) == LocalRadioControl.EndState.NoChange,
+        "radio_end_receipt_distinguishes_verified_recovery_pending_and_no_binding");
+
     string startupNonce = Guid.NewGuid().ToString("N");
     await using (var startupPipe = LocalRadioControl.CreatePipe(startupNonce))
     await using (var startupClient = new NamedPipeClientStream(".", "AirPodsBuddy-Radio-" + startupNonce,
@@ -951,6 +957,7 @@ if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
             string address = await LocalRadioControl.ReadDesktopSelectionAsync(pipe, (uint)client.Id, limit.Token);
             Check(address == selectedAddress, "native_desktop_sends_one_selection_on_the_worker_pipe");
             await LocalRadioControl.ServeAsync(pipe, bridgeAap, limit.Token);
+            await LocalRadioControl.ReportDesktopEndAsync(pipe, LocalRadioControl.EndState.Restored);
         }
         var server = desktopMenu ? ServeDesktopMenuAsync() : LocalRadioControl.ServeAsync(pipe, bridgeAap, limit.Token);
         var output = client.StandardOutput.ReadToEndAsync(limit.Token);
