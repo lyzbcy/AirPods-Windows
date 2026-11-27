@@ -34,6 +34,30 @@ def active_summary(item):
     return 'active' if any(r['state'] == 'Active' for r in sessions) else 'inactive'
 
 
+def process_correlation(pairs, expected_pid=None):
+    active_sets = []
+    incomplete = False
+    for pair in pairs:
+        for endpoint in pair:
+            if active_summary(endpoint) != 'active':
+                return 'unavailable'
+            process_ids = set()
+            for row in endpoint['sessions']:
+                if row['state'] != 'Active':
+                    continue
+                pid = row.get('pid')
+                # Other success HRESULTs can return the creator of a multi-process session.
+                if row.get('pidHresult') == OK and type(pid) is int and 0 < pid <= 0xffffffff:
+                    process_ids.add(pid)
+                else:
+                    incomplete = True
+            active_sets.append(process_ids)
+    common = set.intersection(*active_sets)
+    if common and (expected_pid is None or expected_pid in common):
+        return 'matched'
+    return 'unavailable' if incomplete else 'not_observed'
+
+
 def safe_format(value):
     if not isinstance(value, dict):
         return None
@@ -42,25 +66,37 @@ def safe_format(value):
         return None
     if not(1 <= ch <= 32 and 8000 <= rate <= 384000 and bits in (8, 16, 24, 32, 64)):
         return None
-    return {'channels': ch, 'sampleRate': rate, 'bits': bits}
+    mask = value.get('channelMask')
+    if type(mask) is not int or not 0 < mask <= 0xffffffff or mask.bit_count() != ch:
+        mask = None
+    return {'channels': ch, 'sampleRate': rate, 'bits': bits, 'channelMask': mask}
 
 
-def assess(before, after, render_format, capture_format):
+def assess(before, after, render_format, capture_format, expected_pid=None):
     """Require active endpoint sessions on both sides of the format query."""
     states = [[active_summary(row) for row in pair] for pair in (before, after)]
+    render_mix = safe_format(render_format)
+    correlation = process_correlation((before, after), expected_pid)
     out = {
         'status': 'insufficient_observation',
         'renderActiveBeforeAfter': [states[0][0], states[1][0]],
         'captureActiveBeforeAfter': [states[0][1], states[1][1]],
-        'renderMixFormat': safe_format(render_format),
+        'renderMixFormat': render_mix,
         'captureMixFormat': safe_format(capture_format),
+        'bothDirectionsProcessCorrelation': correlation,
+        'specifiedCallProcess': expected_pid is not None,
+        'frontLeftRightMixObserved': (
+            render_mix['channels'] == 2 and render_mix['channelMask'] == 0x3
+            if render_mix is not None and render_mix['channelMask'] is not None else None),
         'physicalMicVerified': False,
         'audibleStereoVerified': False,
         'readOnly': True,
     }
     if any(state != 'active' for group in states for state in group):
         return out
-    if out['renderMixFormat'] is None or out['captureMixFormat'] is None:
+    if expected_pid is not None and correlation != 'matched':
+        out['status'] = 'call_process_not_correlated'
+    elif out['renderMixFormat'] is None or out['captureMixFormat'] is None:
         out['status'] = 'format_unavailable'
     elif out['renderMixFormat']['channels'] == 1:
         out['status'] = 'mono_mix_observed'
@@ -125,8 +161,11 @@ def read_mix_formats(ids):
                     result.append(None)
                     continue
                 mix = C.cast(fmt, C.POINTER(FORMAT)).contents
+                channel_mask = None
+                if mix.tag == 0xfffe and mix.extra >= 22:
+                    channel_mask = C.c_uint32.from_address(fmt.value + C.sizeof(FORMAT) + 2).value
                 result.append({'channels': int(mix.channels), 'sampleRate': int(mix.rate),
-                               'bits': int(mix.bits)})
+                               'bits': int(mix.bits), 'channelMask': channel_mask})
             except (OSError, ValueError):
                 result.append(None)
             finally:
@@ -140,11 +179,11 @@ def read_mix_formats(ids):
         ole.CoUninitialize()
 
 
-def observe(ids, session_reader=snapshot, format_reader=read_mix_formats):
+def observe(ids, session_reader=snapshot, format_reader=read_mix_formats, expected_pid=None):
     before = session_reader(ids)
     render, capture = format_reader(ids)
     after = session_reader(ids)
-    return assess(before, after, render, capture)
+    return assess(before, after, render, capture, expected_pid)
 
 
 def self_test():
@@ -159,16 +198,35 @@ def self_test():
         else:
             raise AssertionError('wrong flow accepted')
     print('PASS exact_render_capture_pair')
-    active = {'endpointState':1,'errors':[],'sessions':[{'state':'Active','stateHresult':OK,'pid':12345}]}
+    active = {'endpointState':1,'errors':[],'sessions':[
+        {'state':'Active','stateHresult':OK,'pid':12345,'pidHresult':OK}]}
     idle = {'endpointState':1,'errors':[],'sessions':[]}
     error = {'endpointState':1,'errors':['private'],'sessions':[]}
-    stereo={'channels':2,'sampleRate':48000,'bits':32}
+    stereo={'channels':2,'sampleRate':48000,'bits':32,'channelMask':0x3}
     mono={'channels':1,'sampleRate':8000,'bits':16}
     result=assess([active,active],[active,active],stereo,mono)
     assert result['status']=='multichannel_mix_observed_not_proof'
     assert not result['physicalMicVerified'] and not result['audibleStereoVerified']
     assert '12345' not in json.dumps(result)
     print('PASS stereo_metadata_never_claims_physical_mic_or_hearing')
+    assert result['frontLeftRightMixObserved'] and result['bothDirectionsProcessCorrelation']=='matched'
+    for mask, expected in ((0x30, False), (0x1, None), (0, None), (True, None), (None, None)):
+        alternate = assess([active,active],[active,active],dict(stereo, channelMask=mask),mono)
+        assert alternate['frontLeftRightMixObserved'] is expected
+    print('PASS only_explicit_front_left_right_mask_counts_as_stereo_layout')
+    other = dict(active, sessions=[dict(active['sessions'][0], pid=56789)])
+    unrelated = assess([active,other],[active,other],stereo,mono,expected_pid=12345)
+    assert unrelated['status']=='call_process_not_correlated'
+    assert unrelated['bothDirectionsProcessCorrelation']=='not_observed'
+    assert assess([active,active],[other,other],stereo,mono)['bothDirectionsProcessCorrelation']=='not_observed'
+    assert assess([active,active],[active,active],stereo,mono,expected_pid=12345)['bothDirectionsProcessCorrelation']=='matched'
+    print('PASS unrelated_or_replaced_sessions_do_not_prove_a_single_call_is_duplex')
+    shared = dict(active, sessions=[dict(active['sessions'][0], pidHresult='0x0889000D')])
+    unknown = assess([active,active],[active,shared],stereo,mono,expected_pid=12345)
+    assert unknown['status']=='call_process_not_correlated'
+    assert unknown['bothDirectionsProcessCorrelation']=='unavailable'
+    assert '12345' not in json.dumps(unknown)
+    print('PASS_shared_session_creator_id_is_not_single_process_evidence')
     assert assess([active,active],[active,active],mono,mono)['status']=='mono_mix_observed'
     print('PASS classic_mono_observation')
     assert assess([active,idle],[active,active],stereo,mono)['status']=='insufficient_observation'
@@ -186,7 +244,7 @@ def self_test():
     def formats(ids):
         calls.append('formats')
         return stereo,mono
-    assert observe([r,c],sessions,formats)['status']=='multichannel_mix_observed_not_proof'
+    assert observe([r,c],sessions,formats,expected_pid=12345)['status']=='multichannel_mix_observed_not_proof'
     assert calls==['sessions','formats','sessions']
     print('PASS observes_around_mix_query_without_stream_operations')
 
@@ -195,6 +253,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--render')
     p.add_argument('--capture')
+    p.add_argument('--call-pid', type=int, help='require this app process to appear active on both endpoints, before and after')
     p.add_argument('--self-test',action='store_true')
     args=p.parse_args()
     if args.self_test:
@@ -202,7 +261,9 @@ def main():
         return 0
     try:
         ids=validate_pair(args.render,args.capture)
-        outcome=observe(ids)
+        if args.call_pid is not None and not 0 < args.call_pid <= 0xffffffff:
+            raise ValueError('invalid call process')
+        outcome=observe(ids, expected_pid=args.call_pid)
         outcome['windowsBuild']=sys.getwindowsversion().build
         outcome['mixFormatCaveat']='LE Audio channel metadata may be unreliable before Windows build 26100.4484; no transport or acoustic proof'
         print(json.dumps(outcome,separators=(',',':')))
