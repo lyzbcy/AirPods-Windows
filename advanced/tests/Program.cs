@@ -198,6 +198,11 @@ try
     radio.UnhealthyRecovery = false;
     transaction.Recover();
     Check(radio.Current == radio.Original && !File.Exists(journalPath), "unhealthy_restoration_can_recover_when_radio_starts");
+    radio.UnhealthyTakeover = false;
+    radio.UnboundTakeover = true;
+    radio.FailTakeover = true;
+    try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Partial unbind accepted"); }
+    catch (IOException) { Check(radio.Current == radio.Original && !File.Exists(journalPath), "missing_current_driver_does_not_block_original_driver_recovery"); }
 }
 finally { Directory.Delete(journalDirectory, true); }
 Console.WriteLine($"RESULT checks={checks}");
@@ -210,6 +215,7 @@ sealed class FakeBindingBackend : IAdapterBindingBackend
     public Action? BeforeMutation;
     public bool FailTakeover, FailRecovery;
     public bool UnhealthyTakeover, UnhealthyRecovery;
+    public bool UnboundTakeover;
     public FakeBindingBackend() { Current = Original; }
     public AdapterDriverBinding.Snapshot Read(string instance) => Current;
     public bool Bind(AdapterDriverBinding.Snapshot expected, string inf, Guid targetClass, string? description, ulong? version)
@@ -220,6 +226,7 @@ sealed class FakeBindingBackend : IAdapterBindingBackend
         {
             Current = Original with { Inf = inf, Class = targetClass, Service = "WinUSB" };
             if (UnhealthyTakeover) Current = Current with { Started = false, Problem = 31 };
+            if (UnboundTakeover) Current = Current with { Inf = "", Description = "", Service = "", Version = 0, Started = false, Problem = 28 };
             if (FailTakeover) throw new IOException("Synthetic partial mutation");
         }
         else

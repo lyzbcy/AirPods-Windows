@@ -21,7 +21,7 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 - `lib/`：`AudioRouting.ahk`（默认设备路由）、`Diagnostics.ahk`（脱敏日志、设备发现、导出）、`BackgroundJobs.ahk`（子进程作业，可把 worker 写的进度文件转发成页面事件）、`WPodsStereoCapture.ahk`（外部 WPods 端点的只读识别与适用系统判断）、`AgentHelp.ahk`（Agent 并排窗口）、`TrayPopup.ahk`（托盘快捷弹层）、`WebView2/`、`Promise.ahk`、`ComVar.ahk`。
 - `scripts/`：`KsBluetooth.cs/.psm1`（KS 后端）、`background-worker.ps1`（阻塞调用子进程）、`UpdateCore.psm1` + `update-swap.ps1`（更新事务）、`RepairCore.psm1`（端点只读诊断与显式修复）、`build-deploy.ps1`（构建 / 事务部署）、`WPodsSetup.psm1`（固定版本下载、校验、启动并等待官方安装器；当前目标是 WPods 0.4.4）、`ui_fixture_shots.py`（无头截图核对排版）、`ui_geometry_check.py`（两态几何、点击与通话麦向导）、`ui_case_motion_check.py`（开合动效逐帧）、`package-windows-release.py`（发布打包校验）、`release-precheck.py` / `strict_gate.py`（发版门禁）、`release_downloads.py`（下载趋势）；独立 `probe-os-battery.ps1` / `BatteryObservation.psm1`（精确目标只读系统电量属性，未嵌入主程序）。
 - `webui/`：`index.html`（整窗开盒 UI）、`pet.html`（右下角小精灵）、`tray.html`（托盘弹层）、`agent.html`（Agent 窗口）、`assets/`。
-- `assets/`：`airpods-brand.png/.ico`（程序、窗口、托盘同源图标）、`brand-tray-*.ico`、`make_brand_tray_icons.py`、`align_pet_sheets.py`。
+- `assets/`：`airpods-brand.png/.ico`（程序、窗口、托盘同源图标）、`brand-tray-*.ico`、`make_brand_tray_icons.py`、`align_pet_sheets.py`；新演出候选用 `prepare_pet_sequence.py` 处理完整人物轮廓，真实边缘裁切默认拒绝，显式剔除时记录源序号，跑步可用较宽格子避免人物缩小，详见 reference/design/pet-chase-performance-brief.md。
 - `tests/`：离线套件。`verification/`：本机原始验收证据，不提交，只上传脱敏回执。
 - `docs/`：知识库，先读 `docs/agent.md`。`reference/`：深度资料（`history/`、`maintenance/`、`design/`、`verification/`）。
 - `advanced/`：独立 USB/IP 本机传输、WinUSB 与驱动恢复事务组件，源码与验证入口见 advanced/README.md；当前尚缺接管守护与 HCI/AAP 后端，尚未物理接管。

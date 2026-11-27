@@ -29,14 +29,27 @@ public static class AdapterDriverBinding
             ?? throw new InvalidOperationException("Device instance is missing");
         string Required(RegistryKey key, string name) => key.GetValue(name) as string
             ?? throw new InvalidDataException("Required driver property is missing: " + name);
-        using var driver = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\" + Required(device, "Driver"))
+        string? installedSlot = device.GetValue("Driver") as string;
+        Guid currentClass = Guid.Parse(Required(device, "ClassGUID"));
+        bool started = (status & 8) != 0;
+        uint currentProblem = (status & 0x400) != 0 ? problem : 0;
+        if (string.IsNullOrEmpty(installedSlot))
+        {
+            // Removal/reinstallation can leave the live node without a Driver
+            // registry reference. Preserve that incomplete current state so the
+            // journal can reinstall its exact ORIGINAL driver. It can never pass
+            // TakeOver's healthy original-INF validation.
+            return new Snapshot(instance, "", currentClass, "", device.GetValue("Service") as string ?? "",
+                0, started, currentProblem);
+        }
+        using var driver = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\" + installedSlot)
             ?? throw new InvalidOperationException("Installed driver registry entry is missing");
         var version = new Version(Required(driver, "DriverVersion"));
         ulong packed = ((ulong)(ushort)version.Major << 48) | ((ulong)(ushort)version.Minor << 32)
             | ((ulong)(ushort)version.Build << 16) | (ushort)version.Revision;
-        var snapshot = new Snapshot(instance, Required(driver, "InfPath"), Guid.Parse(Required(device, "ClassGUID")),
+        var snapshot = new Snapshot(instance, Required(driver, "InfPath"), currentClass,
             Required(driver, "DriverDesc"), Required(device, "Service"), packed,
-            (status & 8) != 0, (status & 0x400) != 0 ? problem : 0);
+            started, currentProblem);
         Validate(instance, snapshot.Inf);
         return snapshot;
     }
