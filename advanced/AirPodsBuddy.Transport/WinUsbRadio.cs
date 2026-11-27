@@ -12,6 +12,8 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
     readonly SafeFileHandle file;
     readonly IntPtr usb;
     readonly HashSet<byte> pipes = [];
+    readonly List<byte> bulkPipes = [];
+    readonly List<byte> interruptInputs = [];
     readonly byte? eventPipe;
     readonly HciTargetLink? targetLink;
     readonly object gate = new();
@@ -64,6 +66,8 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
             {
                 if (!WinUsb_QueryPipe(usb, 0, i, out var pipe)) throw new Win32Exception();
                 if (pipe.Type is 2 or 3) pipes.Add(pipe.Id);
+                if (pipe.Type == 2) bulkPipes.Add(pipe.Id);
+                if (pipe.Type == 3 && (pipe.Id & 0x80) != 0) interruptInputs.Add(pipe.Id);
                 if (targetLink is not null && pipe.Type == 3 && (pipe.Id & 0x80) != 0)
                 {
                     if (eventPipe is not null) throw new InvalidDataException("Ambiguous Bluetooth event pipe");
@@ -77,6 +81,16 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
     }
 
     internal void InvalidateTargetLink() => targetLink?.Invalidate();
+
+    public HciUsbEndpoints ReadHciEndpoints()
+    {
+        byte[] output = bulkPipes.Where(pipe => (pipe & 0x80) == 0).ToArray();
+        byte[] input = bulkPipes.Where(pipe => (pipe & 0x80) != 0).ToArray();
+        if (output.Length != 1 || input.Length != 1 || interruptInputs.Count != 1)
+            throw new InvalidDataException("Expected one bulk endpoint in each direction and one interrupt input");
+        return new HciUsbEndpoints((byte)(output[0] & 0x0f), (byte)(input[0] & 0x0f),
+            (byte)(interruptInputs[0] & 0x0f));
+    }
 
     public (byte[] Device, byte[] Interfaces) ReadExportDescription()
     {

@@ -1,5 +1,14 @@
 # Advanced Bluetooth transport
 
+The experimental `radio-export` diagnostic uses the same protected recovery
+journal as `radio-probe`. It requires the exact radio instance and a 12-digit
+hexadecimal Windows Bluetooth address through `AIRPODS_BUDDY_RADIO` and
+`AIRPODS_BUDDY_TARGET`. It verifies the interface, publishes a loopback port
+and bus ID for up to 45 seconds, and restores the saved driver after the server
+exits. A pending recovery journal prevents takeover. Native export and Windows
+virtual enumeration are still unverified. The loopback TCP test uses a
+synthetic physical backend and exercises the real import and release paths.
+
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
 Build and run the transport tests with a .NET 8 SDK.

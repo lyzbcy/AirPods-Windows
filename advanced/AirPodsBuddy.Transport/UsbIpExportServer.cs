@@ -14,13 +14,20 @@ public sealed class UsbIpExportServer
     readonly byte[] interfaces;
     readonly string busId;
     readonly uint deviceId;
-    readonly IUsbTransferDevice device;
+    readonly IUsbTransferDevice? device;
+    readonly Func<IUsbTransferDevice>? openImport;
     readonly TcpListener listener = new(IPAddress.Loopback, 0);
     int imported;
     bool started;
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
     public UsbIpExportServer(byte[] descriptor, byte[] interfaces, IUsbTransferDevice device)
+        : this(descriptor, interfaces) => this.device = device;
+
+    public UsbIpExportServer(byte[] descriptor, byte[] interfaces, Func<IUsbTransferDevice> openImport)
+        : this(descriptor, interfaces) => this.openImport = openImport;
+
+    UsbIpExportServer(byte[] descriptor, byte[] interfaces)
     {
         if (descriptor.Length != 312 || interfaces.Length != descriptor[311] * 4)
             throw new ArgumentException("Invalid USB/IP device description");
@@ -33,7 +40,6 @@ public sealed class UsbIpExportServer
             throw new ArgumentException("Invalid USB/IP device identifier");
         this.descriptor = (byte[])descriptor.Clone();
         this.interfaces = (byte[])interfaces.Clone();
-        this.device = device;
         deviceId = number << 16 | address;
         busId = Encoding.ASCII.GetString(bus[..end]);
     }
@@ -72,6 +78,7 @@ public sealed class UsbIpExportServer
             handshake.CancelAfter(TimeSpan.FromSeconds(5));
             var stream = client.GetStream();
             bool ownsDevice = false;
+            IUsbTransferDevice? backend = null;
             try
             {
                 var header = new byte[8];
@@ -95,13 +102,18 @@ public sealed class UsbIpExportServer
                 int end = Array.IndexOf(requestedBus, (byte)0);
                 bool matches = end > 0 && Encoding.ASCII.GetString(requestedBus, 0, end) == busId;
                 ownsDevice = matches && Interlocked.CompareExchange(ref imported, 1, 0) == 0;
-                byte[] reply = new byte[ownsDevice ? 320 : 8];
-                ReplyHeader(reply, 3, ownsDevice ? 0u : 1u);
-                if (ownsDevice) descriptor.CopyTo(reply, 8);
-                await stream.WriteAsync(reply, handshake.Token);
                 if (ownsDevice)
                 {
-                    var session = new UsbIpTransferSession(device, deviceId);
+                    try { backend = openImport is null ? device : openImport(); }
+                    catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                }
+                byte[] reply = new byte[backend is not null ? 320 : 8];
+                ReplyHeader(reply, 3, backend is not null ? 0u : 1u);
+                if (backend is not null) descriptor.CopyTo(reply, 8);
+                await stream.WriteAsync(reply, handshake.Token);
+                if (backend is not null)
+                {
+                    var session = new UsbIpTransferSession(backend, deviceId);
                     await session.RunAsync(stream, cancellation);
                 }
             }
@@ -110,8 +122,12 @@ public sealed class UsbIpExportServer
             {
                 if (ownsDevice)
                 {
-                    if (device is WinUsbRadio radio) radio.InvalidateTargetLink();
-                    Volatile.Write(ref imported, 0);
+                    try
+                    {
+                        if (openImport is not null && backend is IDisposable owned) owned.Dispose();
+                        else if (backend is WinUsbRadio radio) radio.InvalidateTargetLink();
+                    }
+                    finally { Volatile.Write(ref imported, 0); }
                 }
             }
         }

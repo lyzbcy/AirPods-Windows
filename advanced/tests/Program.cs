@@ -549,13 +549,60 @@ Check(ordinaryRead.Input[^1] == 2 && await bridgeNoiseRequest == AirPodsBuddy.Be
 await bridgeAap.DisposeAsync();
 Check(appUsb.Writes.Last().AsSpan(8).SequenceEqual(disconnectSignal),
     "disposing_aap_session_sends_l2cap_disconnect_on_physical_usb");
+var importUsb = new FakeHciUsb();
+importUsb.Reads.Enqueue(controllerSize);
+importUsb.Reads.Enqueue(targetConnected);
+var importTarget = new HciTargetLink(Convert.FromHexString("060504030201"));
+int opens = 0;
+var bridgeExport = new UsbIpExportServer(descriptor, interfaceRecords, () =>
+{
+    if (++opens == 1) throw new IOException("Simulated unavailable USB interface");
+    return new HciUsbBridge(importUsb, new HciUsbEndpoints(2, 2, 1), importTarget);
+});
+using var importStop = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+var runningExport = bridgeExport.RunAsync(importStop.Token);
+byte[] bridgeImport = Op(0x8003).Concat(descriptor.AsSpan(256, 32).ToArray()).ToArray();
+using (var refusedClient = new TcpClient())
+{
+    await refusedClient.ConnectAsync(IPAddress.Loopback, bridgeExport.Port, importStop.Token);
+    var stream = refusedClient.GetStream();
+    await stream.WriteAsync(bridgeImport, importStop.Token);
+    byte[] response = new byte[8];
+    await stream.ReadExactlyAsync(response, importStop.Token);
+    Check(UsbIpWire.U32(response, 4) != 0 && !importUsb.Disposed,
+        "unavailable_physical_interface_refuses_import_before_success_reply");
+    Check(await stream.ReadAsync(new byte[1], importStop.Token) == 0, "failed_import_socket_closes_cleanly");
+}
+using (var importer = new TcpClient())
+{
+    await importer.ConnectAsync(IPAddress.Loopback, bridgeExport.Port, importStop.Token);
+    var stream = importer.GetStream();
+    await stream.WriteAsync(bridgeImport, importStop.Token);
+    byte[] response = new byte[320];
+    await stream.ReadExactlyAsync(response, importStop.Token);
+    Check(UsbIpWire.U32(response, 4) == 0 && opens == 2, "fresh_usb_backend_is_opened_for_successful_import");
+    for (uint sequence = 1; sequence <= 2; sequence++)
+    {
+        await stream.WriteAsync(Header(1, sequence, length: 64), importStop.Token);
+        byte[] eventReply = new byte[48 + 13];
+        await stream.ReadExactlyAsync(eventReply, importStop.Token);
+        Check(eventReply.AsSpan(48).SequenceEqual(sequence == 1 ? controllerSize : targetConnected),
+            "usbip_import_preserves_hci_event_payload_" + sequence);
+    }
+    Check(importTarget.Current.HasValue, "imported_bridge_observes_the_target_connection");
+}
+importStop.Cancel();
+await runningExport.WaitAsync(TimeSpan.FromSeconds(3));
+Check(importUsb.Disposed && importTarget.Current is null, "import_shutdown_disposes_physical_backend_and_revokes_target");
 Console.WriteLine($"RESULT checks={checks}");
 
-sealed class FakeHciUsb : IUsbTransferDevice
+sealed class FakeHciUsb : IUsbTransferDevice, IDisposable
 {
     public List<byte[]> Writes { get; } = [];
     public Queue<byte[]> Reads { get; } = [];
     public bool FailWrite { get; set; }
+    public bool Disposed { get; private set; }
+    public void Dispose() => Disposed = true;
 
     public Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken token)
     {

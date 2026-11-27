@@ -24,11 +24,20 @@ if (args.Length == 3 && args[0] == "watch" && int.TryParse(args[1], out int pare
     await RecoveryOwner.WatchAsync(parentId, startTicks);
     return;
 }
-if (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe")
+if (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe" or "radio-export")
 {
     string radio = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
         ?? throw new ArgumentException("An exact owner-selected USB radio is required");
     AdapterDriverBinding.Validate(radio, "winusb.inf");
+    byte[]? target = null;
+    if (args[0] == "radio-export")
+    {
+        string address = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_TARGET")
+            ?? throw new ArgumentException("The exact target Bluetooth address is required");
+        target = Convert.FromHexString(address);
+        Array.Reverse(target); // Windows displays the address in reverse HCI wire order.
+        _ = new HciTargetLink(target);
+    }
     RecoveryOwner.RequireProtectedDirectory();
     if (File.Exists(Path.Combine(RecoveryOwner.DirectoryPath, "adapter-recovery.json")))
         throw new InvalidOperationException("Recover the previous adapter transaction first");
@@ -49,6 +58,28 @@ if (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe")
                 exportDescriptionRead = true, interfaceCount = description.Interfaces.Length / 4
             }));
         }
+        if (target is not null)
+        {
+            if (restartRequired) throw new InvalidOperationException("Cannot export a radio that requires restart");
+            string path = UsbRadioInterface.Find(radio);
+            (byte[] Device, byte[] Interfaces) description;
+            using (var radioUsb = new WinUsbRadio(path))
+            {
+                description = radioUsb.ReadExportDescription();
+                _ = radioUsb.ReadHciEndpoints();
+            }
+            var export = new UsbIpExportServer(description.Device, description.Interfaces, () =>
+            {
+                var usb = new WinUsbRadio(path);
+                try { return new HciUsbBridge(usb, usb.ReadHciEndpoints(), new HciTargetLink(target)); }
+                catch { usb.Dispose(); throw; }
+            });
+            using var duration = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            var serving = export.RunAsync(duration.Token);
+            if (serving.IsCompleted) await serving;
+            Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-export", port = export.Port, busId = "1-1" }));
+            await serving;
+        }
     }
     finally
     {
@@ -58,7 +89,7 @@ if (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe")
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover | binding-roundtrip | radio-probe | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover | binding-roundtrip | radio-probe | radio-export | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);

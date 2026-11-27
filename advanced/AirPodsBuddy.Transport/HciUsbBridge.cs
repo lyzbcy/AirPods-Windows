@@ -7,7 +7,7 @@ public sealed record HciUsbEndpoints(byte AclOut, byte AclIn, byte EventIn);
 // USB transfer backend for one fresh import. It learns classic buffer capacity
 // from Windows' initialization. Construct the physical USB backend without a
 // second link observer so each HCI event is observed exactly once.
-public sealed class HciUsbBridge : IUsbTransferDevice
+public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
 {
     readonly IUsbTransferDevice physical;
     readonly HciUsbEndpoints endpoints;
@@ -21,6 +21,7 @@ public sealed class HciUsbBridge : IUsbTransferDevice
     readonly Queue<byte[]> windowsReads = [];
     TaskCompletionSource progress = Signal();
     bool faulted;
+    int disposed;
     bool sendingControlReply;
 
     public HciUsbBridge(IUsbTransferDevice physical, HciUsbEndpoints endpoints, HciTargetLink target,
@@ -308,6 +309,14 @@ public sealed class HciUsbBridge : IUsbTransferDevice
             router?.End();
             Pulse();
         }
+    }
+
+    // The import owner drains USB requests before disposing the backend.
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        Fault();
+        if (physical is IDisposable disposable) disposable.Dispose();
     }
 
     void Pulse()
