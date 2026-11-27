@@ -43,6 +43,8 @@
     --lid-d:160px;            /* 盒盖深度：展开后看到的内侧高度 */
     --lid-w:548.35px;         /* 抵消转轴处的透视收缩，合拢时仍与底座同宽 */
     --lid-overhang:2.2px;
+    --lid-top-closed:102px;   /* 196 - 94 */
+    --lid-top-open:33px;
     --lid-ms:840ms;
   }
   *{margin:0;padding:0;box-sizing:border-box;-webkit-user-select:none;user-select:none}
@@ -67,13 +69,10 @@
     background:linear-gradient(180deg,#FFFDF8 0%,#FBF2E5 46%,#F0E1CF 78%,#E3CFB8 100%);
     box-shadow:inset 0 0 0 2px rgba(255,255,255,.85)}
   .case-shell[data-case=open] .case-rim{opacity:1;transition-delay:.06s}
-  .case-scene::before{content:'';position:absolute;left:20%;right:20%;top:186px;height:12px;border-radius:9px 9px 2px 2px;
-    background:linear-gradient(#FFF9EE,#E9D9C3);box-shadow:inset 0 1px 0 #fff,0 -3px 12px rgba(255,199,97,.42);
-    opacity:0;z-index:3;pointer-events:none;transition:opacity .24s var(--ease)}
-  .case-shell[data-case=open] .case-scene::before{opacity:1;transition-delay:.2s}
-  .case-rim::after{content:'';position:absolute;left:21%;right:21%;bottom:-4px;height:9px;border-radius:8px;
-    background:linear-gradient(180deg,#FFFDF8,#EADCC9);
-    box-shadow:0 0 14px 3px rgba(255,198,104,.8),inset 0 1px 0 #fff}
+  .case-scene::before{content:'';position:absolute;left:21%;right:21%;top:185px;height:13px;border-radius:9px 9px 3px 3px;
+    background:linear-gradient(#FFF9EE,#E9D9C3);box-shadow:inset 0 1px 0 #fff,0 -4px 14px rgba(255,199,97,.5);
+    opacity:0;z-index:4;pointer-events:none;transition:opacity .24s var(--ease) .4s}
+  .case-shell[data-case=open] .case-scene::before{opacity:1;transition-delay:.18s}
 
   /* 盒盖：一块有厚度的板，沿底座后沿旋转 */
   .case-lid{position:absolute;left:50%;top:var(--base-top);width:var(--lid-w);height:var(--lid-d);margin-left:calc(var(--lid-w) / -2);
@@ -86,7 +85,6 @@
   .case-lid>*{position:absolute;clip-path:inset(0 var(--lid-overhang))}
   .lid-wall,.lid-inside{backface-visibility:hidden;overflow:hidden}
   .lid-wall{left:0;right:0;bottom:0;height:var(--lid-t);transform-origin:50% 100%;transform:rotateX(-90deg);border-radius:64px 64px 0 0}
-  .lid-wall.back{transform:rotateX(-90deg) rotateY(180deg);border-radius:64px 64px 60px 60px}
   .lid-wall.front{background:linear-gradient(180deg,#FFFEFB 0%,#FFFAF2 58%,#FBF0E1 100%);
     box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.96),inset 0 3px 2px #fff,inset 0 -12px 16px rgba(214,176,128,.20)}
   .lid-wall.front::before{content:'';position:absolute;inset:0;
@@ -94,8 +92,6 @@
   .lid-wall.front::after{content:'';position:absolute;inset:0;
     background:linear-gradient(90deg,rgba(255,255,255,.96) 0,rgba(255,255,255,0) 3.2%),linear-gradient(270deg,rgba(255,255,255,.92) 0,rgba(255,255,255,0) 3%),
       linear-gradient(90deg,rgba(150,112,60,.17) 0,rgba(150,112,60,0) 1.4%),linear-gradient(270deg,rgba(150,112,60,.16) 0,rgba(150,112,60,0) 1.3%)}
-  .lid-wall.back{background:linear-gradient(180deg,#FBF3E7 0%,#EFDFCC 52%,#DEC7AF 100%);
-    box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.8),inset 0 -3px 5px rgba(120,84,46,.14)}
   .lid-inside{inset:0;transform:rotateY(180deg);border-radius:30px 30px 64px 64px;
     background:radial-gradient(52% 30% at 50% 0%,rgba(255,206,118,.62),rgba(255,224,160,0) 72%),
       linear-gradient(180deg,#FFFBF3 0%,#FBF3E8 20%,#F3E7D9 56%,#E6D3BD 100%);
@@ -148,7 +144,7 @@
   /* 盒盖区域既是拖动面，也是窗口按钮的定位基准 */
   .case-lid-wrap{position:absolute;left:var(--case-x);right:var(--case-x);top:0;height:var(--base-top);z-index:6;cursor:grab}
   .case-lid-wrap:active{cursor:grabbing}
-  .topbar{position:absolute;right:26px;top:132px;display:flex;gap:12px}
+  .topbar{position:absolute;right:25px;top:131px;display:flex;gap:12px}
   .case-shell[data-case=open] .topbar{top:56px}
   .wbtn{width:36px;height:36px;flex:none;border:0;border-radius:50%;background:rgba(255,255,255,.86);color:#9A8E7C;display:grid;place-items:center;cursor:pointer;
     box-shadow:0 1px 2px rgba(120,90,40,.14),inset 0 0 0 1px rgba(255,255,255,.95);
@@ -157,7 +153,19 @@
   .wbtn:active{transform:scale(.94)}
   .wbtn.close:hover{background:#FBE3DC;color:#C4523F}
   .wbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;pointer-events:none}
-  #resizeGrip{position:absolute;right:16px;bottom:12px;width:32px;height:32px;border:0;background:transparent;color:#C9A96A;cursor:nwse-resize;display:grid;place-items:center;z-index:5;padding:4px}
+.orb.brand-orb{flex:none;width:240px;height:60px;margin-top:16px;border-radius:999px;border:1.5px solid #FFF7D2;
+    background:linear-gradient(180deg,#FFEB9B 0%,#FFD34F 52%,#FFC53D 100%);color:#5A3A0A;font-size:21px;font-weight:800;letter-spacing:.5px;cursor:pointer;
+    box-shadow:0 8px 16px rgba(224,168,0,.30),0 2px 4px rgba(180,120,0,.14),inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 6px rgba(224,168,0,.32);
+    transition:transform .2s var(--ease),filter .2s var(--ease),box-shadow .2s var(--ease),background-color .18s var(--ease)}
+  .orb.brand-orb:hover{filter:brightness(1.03);transform:translateY(-1px);
+    box-shadow:0 11px 20px rgba(224,168,0,.36),0 2px 4px rgba(180,120,0,.14),inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 6px rgba(224,168,0,.32)}
+  .orb.brand-orb:active{transform:translateY(0) scale(.98)}
+  .orb.brand-orb.inflight::after{content:'';position:absolute;inset:5px;border-radius:999px;border:2px solid rgba(255,255,255,.4);border-top-color:#B98A00;
+    animation:loadOrbit 1.2s linear infinite;pointer-events:none}
+  .orb.brand-orb.busy{pointer-events:none}
+  .orb.brand-orb .spin{border-color:rgba(90,58,10,.3);border-top-color:#7A5208}
+
+    #resizeGrip{position:absolute;right:16px;bottom:12px;width:32px;height:32px;border:0;background:transparent;color:#C9A96A;cursor:nwse-resize;display:grid;place-items:center;z-index:5;padding:4px}
   #resizeGrip svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 
   /* 盒内：左栏设备，右侧随开合切换「品牌 / 详情」 */
@@ -167,17 +175,17 @@
   .device-rail{display:flex;flex-direction:column;min-height:0;padding:8px 8px 10px;border-radius:30px;
     background:linear-gradient(165deg,rgba(255,255,255,.78),rgba(255,251,242,.52));
     box-shadow:inset 0 1px 2px rgba(150,112,60,.10),inset 0 0 0 1px rgba(255,255,255,.92);border:1px solid rgba(255,255,255,.92)}
-  .device-rail .sec{display:flex;align-items:center;gap:4px;height:26px;flex:none;padding:0 2px 0 8px}
+  .device-rail .sec{display:flex;align-items:center;gap:2px;height:24px;flex:none;padding:0 0 0 8px}
   .device-rail .sec h2{font-size:13px;font-weight:700;color:var(--ink-2);letter-spacing:.3px}
   .device-rail .cnt{font-size:11px;color:var(--sub)}
-  .device-rail .refresh{margin-left:auto;width:26px;height:26px;border:0;border-radius:9px;background:transparent;color:var(--gold);cursor:pointer;display:grid;place-items:center;
+  .device-rail .refresh{margin-left:0;width:24px;height:24px;border:0;border-radius:9px;background:transparent;color:var(--gold);cursor:pointer;display:grid;place-items:center;
     transition:background-color .18s var(--ease)}
-  .device-rail .refresh:hover{background:#FFF3C9}
+  .device-rail .refresh:hover,.device-rail .add:hover{background:#FFF3C9}
   .device-rail .refresh svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;transition:transform .5s var(--ease)}
   .device-rail .refresh.spin svg{transform:rotate(360deg)}
   #devices{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:3px;scrollbar-width:none}
   #devices::-webkit-scrollbar{display:none}
-  .device-rail .card{position:relative;flex:none;width:100%;display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 6px 6px;text-align:center;
+  .device-rail .card{position:relative;flex:none;width:100%;display:flex;flex-direction:column;align-items:center;gap:0;padding:6px 5px 5px;text-align:center;
     border:1.5px solid transparent;border-radius:18px;background:transparent;box-shadow:none;cursor:pointer;
     transition:background-color .2s var(--ease),border-color .2s var(--ease),box-shadow .2s var(--ease),transform .2s var(--pop)}
   .device-rail .card:hover{background:rgba(255,255,255,.72)}
@@ -185,30 +193,29 @@
   .device-rail .card[aria-pressed=true]{background:linear-gradient(165deg,#FFEB9C,#FFD24A 70%,#FFC93D);border-color:#FFF8DC;
     box-shadow:0 5px 12px rgba(211,171,75,.32),inset 0 1px 0 rgba(255,255,255,.9)}
   .device-rail .card:focus-visible{outline:2px solid var(--yellow-d);outline-offset:2px}
-  .device-rail .chip{width:32px;height:32px;flex:none;display:grid;place-items:center}
-  .device-rail .chip svg{width:32px;height:32px}
+  .device-rail .chip{width:31px;height:31px;flex:none;display:grid;place-items:center}
+  .device-rail .chip svg{width:31px;height:31px}
   .device-rail .info{min-width:0;max-width:100%;flex:none}
   .device-rail .name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:600;line-height:15px;color:var(--ink-2)}
   .device-rail .st{position:absolute;right:8px;top:8px;display:block;font-size:0;line-height:0;margin:0}
-  .device-rail .dot{width:7px;height:7px;border-radius:50%;background:rgba(190,170,140,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.7)}
+  .device-rail .dot{display:block;width:7px;height:7px;border-radius:50%;background:rgba(190,170,140,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.7)}
   .device-rail .dot.on{background:var(--sage-d);box-shadow:0 0 0 2px rgba(255,255,255,.85)}
-  .device-rail .st.warn .dot{background:#D69420}
-  .device-rail .add{flex:none;display:flex;align-items:center;justify-content:center;gap:4px;height:27px;margin:2px 0 0;border:0;border-radius:10px;background:transparent;color:var(--gold);font-size:12px;font-weight:600;cursor:pointer;
+  .device-rail .st.warn .dot{background:#D69420;box-shadow:0 0 0 2px rgba(255,244,214,.95)}
+  .device-rail .add{flex:none;width:24px;height:24px;margin-left:2px;border:0;border-radius:9px;background:transparent;color:var(--gold);display:grid;place-items:center;cursor:pointer;
     transition:background-color .18s var(--ease)}
-  .device-rail .add:hover{background:rgba(255,255,255,.78)}
   .device-rail .add svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;pointer-events:none}
-  .device-rail footer{flex:none;display:flex;flex-direction:column;gap:1px;margin-top:5px;padding-top:4px;border-top:1px solid var(--line)}
-  .device-rail footer .about-link{display:flex;align-items:center;gap:9px;height:27px;padding:0 9px;border:0;border-radius:10px;background:transparent;color:var(--ink-2);
+  .device-rail footer{flex:none;display:flex;flex-direction:column;gap:0;margin-top:7px;padding-top:4px;border-top:1px solid var(--line)}
+  .device-rail footer .about-link{display:flex;align-items:center;gap:8px;height:27px;padding:0 8px;border:0;border-radius:10px;background:transparent;color:var(--ink-2);
     font-size:13px;font-weight:600;line-height:1;cursor:pointer;transition:background-color .18s var(--ease)}
   .device-rail footer .about-link:hover{background:rgba(255,255,255,.82)}
-  .rail-glyph{width:18px;height:18px;flex:none;fill:none;stroke:var(--gold);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+  .rail-glyph{width:17px;height:17px;flex:none;fill:none;stroke:var(--gold);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
   .rail-label{white-space:nowrap}
   /* “遇到问题反馈”是一级入口，不做成角落里的小链接 */
-  .rail-issue{display:flex;align-items:center;gap:9px;flex:none;height:36px;margin-top:6px;padding:0 7px;white-space:nowrap;border:1px solid rgba(224,168,0,.38);border-radius:13px;background:#FFF9E6;color:#7A5600;
-    font-size:11.5px;font-weight:700;cursor:pointer;transition:background-color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease)}
+  .rail-issue{display:flex;align-items:center;gap:7px;flex:none;height:33px;margin-top:6px;padding:0 0 0 10px;border:1px solid rgba(224,168,0,.38);border-radius:13px;background:#FFF9E6;color:#7A5600;
+    font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background-color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease)}
   .rail-issue:hover{background:#FFF0BE;border-color:rgba(255,181,0,.65)}
   .rail-issue:active{transform:scale(.98)}
-  .rail-issue svg{width:17px;height:17px;flex:none;stroke:#B98A00;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .rail-issue svg{width:16px;height:16px;flex:none;stroke:#B98A00;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
   .device-rail .empty{padding:10px 0;text-align:center}
   .device-rail .empty img{width:44px;height:44px}
   .device-rail .empty p{color:var(--sub);font-size:11px;line-height:1.6;margin-top:6px}
@@ -216,11 +223,12 @@
   /* ---- 右侧 ---- */
   .case-main{position:relative;min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
   .case-main>*{grid-area:1/1;min-width:0;min-height:0}
-  .brand{display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:grab;
-    transition:opacity .34s var(--ease) .16s,transform .46s var(--ease-cinema) .16s}
+  .brand{display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:grab;visibility:visible;
+    transition:opacity .34s var(--ease) .16s,transform .46s var(--ease-cinema) .16s,visibility 0s}
   .brand:active{cursor:grabbing}
-  .case-shell[data-case=open] .brand{opacity:0;transform:translateY(10px) scale(.97);pointer-events:none;
-    transition:opacity .24s var(--ease),transform .36s var(--ease)}
+  /* Fades out first, then leaves the accessibility tree and the hit-test. */
+  .case-shell[data-case=open] .brand{opacity:0;transform:translateY(10px) scale(.97);pointer-events:none;visibility:hidden;
+    transition:opacity .24s var(--ease),transform .36s var(--ease),visibility 0s linear .26s}
   .brand .appicon{width:92px;height:92px;border-radius:50%;object-fit:cover;flex:none;
     box-shadow:0 0 0 4px #fff,0 0 0 5px rgba(233,214,182,.9),0 12px 22px rgba(150,110,50,.22),0 2px 4px rgba(150,110,50,.12)}
   .brand .title{margin-top:12px}
@@ -228,27 +236,21 @@
   .brand .ver{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   #badge{display:none}
   .ohint{display:none}
+  /* The hidden detail layer keeps its box: an offset here would push scrollable overflow into
+     the closed state. The staggered children carry the entrance motion. */
   .detail{display:flex;flex-direction:column;gap:10px;justify-content:safe center;overflow-y:auto;overscroll-behavior:contain;padding:3px;
-    opacity:0;transform:translateY(16px);visibility:hidden;pointer-events:none;
-    transition:opacity .26s var(--ease),transform .4s var(--ease),visibility 0s linear .3s}
-  .case-shell[data-case=open] .detail{opacity:1;transform:none;visibility:visible;pointer-events:auto;
-    transition:opacity .3s var(--ease) .1s,transform .5s var(--ease-cinema) .1s,visibility 0s}
+    opacity:0;visibility:hidden;pointer-events:none;
+    transition:opacity .24s var(--ease),visibility 0s linear .26s}
+  .case-shell[data-case=open] .detail{opacity:1;visibility:visible;pointer-events:auto;
+    transition:opacity .3s var(--ease) .1s,visibility 0s}
   .detail>*{flex:none}
-  .case-shell[data-case=closed] .brand{padding-bottom:72px}
-  .case-shell[data-case=closed] .detail{visibility:visible;opacity:1;transform:none;overflow:visible}
-  .case-shell[data-case=closed] .detail>:not(.action-group){visibility:hidden}
-  .case-shell[data-case=closed] .detail .action-group{position:absolute;bottom:33px;left:50%;margin:0;
-    opacity:1;transform:translateX(-50%);pointer-events:auto}
-  .case-shell[data-case=closed] .detail .orb{pointer-events:auto}
-  .case-shell[data-case=closed] .detail .orb.busy{pointer-events:none}
-  .device-rail #devices:not(:has(.empty))+.add{display:none}
   .detail>*:not(.action-group){transition:transform .5s var(--ease-cinema),opacity .3s var(--ease)}
   .case-summary{transition-delay:.1s}
   .detail .progress-panel{transition-delay:.17s}
   .case-advanced{transition-delay:.3s}
   .case-shell[data-case=closed] .detail>*{opacity:0;transform:translateY(12px)}
 
-  /* 状态卡：设备、真实链路状态，以及高音质通话入口 */
+  /* 状态卡：设备、真实链路状态，以及支持高音质通话的系统上唯一的入口 */
   .case-summary{display:flex;flex-direction:column;gap:8px}
   .status-line{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 14px 10px 16px;border-radius:28px;
     background:linear-gradient(120deg,#FFF8E6,#FFFDF6);border:1.5px solid #fff;
@@ -272,22 +274,23 @@
   .call-guidance{font-size:12.5px;line-height:1.55;color:#74572E;background:#FFF4D6;border-radius:16px;padding:10px 13px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
   .call-guidance button{border:0;background:transparent;color:#8A5E00;font-size:12.5px;font-weight:800;text-decoration:underline;cursor:pointer;padding:0}
 
-  /* 主操作：合拢时一枚连接键；展开后“断开 | 重连”共用一枚胶囊 */
+  /* 合拢时的主操作：品牌区下方一枚连接键，与展开后的 #orb 共用一套绘制逻辑 */
+  /* 展开后的主操作：“断开 | 重连”共用一枚胶囊 */
   .action-group{display:flex;align-items:stretch;width:100%;min-height:58px;border-radius:999px;overflow:hidden;position:relative;
     background:linear-gradient(180deg,#FFEB9B 0%,#FFD34F 52%,#FFC53D 100%);border:1.5px solid #FFF7D2;
     box-shadow:0 8px 16px rgba(224,168,0,.30),0 2px 4px rgba(180,120,0,.14),inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 6px rgba(224,168,0,.32);
-    transition:box-shadow .2s var(--ease),filter .2s var(--ease)}
-
+    transition:transform .2s var(--ease),box-shadow .2s var(--ease),filter .2s var(--ease),
+      opacity .3s var(--ease) .22s,transform .5s var(--ease-cinema) .22s}
+  .case-shell[data-case=closed] .detail .action-group{transition:opacity .2s var(--ease),transform .3s var(--ease)}
   .action-group:hover{filter:brightness(1.025);box-shadow:0 11px 20px rgba(224,168,0,.36),0 2px 4px rgba(180,120,0,.14),inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 6px rgba(224,168,0,.32)}
-  .case-shell[data-case=closed] .action-group{width:240px;height:60px;align-self:center;margin-top:16px}
   .orb{position:relative;flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:58px;border:0;border-radius:0;background:transparent;box-shadow:none;
     color:#5A3A0A;font-size:19px;font-weight:800;letter-spacing:.5px;cursor:pointer;
     transition:background-color .18s var(--ease),transform .15s var(--ease)}
-  .case-shell[data-case=closed] .orb{height:60px;font-size:21px}
   .action-group .orb:hover,.reconnect-action:hover{background:rgba(255,255,255,.28)}
   .action-group .orb:active{transform:scale(.98)}
   .orb.on{color:#5A3A0A}
   .orb.warn{color:#6B4A12}
+  .orb.brand-orb.on.warn{color:#6B4A12}
   .orb.busy{pointer-events:none}
   .orb:disabled{pointer-events:none;opacity:.7}
   .orb.inflight::after{content:'';position:absolute;inset:5px;border-radius:999px;border:2px solid rgba(255,255,255,.35);border-top-color:#B98A00;
@@ -318,8 +321,18 @@
   #caseTools button:hover{background:#FFF3C9}
   #caseTools button:disabled{opacity:.4;cursor:default}
 
+  /* 进度 / 结果面板出现时收紧行高，让「打开设置 · 反馈 · 重试」都留在第一屏 */
+  .case-shell:has(.progress-panel:not([hidden])) .detail{gap:8px}
+  .case-shell:has(.progress-panel:not([hidden])) .status-line{min-height:54px;padding-top:8px;padding-bottom:8px}
+  .case-shell:has(.progress-panel:not([hidden])) .action-group,
+  .case-shell:has(.progress-panel:not([hidden])) .orb{min-height:52px}
+  .case-shell:has(.progress-panel:not([hidden])) .case-advanced summary{min-height:42px;font-size:14px}
+  .case-shell:has(.progress-panel:not([hidden])) .case-main .progress-panel{padding:10px 12px}
+  .case-shell:has(.progress-panel:not([hidden])) .progress-actions{margin-top:6px}
+  .case-shell:has(.progress-panel:not([hidden])) .progress-selfhelp{margin-top:5px}
+
   @media(prefers-reduced-motion:reduce){
-    .case-lid,.case-base,.case-rim,.case-scene::before,.brand,.detail,.detail>*{transition:none!important}
+    .case-lid,.case-base,.case-rim,.case-scene::before,.brand,.detail,.detail>*,.brand-orb{transition:none!important}
     .case-shell.case-settle .case-lid,.case-shell.case-settle .case-base,.case-shell.case-settle #caseLed{animation:none!important}
   }
 /* Inline operation companion: real milestones, not a fabricated percent bar. */
@@ -363,7 +376,7 @@
   @media (prefers-reduced-motion:reduce){.orb.inflight::after,.progress-panel,.progress-pet img,
     .progress-pet::after,.progress-marks i.current,.spin{animation:none!important}}
 
-
+  
   /* 进度面板放进展开后的详情：真实的阶段和第 N / M 步，不编造百分比 */
   .case-main .progress-panel{width:100%;max-width:none;margin-top:0;padding:12px 14px;flex:none;border-radius:22px;overflow:hidden;order:1;
     background:linear-gradient(145deg,rgba(255,255,255,.94),rgba(255,250,232,.82));border:1px solid rgba(255,255,255,.98);
@@ -609,7 +622,7 @@
   .dlg{background:linear-gradient(145deg,#fffdf7,#fff4d9)}
     :root{--curve:40px;--inset:14px;--inner-curve:calc(var(--curve) - var(--inset));--small-curve:calc(var(--inner-curve) - 8px)}
 
-  /* ===== WPods 配置进度 ===== */
+  /* ===== 一键安装向导：四个步骤都对应宿主报告的真实阶段 ===== */
   .setup-steps{list-style:none;margin:6px 0 10px;display:flex;flex-direction:column;gap:7px}
   .setup-steps[hidden]{display:none}
   .setup-step{display:flex;align-items:flex-start;gap:10px;padding:8px 11px;border-radius:15px;background:rgba(255,253,246,.72);border:1px solid rgba(255,255,255,.95);
@@ -627,13 +640,11 @@
   .setup-step div{min-width:0;flex:1}
   .setup-step b{display:block;font-size:13px;color:var(--ink-2);line-height:1.35}
   .setup-step .setup-note{display:block;font-size:11.5px;line-height:1.5;color:#7A6248;margin-top:1px;overflow-wrap:anywhere}
+  .setup-bar{height:6px;border-radius:999px;background:#EFE3CC;margin-top:6px;overflow:hidden}
+  .setup-bar em{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#FFD24A,#FFB81C);transition:width .3s var(--ease)}
   @keyframes setupPulse{50%{box-shadow:0 0 0 5px rgba(255,210,74,.28)}}
-  @media(prefers-reduced-motion:reduce){.setup-step.current>i{animation:none}}
-  #mMic .mic-dlg{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;overflow:hidden;padding:0 22px 14px;width:min(405px,92%);
-    background:radial-gradient(ellipse at 50% 35%,#fffdf7,#f7e7d6);border:1px solid #fff;box-shadow:inset 0 0 0 4px #ffffff88,0 12px 50px #6f4d3035;border-radius:42px}
-  .mic-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 1px}
-  .mic-footer{padding-top:2px}
-  .mic-footer .mic-link{margin-top:0}
+  #mMic .mic-primary.mic-cancel{background:#fff;color:#6E5327;border:1px solid #EBDDBF;box-shadow:none}
+#mMic .mic-dlg{position:relative;overflow:hidden;padding:0 22px 24px;width:min(405px,92%);background:radial-gradient(ellipse at 50% 35%,#fffdf7,#f7e7d6);border:1px solid #fff;box-shadow:inset 0 0 0 4px #ffffff88,0 12px 50px #6f4d3035;border-radius:42px}
   .mic-lid{height:49px;margin:0 -22px 19px;border-bottom:1px solid #bca79370;border-radius:38px 38px 2px 2px;background:linear-gradient(160deg,#fff,#f4e6d7);box-shadow:inset 0 0 0 3px #fff8;position:relative}.mic-lid::after{content:'';position:absolute;width:6px;height:6px;border-radius:50%;background:#e9ad46;left:50%;bottom:-15px;box-shadow:0 0 6px #e6b452}
   .mic-close{position:absolute;right:15px;top:11px;width:30px;height:30px;border-radius:50%;background:#fffdf680;border:1px solid #fff;color:#9a7b4c;font-size:20px;cursor:pointer}
   .mic-hero{text-align:center;margin:0 0 16px}.mic-hero img{width:96px;height:96px;object-fit:contain;filter:drop-shadow(0 4px 5px #9a653522)}.mic-hero h3{display:block;text-align:center;margin:7px 0 0!important;font-size:22px}.mic-hero strong{padding:4px 22px;border-radius:999px;background:linear-gradient(#fff4bc,#ffdc7a);border:1px solid white}
@@ -641,8 +652,10 @@
   .mic-options{display:grid;gap:3px;padding:7px;margin-top:6px;background:linear-gradient(145deg,#fffcf5,#fbecdc);border:1px solid #fff;border-radius:22px;box-shadow:0 6px 18px #a5763925}.mic-options button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;padding:10px 12px;border:1px solid transparent;border-radius:15px;background:transparent;color:#4a351e;font-size:13px;cursor:pointer}.mic-options button i{margin-left:auto;font-style:normal;visibility:hidden;color:#925c0d}.mic-options button[aria-pressed=true]{background:linear-gradient(#fff4b9,#ffdc7a);border-color:#fff}.mic-options button[aria-pressed=true] i{visibility:visible}.mic-options button:hover{background:#fff4cd}
   .mic-state{display:table;margin:12px auto 5px;padding:5px 14px;border-radius:999px;background:#f2e2d2;color:#6c4f32;font-size:12px;line-height:1.4;text-align:center}.mic-note{font-size:12px;text-align:center;color:#786044;line-height:1.5;min-height:18px;margin:8px 0 12px}.mic-primary{display:block;width:100%;min-height:48px;border-radius:99px!important;font-size:16px!important;flex:none;margin:10px 0}.mic-primary:disabled{opacity:.55;cursor:default}.mic-link{display:block;margin:10px auto 0;padding:5px 8px;border:0;background:transparent;color:#866025;font-size:12px;text-decoration:underline;cursor:pointer}.mic-link:hover{color:#4e3516}
   #mMicFlow .dlg{width:min(464px,92%);background:radial-gradient(ellipse at top,#fff4c3,transparent 50%),linear-gradient(160deg,#FFFDF7,#FFF1C6);border:1px solid #fff}#mMicFlow h3{font-size:18px;line-height:1.4;text-align:center;display:block}#mMicFlow .flow-step[data-tone=warn] .flow-card{padding:12px 10px 12px 74px}#mMicFlow .flow-step[data-tone=warn] .flow-card>b{padding-left:0;min-height:0}#mMicFlow .flow-card .mic-link{margin:7px 0 0;text-align:left}
+  .mic-setup-progress{display:flex;justify-content:space-between;gap:7px;margin:10px 0;color:#8c795f;text-align:center}.mic-setup-progress[hidden]{display:none}.mic-stage{flex:1;font-size:10px;line-height:1.3}.mic-stage i{display:grid;place-items:center;margin:0 auto 4px;width:24px;height:24px;border-radius:50%;background:#f2e8da;color:#9a8061;font-style:normal}.mic-stage.current i{background:#ffdc7a;color:#775011}.mic-stage.done i{background:#e5f1da;color:#50774c}
 
-  #mMic .mic-dlg{padding:64px 22px 16px;height:min(86vh,540px)}
+  #mMic .mic-dlg{padding:0 22px 16px}
+  #mMic .dlg-body{padding:64px 0 0;overflow-y:auto}
   .mic-lid{position:absolute;left:0;right:0;top:0;height:42px;margin:0;z-index:0}.mic-close{z-index:2}
   .mic-hero{margin:0 0 10px}.mic-hero img{width:78px;height:78px}.mic-hero h3{font-size:21px;margin:5px 0 0!important}
   .mic-picker{margin:9px 0}.mic-picker summary{padding:10px 14px}.mic-options button{padding:8px 10px}
@@ -650,6 +663,15 @@
   #mMic .mic-primary,#mMicFlow .row .btn.primary{background:linear-gradient(165deg,#fff2ba,#ffce5b);color:#5a3a13;border:1px solid #fff6d5;box-shadow:0 4px 10px #b37c2630,inset 0 1px 2px white}
   #mMic .mic-primary{margin:8px 0 3px;min-height:45px}
   #mMic .mic-link{margin:4px auto 0;padding:4px 8px}
+  .mic-setup-progress{margin:6px 0}.mic-stage i{width:21px;height:21px}
+  /* 正文可滚动、底部按钮固定：向导四步再长，主按钮也不会被挤出窗口 */
+  #mMic .mic-dlg{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;overflow:hidden;
+    padding:64px 22px 16px;width:min(405px,92%);max-height:min(86vh,540px)}
+  #mMic .mic-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 1px}
+  #mMic .mic-body::-webkit-scrollbar{width:0}
+  #mMic .mic-footer{padding-top:4px}
+  #mMic .mic-footer .mic-link{margin-top:0}
+  @media(prefers-reduced-motion:reduce){.setup-step.current>i{animation:none}}
 </style>
 </head>
 <body>
@@ -657,7 +679,6 @@
   <div class="case-scene">
     <div class="case-rim" aria-hidden="true"></div>
     <div class="case-lid" aria-hidden="true">
-      <div class="lid-wall back"></div>
       <div class="lid-wall front"></div>
       <div class="lid-inside"></div>
     </div>
@@ -666,14 +687,13 @@
       <button id="resizeGrip" type="button" aria-label="拖动调整窗口大小" title="拖动调整窗口大小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18 18 7M12 19l7-7M17 20l3-3"/></svg></button>
       <div class="case-interior">
         <aside class="device-rail">
-          <div class="sec"><h2>设备</h2><span class="cnt" id="cnt"></span><button class="refresh" id="refresh" type="button" title="刷新" aria-label="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.2 8.4A7.6 7.6 0 1 0 20 14.6M19.4 3.6v5h-5"/></svg></button></div>
+          <div class="sec"><h2>设备</h2><span class="cnt" id="cnt"></span><button class="add" type="button" onclick="doAdd()" title="添加新耳机" aria-label="添加新耳机"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg></button><button class="refresh" id="refresh" type="button" title="刷新" aria-label="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.2 8.4A7.6 7.6 0 1 0 20 14.6M19.4 3.6v5h-5"/></svg></button></div>
           <div id="devices"></div>
-          <button class="add" type="button" onclick="doAdd()" title="添加新耳机" aria-label="添加新耳机"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="rail-label">添加耳机</span></button>
           <footer><button class="about-link" type="button" onclick="toggleCaseInspect()" title="设备管理：移除耳机、调整优先级" aria-label="设备管理"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M4.5 12h15M4.5 17h15M8 5v4M14 10v4M10 15v4"/></svg><span class="rail-label">管理</span></button><button class="about-link" type="button" onclick="openSettings()" title="设置" aria-label="设置"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(1.68 1.68) scale(.86)"><path d="M9.4 3.6h5.2l.7 2.5 2.1.9 2.3-1.2 2.6 4.5-2 1.6v2.2l2 1.6-2.6 4.5-2.3-1.2-2.1.9-.7 2.5H9.4l-.7-2.5-2.1-.9-2.3 1.2-2.6-4.5 2-1.6v-2.2l-2-1.6 2.6-4.5 2.3 1.2 2.1-.9z"/><circle cx="12" cy="12" r="3"/></g></svg><span class="rail-label">设置</span></button><button class="about-link" type="button" onclick="openAbout()" title="关于" aria-label="关于"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5.4M12 7.4v.2"/></svg><span class="rail-label">关于</span></button></footer>
           <button class="rail-issue" type="button" onclick="openIssue()" title="遇到问题？告诉我们，可附脱敏日志" aria-label="遇到问题反馈"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 5.4c3.2-1.6 11.6-1.8 14.7.2M20 6.2c.9 3.4.5 7.6-.6 10.4-3.6 1.2-10.2 1.4-13.9.3l-3 2.4c.5-2.1.9-4.3.7-6.5M12 8.2l.2 4.4M12.3 15.4l.1.1"/></svg>遇到问题反馈</button>
         </aside>
         <main class="case-main">
-          <header class="brand"><img class="appicon" src="assets/airpods-brand.png" alt=""><div class="title"><h1>AirPods 小助手</h1><div class="ver" id="ver"></div></div><div id="badge" class="badge">未连接</div></header>
+          <header class="brand"><img class="appicon" src="assets/airpods-brand.png" alt=""><div class="title"><h1>AirPods 小助手</h1><div class="ver" id="ver"></div></div><div id="badge" class="badge">未连接</div><button class="orb brand-orb" id="orbClosed" type="button">连接耳机</button></header>
           <div class="detail">
             <div id="caseSummary" class="case-summary"></div>
             <div class="action-group" id="actionGroup"><button class="orb" id="orb" type="button">连接耳机</button></div>
@@ -950,7 +970,8 @@
   </div>
 </div>
 
-<!-- 三种通话麦克风模式共用一个选择器。 -->
+<!-- 通话麦克风：唯一入口。三种模式共用一个选择器；
+     Win11 上的高音质走一键安装向导（下载 → 校验 → 官方安装程序 → 检测 → 启用）。 -->
 <div class="mask" id="mMic"><div class="dlg mic-dlg">
   <div class="mic-lid" aria-hidden="true"></div>
   <button class="mic-close" type="button" aria-label="关闭通话麦克风" onclick="closeModal('mMic')">×</button>
@@ -968,7 +989,7 @@
   <p class="mic-note" id="micNote"></p>
   <ol class="setup-steps" id="setupSteps" hidden aria-live="polite">
     <li class="setup-step" data-step="env"><i aria-hidden="true"></i><div><b>检查环境</b><span class="setup-note"></span></div></li>
-    <li class="setup-step" data-step="download"><i aria-hidden="true"></i><div><b>打开官方下载页</b><span class="setup-note"></span></div></li>
+    <li class="setup-step" data-step="download"><i aria-hidden="true"></i><div><b>下载官方安装包</b><span class="setup-note"></span><div class="setup-bar" aria-hidden="true"><em></em></div></div></li>
     <li class="setup-step" data-step="install"><i aria-hidden="true"></i><div><b>安装 WPods</b><span class="setup-note"></span></div></li>
     <li class="setup-step" data-step="enable"><i aria-hidden="true"></i><div><b>启用并重连</b><span class="setup-note"></span></div></li>
   </ol>
@@ -982,16 +1003,16 @@
 <div class="mask" id="mMicFlow"><div class="dlg mic-flow-dlg">
   <div class="flow-hero"><img src="assets/face_cheer.png" alt=""><h3><strong>高音质通话</strong><br>一图看懂</h3></div>
   <ol class="flow" aria-label="高音质通话四步指引">
-    <li class="flow-step" data-tone="honey" style="--i:0"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 8h10M12 8v6"/></svg></span><div class="flow-card"><b>检查环境</b><p>需要 x64 版 Windows 10 2004 或更新版本，以及兼容的蓝牙适配器和耳机。可以在 WPods 官方说明里核对耳机和适配器。普通耳机麦通话时播放会降为电话音质，电脑麦克风通常可保留立体声。切回电脑麦只恢复小助手改过的选项，不覆盖你后来的手动选择。</p></div></li>
-    <li class="flow-step" data-tone="warn" style="--i:1"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 9 9-6 9 6-9 5-9-5Zm0 0v10l9 3 9-3V9M12 14v8M12 3v8"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_plead.png" alt=""><b>从官网安装</b><p>在官方发布页下载 WPods-Setup.exe，再打开安装程序。WPods 是第三方软件，安装需要管理员权限，会改变蓝牙适配器工作方式。按官方说明完成安装，必要时重启。</p><button class="mic-link" type="button" onclick="rpc('openwpodsguide')">打开 WPods 官方说明 ↗</button></div></li>
-    <li class="flow-step" data-tone="sage" style="--i:2"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="15.5" cy="12" r="4"/><path d="m14 12 1.2 1.2 2-2.4"/></svg></span><div class="flow-card"><b>回来启用</b><p>打开 WPods 完成首次设置，再回到小助手。检测到服务运行后，点「启用并重连」。耳机还没连接时，设置会在下次连接生效。</p></div></li>
+    <li class="flow-step" data-tone="honey" style="--i:0"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 8h10M12 8v6"/></svg></span><div class="flow-card"><b>检查环境</b><p>高音质通话需要 64 位的 Windows 10（2004 及以上）或 Windows 11，以及兼容耳机（较新型号如 AirPods 4 / 5、Pro 2 / Pro 3、Max 2；旧型号只能用普通耳机麦）。普通耳机麦通话时播放会降为电话音质，电脑麦克风通常可保留立体声。切回电脑麦只恢复小助手改过的选项，不覆盖你后来的手动选择。</p></div></li>
+    <li class="flow-step" data-tone="warn" style="--i:1"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 9 9-6 9 6-9 5-9-5Zm0 0v10l9 3 9-3V9M12 14v8M12 3v8"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_plead.png" alt=""><b>一键下载安装</b><p>小助手从官方发布下载 WPods，核对 SHA-256 后打开它的安装程序。WPods 是独立的第三方开源软件，安装需要管理员权限，会改变蓝牙适配器工作方式；卸载后会交还给 Windows。</p><button class="mic-link" type="button" onclick="rpc('openwpodsguide')">打开 WPods 官方说明 ↗</button></div></li>
+    <li class="flow-step" data-tone="sage" style="--i:2"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="15.5" cy="12" r="4"/><path d="m14 12 1.2 1.2 2-2.4"/></svg></span><div class="flow-card"><b>你只需点两次</b><p>Windows 的权限提示点「是」（它会显示“未知发布者”，因为这款开源软件没有购买签名证书）；在 WPods 安装窗口点「我接受 → 下一步 → 安装」。装完后小助手自动检测、保存配置并重连耳机。</p></div></li>
     <li class="flow-step" data-tone="honey" style="--i:3"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5c0 8 7 15 15 15l2-4-5-3-2 2-5-5 2-2-3-5-4 2ZM16 4a5 5 0 0 1 4 4m-4-7a8 8 0 0 1 7 7"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_like.png" alt=""><b>试一次通话</b><p>在通话软件里选带「A2DP」的耳机麦，听听音乐是不是还是立体声，再让对方确认能听清。实际效果因设备而异。</p></div></li>
   </ol>
   <p class="flow-lede">实验功能 · 可随时切回电脑麦克风 · 按 WPods 官方说明卸载</p>
   <div class="row"><button class="btn primary" type="button" onclick="backMicFlow()">返回通话麦克风</button></div>
 </div></div>
 
-<!-- remove confirm -->
+<!-- remove confirm --><!-- remove confirm -->
 <div class="mask" id="mDel">
   <div class="dlg">
     <h3><img src="assets/face_like.png">删除耳机？</h3>
@@ -1045,6 +1066,7 @@ function rpc(cmd,...args){
 }
 window.__rpc=(id,data)=>{const p=pending[id];if(p){clearTimeout(p.timer);delete pending[id];p.resolve(data)}};
 window.__event=(name,data)=>{if(name==='update')showUpdate(data);if(name==='starask')showStarAsk();
+  if(name==='setupprogress')onSetupProgress(data);if(name==='setupdone')onSetupDone(data);
   if(name==='toast')toast(data);if(name==='audioheld')onAudioHeld(data);
   if(name==='routelost'){toast('之前确认的耳机音频路由已失效，请检查当前连接和声音输出。');refreshList()}
   if(name==='linkok'){toast('蓝牙链路已连接，正在确认音频…');refreshList()}
@@ -1318,14 +1340,14 @@ function toggleCaseInspect(){
    这里只做两件事：让窗口按钮贴着盒盖顶端；让原生窗口裁剪跟着盒盖顶端走，
    这样合拢态上方不会先亮出一整块空白，展开时盒体也不会被裁掉。 */
 let shapeTimer=0,shapeLast='',caseMotionTimer=0,caseTrackFrame=0,caseTrackLastTop=-1;
-const CASE_MOTION_MS=900;
+const CASE_MOTION_MS=880,CASE_CLOSE_MS=640;
 const LID_REST_TOP={closed:102,open:33};
 function syncWindowShape(){
   const shell=document.getElementById('caseShell');if(!shell)return;
   clearTimeout(shapeTimer);
-  const modal=!!document.querySelector('.mask.open, .mask.in');
+  const modal=!!document.querySelector('.mask.open');
   // 运动期间由逐帧跟随负责，收尾时统一发送最终形态。
-  if(!modal&&caseMotionTimer){caseTrackLastTop=-1;return;}
+  if(!modal&&caseMotionTimer)return;
   const mode=modal?'modal':shell.dataset.case==='open'?'open':'closed';
   if(shapeLast!==mode){shapeLast=mode;rpc('windowshape',mode).catch(()=>{shapeLast=''})}
 }
@@ -1338,7 +1360,8 @@ function trackCaseMotion(shell){
     if(!isFinite(top))top=LID_REST_TOP[shell.dataset.case];
     const y=Math.round(top),rest=LID_REST_TOP[shell.dataset.case];
     if(topbar)topbar.style.transform='translateY('+(y-rest)+'px)';
-    if(!document.querySelector('.mask.open, .mask.in')&&Math.abs(y-caseTrackLastTop)>=2){caseTrackLastTop=y;shapeLast='';rpc('windowshape','lid'+Math.max(0,Math.min(108,y-3))).catch(()=>{})}
+    // A dialog showing during the motion owns the whole window; never clip it back to the lid.
+    if(!document.querySelector('.mask.open')&&Math.abs(y-caseTrackLastTop)>=2){caseTrackLastTop=y;shapeLast='';rpc('windowshape','lid'+Math.max(0,Math.min(108,y-3))).catch(()=>{})}
     caseTrackFrame=requestAnimationFrame(tick);
   };
   tick();
@@ -1347,16 +1370,20 @@ function finishCaseMotion(shell,settle){
   cancelAnimationFrame(caseTrackFrame);caseTrackFrame=0;caseMotionTimer=0;caseTrackLastTop=-1;
   const topbar=document.getElementById('topbar');if(topbar)topbar.style.transform='';
   if(settle){
-    // 盖子落到分缝后轻轻回弹一下：先把裁剪让出几像素，回弹结束再收回合拢形态。
+    // 盖子落到分缝后轻轻回弹一下：回弹期间裁剪继续跟着盒盖，结束后再收回合拢形态。
     shell.classList.add('case-settle');trackCaseMotion(shell);
-    caseMotionTimer=setTimeout(()=>{shell.classList.remove('case-settle');finishCaseMotion(shell,false)},380);
+    caseMotionTimer=setTimeout(()=>{
+      cancelAnimationFrame(caseTrackFrame);caseTrackFrame=0;caseMotionTimer=0;caseTrackLastTop=-1;
+      topbar.style.transform='';shell.classList.remove('case-settle');syncWindowShape();
+    },400);
   }else syncWindowShape();
 }
 function animateCaseTransition(shell,next){
   clearTimeout(caseMotionTimer);shell.classList.remove('case-settle');
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){finishCaseMotion(shell,false);return}
   trackCaseMotion(shell);
-  caseMotionTimer=setTimeout(()=>finishCaseMotion(shell,next==='closed'),CASE_MOTION_MS);
+  // Closing is a shorter, faster fall than opening; settle right when the lid actually lands.
+  caseMotionTimer=setTimeout(()=>finishCaseMotion(shell,next==='closed'),next==='closed'?CASE_CLOSE_MS:CASE_MOTION_MS);
 }
 function updateCaseShell(){
   const shell=document.getElementById('caseShell');if(!shell)return;
@@ -1383,15 +1410,28 @@ function render(){
   box.innerHTML=devices.map(d=>`<button class="card" type="button" data-select="${esc(d.id)}" aria-pressed="${d.id===t?.id}" title="${esc(d.name)} · ${d.connected?'已连接':'未连接'}"><span class="chip">${art(kindOf(d.name))}</span><span class="info"><span class="name">${esc(d.name)}</span><span class="st ${isPlaybackWarning(d)?'warn':d.connected?'ok':''}"><span class="dot ${d.connected?'on':''}"></span>${d.connected?'已连接':'未连接'}</span></span></button>`).join('');
   box.querySelectorAll('[data-select]').forEach(b=>b.onclick=()=>{if(currentProgress())return;selectedDeviceId=b.dataset.select;caseInspect=false;progressOutcome=null;render()});
 }
+/* 同一个主操作在页面里有两处：合拢时在品牌区，展开后在详情里；任何时刻只显示其中一处。 */
+function paintOrb(el,t){
+  if(!el)return;
+  const disabled=!t||isDisconnecting(t)||connectRequestBusy(t),linking=!!t&&(isConnecting(t)||isDisconnecting(t));
+  for(const c of ['on','warn','busy','inflight'])el.classList.remove(c);
+  if(t?.connected)el.classList.add('on');
+  if(t?.connected&&isPlaybackWarning(t))el.classList.add('warn');
+  if(disabled)el.classList.add('busy');
+  if(linking)el.classList.add('inflight');
+  el.innerHTML=!t?'先添加耳机':isDisconnecting(t)||connectRequestBusy(t)?'<span class="spin" aria-hidden="true"></span>':isConnecting(t)?'取消连接':t.connected?'断开连接':'<span>连接耳机</span>';
+  el.onclick=!t||isDisconnecting(t)||connectRequestBusy(t)?null:()=>doAction(el,t.id,deviceAction(t));
+}
 function renderOrb(){
   const orb=document.getElementById('orb'),hint=document.getElementById('ohint'),summary=document.getElementById('caseSummary'),tools=document.getElementById('caseTools'),group=document.getElementById('actionGroup');
   group.querySelector('.reconnect-action')?.remove();
   const t=orbTarget();
-  if(!t){orb.innerHTML='先添加耳机';orb.className='orb busy';orb.onclick=null;hint.textContent='点击左侧添加新耳机';summary.innerHTML='';tools.innerHTML='';updateCaseShell();return}
-  const disabled=isDisconnecting(t)||connectRequestBusy(t);
-  orb.className='orb'+(t.connected?(isPlaybackWarning(t)?' on warn':' on'):'')+(disabled?' busy':'')+(isConnecting(t)||isDisconnecting(t)?' inflight':'');
-  orb.innerHTML=disabled?'<span class="spin" aria-hidden="true"></span>':isConnecting(t)?'取消连接':t.connected?'断开连接':'<svg class="connect-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18l5-5-10-9m5-4 5 5-10 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>连接耳机</span>';
-  orb.onclick=disabled?null:()=>doAction(null,t.id,deviceAction(t));
+  paintOrb(orb,t);
+  // The closed-state button only matters while the case is closed. While it is fading out on
+  // opening, keep its last label instead of flipping to "断开连接" for a few frames.
+  const closedOrb=document.getElementById('orbClosed');
+  if(document.getElementById('caseShell').dataset.case==='closed'||!closedOrb.textContent.trim())paintOrb(closedOrb,t);
+  if(!t){hint.textContent='点击左侧「+」添加新耳机';summary.innerHTML='';tools.innerHTML='';updateCaseShell();return}
   hint.textContent=t.audioState==='call_active'?'':t.connected?'播放状态以 Windows 核实为准':isConnecting(t)?'正在核实连接状态':t.audioState==='link_failed'?'连接未建立，可在诊断中打开系统蓝牙设置':'连接「'+t.name+'」';
   summary.innerHTML=`<div class="status-line ${t.connected?'linked':''}"><span class="device-art">${art(kindOf(t.name))}</span><span class="status-sep" aria-hidden="true"></span><div class="status-copy"><strong>${t.connected?'已连接':isConnecting(t)?'正在连接':'未连接'}</strong><span title="${esc(t.name)}">${esc(t.name)}</span></div>${micHintHtml(t)}</div><div class="status-audio">播放状态 · ${t.audioState==='ready'?'请试听':deviceStatus(t)}</div>${callGuidanceHtml(t)}`;
   if(canReconnect(t)){
@@ -1402,7 +1442,7 @@ function renderOrb(){
     button.onclick=()=>doAction(button);group.appendChild(button);
   }
   const i=devices.indexOf(t);
-  tools.innerHTML=`${canRetryPlayback(t)?`<button data-act="connect" data-name="${esc(t.id)}">重试播放连接</button>`:''}<button onclick="rpc('opensound')">声音设置</button><button onclick="rpc('add')">添加耳机</button><button onclick="openIssue()">问题诊断</button><button onclick="openMic()">通话麦克风</button><button onclick="openAdvanced()">降噪与高级控制</button><button onclick="movePrio(${i},-1)" ${i===0?'disabled':''}>提高优先级</button><button onclick="movePrio(${i},1)" ${i===devices.length-1?'disabled':''}>降低优先级</button><button data-del="${esc(t.id)}">移除设备</button>`;
+  tools.innerHTML=`${canRetryPlayback(t)?`<button data-act="connect" data-name="${esc(t.id)}">重试播放连接</button>`:''}<button onclick="rpc('opensound')">声音设置</button><button onclick="rpc('add')">蓝牙设置</button><button onclick="openIssue()">问题诊断</button><button onclick="openMic()">通话麦克风</button><button onclick="openAdvanced()">降噪与高级控制</button><button onclick="movePrio(${i},-1)" ${i===0?'disabled':''}>提高优先级</button><button onclick="movePrio(${i},1)" ${i===devices.length-1?'disabled':''}>降低优先级</button><button data-del="${esc(t.id)}">移除设备</button>`;
   tools.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>doAction(b));
   tools.querySelector('[data-del]').onclick=()=>askDel(t.id);
   updateCaseShell();
@@ -1691,49 +1731,92 @@ const MIC_LABELS={computer:'电脑麦克风（推荐）',airpods:'AirPods 麦克
 let micSavedMode='computer',micDraftMode='computer',micService='unknown',micOs='unknown',micLoading=false,micReadReady=false,micReadSerial=0;
 /* 一键安装向导：页面只显示宿主报告的真实阶段，不替第三方安装程序估算百分比。
    micOs 回答“这台电脑能不能用高音质通话”，micService 回答“WPods 装没装、跑没跑”。 */
-let micSetupStarted=false;
+const setup={phase:'idle',bytes:0,total:0,speed:0,line:'',detail:'',service:'',elapsed:0,errorKind:'',errorText:'',pollTimer:0,pollLeft:0};
+const SETUP_TOTAL_BYTES=99220852;
+/* The host reports a download line by id; the label is shown, never sent back. */
+const SETUP_LINES={ghproxy:'GH-Proxy 镜像',ghfast:'GHFast 镜像',direct:'GitHub 直连'};
+const SETUP_ERRORS={download:'几条线路都没能下载完，请检查网络或代理后重试',hash:'下载的文件和官方校验值对不上，已删除、没有运行它',
+  launch:'安装程序没能启动，请重试',timeout:'等待太久，已停止',busy:'已有一次安装正在进行',
+  unsupported:'高音质通话需要 64 位的 Windows 10（2004 及以上）或 Windows 11',worker:'后台任务没有正常结束，请重试'};
+function setupBusy(){return ['download','install','waiting','enable'].includes(setup.phase)}
 function micConnectedTarget(){const t=orbTarget();return t?.connected&&canReconnect(t)&&!currentProgress()?t:null}
 function micSetService(service){
   const prior=micOs;
   micService=['unsupported','absent','inactive','running','unknown'].includes(service)?service:'unknown';
   if(micService!=='unknown')micOs=micService==='unsupported'?'unsupported':'supported';
-  if(prior!==micOs)renderOrb();
+  if(prior!==micOs)renderOrb();   // the status-card hint depends on the OS answer
 }
-/* 支持的系统在状态卡显示高音质入口：状态卡右侧一枚小标签，不弹窗、不另设按钮。 */
+/* 支持高音质通话的系统上唯一的入口：状态卡右侧一枚小标签，不弹窗、不另设按钮。 */
 function micHintHtml(t){
+  // During a plain-mic call the amber guidance below the card is the single entry instead.
   if(micOs!=='supported'||!t.connected||isConnecting(t)||isDisconnecting(t)||['stereo_call_active','call_active'].includes(t.audioState))return '';
   const on=micSavedMode==='stereo';
-  return `<button type="button" class="mic-tag${on?' on':''}" onclick="openMic('stereo')" title="${on?'高音质通话已开启，点这里更改':'查看高音质通话设置'}">${on?'高音质通话 ✓':'高音质通话 ›'}</button>`;
+  return `<button type="button" class="mic-tag${on?' on':''}" onclick="openMic()" title="${on?'高音质通话已开启，点这里更改':'一键开启高音质通话'}">${on?'高音质通话 ✓':'高音质通话 ›'}</button>`;
 }
 /* 用普通耳机麦通话时播放会降成电话音质：在用户最在意的那一刻指路。 */
 function callGuidanceHtml(t){
   if(t.audioState!=='call_active')return '';
-  return `<div class="call-guidance"><span>正在用耳机麦克风通话，播放暂时变成了电话音质。</span><button type="button" onclick="openMic()">${micOs==='unsupported'?'改用电脑麦克风':'查看高音质通话设置'}</button></div>`;
+  return `<div class="call-guidance"><span>正在用耳机麦克风通话，播放暂时变成了电话音质。</span><button type="button" onclick="openMic()">${micOs==='supported'?'一键升级高音质通话':'改用电脑麦克风'}</button></div>`;
 }
 function renderSetup(){
   const box=document.getElementById('setupSteps');if(!box)return;
-  box.hidden=micDraftMode!=='stereo'||!micSetupStarted;
-  if(box.hidden)return;
-  const running=micService==='running';
+  const visible=micDraftMode==='stereo'&&setup.phase!=='idle';
+  box.hidden=!visible;
+  if(!visible)return;
+  const mb=n=>(n/1048576).toFixed(1)+' MB',total=setup.total||SETUP_TOTAL_BYTES,pct=Math.min(100,Math.round(setup.bytes/total*100));
+  const lineLabel=SETUP_LINES[setup.line]||'';
+  const downloadDone=setup.phase!=='download'&&!(setup.phase==='failed'&&setup.errorKind==='download');
+  // While the installer window is open the click instruction leads; service milestones follow it.
+  const install=setup.phase==='install'
+    ?['current',setup.detail==='installer'
+      ?`请在 WPods 安装窗口点「我接受 → 下一步 → 安装」 · 已等待 ${setup.elapsed} 秒${setup.service==='running'?' · 后台服务已启动':setup.service==='stopped'?' · 后台服务已装好':''}`
+      :'正在请求管理员权限：Windows 弹出提示时点「是」']
+    :setup.phase==='failed'&&setup.errorKind==='install'?['failed',setup.errorText]
+    :setup.phase==='cancelled'?['failed','权限提示点了「否」，或安装窗口被关闭']
+    :['waiting','enable','done','failed'].includes(setup.phase)?['done','WPods 已安装']
+    :['pending','下载并校验后自动打开'];
   const view={
-    env:['done','系统版本符合要求'],
-    download:['done','已打开官方发布页'],
-    install:[running?'done':'current',running?'已检测到 WPods 服务正在运行':'等待你完成安装和 WPods 首次设置'],
-    enable:[running?'current':'pending','服务运行后即可启用']
+    env:['done','系统版本符合要求 · 已检测到这副耳机'],
+    download:setup.phase==='download'?['current',setup.total>0
+      ?`${pct}% · ${mb(setup.bytes)} / ${mb(total)}${setup.speed>0?' · '+(setup.speed/1048576).toFixed(1)+' MB/s':''}${lineLabel?' · '+lineLabel:' · 正在选择线路'}`
+      :'正在选择最快的下载线路…']
+      :setup.phase==='failed'&&setup.errorKind==='download'?['failed',setup.errorText]:['done',downloadDone?`已下载 ${mb(total)} · 官方 SHA-256 校验通过`:''],
+    install,
+    enable:setup.phase==='enable'?['current','正在保存配置并重连这副耳机…']
+      :setup.phase==='done'?['done','高音质通话已开启']
+      :setup.phase==='failed'&&setup.errorKind==='enable'?['failed',setup.errorText]
+      :setup.phase==='waiting'?['pending','后台服务就绪后自动保存配置']:['pending','安装完成后自动进行']
   };
   box.querySelectorAll('.setup-step').forEach(node=>{
-    const [state,text]=view[node.dataset.step];
+    const [state,text]=view[node.dataset.step]||['pending',''];
     node.className='setup-step '+state;
     node.querySelector('.setup-note').textContent=text;
+    const bar=node.querySelector('.setup-bar em');
+    if(bar)bar.style.width=(node.dataset.step!=='download'?0:downloadDone?100:setup.phase==='download'?pct:0)+'%';
   });
 }
 function renderMicMode(){
   const primary=document.getElementById('micPrimary'),status=document.getElementById('micStatus'),note=document.getElementById('micNote');
+  const busy=setupBusy();
   document.getElementById('micChoiceText').textContent=MIC_LABELS[micDraftMode];
   document.getElementById('micSettingsLabel').textContent=MIC_LABELS[micSavedMode];
-  document.querySelectorAll('[data-mic-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.micMode===micDraftMode));b.disabled=micLoading||!micReadReady});
+  document.querySelectorAll('[data-mic-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.micMode===micDraftMode));b.disabled=busy});
   renderSetup();
-  primary.className='btn primary mic-primary';
+  const yellow='btn primary mic-primary',ghost='btn ghost mic-primary mic-cancel';
+  if(micDraftMode==='stereo'&&setup.phase!=='idle'){
+    primary.className=yellow;primary.disabled=false;
+    switch(setup.phase){
+      case 'download':status.textContent='正在下载 WPods 官方安装包';note.textContent='可以关掉这个窗口，下载会在后台继续';primary.className=ghost;primary.textContent='取消下载';break;
+      case 'install':status.textContent='WPods 安装程序已打开';note.textContent='请只在它的窗口里操作；这里不能代替你取消';primary.textContent='安装进行中…';primary.disabled=true;break;
+      case 'waiting':status.textContent='等待 WPods 后台服务启动';note.textContent='如果 WPods 弹出了欢迎页，请点「接受」';primary.textContent='检测中…';primary.disabled=true;break;
+      case 'enable':status.textContent='正在启用高音质通话';note.textContent='保存配置，并重连这副耳机';primary.textContent='请稍候…';primary.disabled=true;break;
+      case 'done':status.textContent='高音质通话已开启';note.textContent='打个电话试试：对方听你、你听音乐，都应该还是高音质';primary.textContent='完成';break;
+      case 'failed':status.textContent='没有完成';note.textContent='';primary.textContent='重试';break;
+      case 'cancelled':status.textContent='安装已取消';note.textContent='安装包已下载并校验好，再点一次会直接打开安装程序';primary.textContent='重新安装';break;
+    }
+    return;
+  }
+  primary.className=yellow;
   primary.disabled=micLoading||!micReadReady;
   if(micLoading){status.textContent='正在检查环境…';note.textContent='';primary.textContent='请稍候';return}
   if(!micReadReady){status.textContent='暂时无法读取设置';note.textContent='请关闭后重新打开';primary.textContent='暂不可用';return}
@@ -1742,12 +1825,12 @@ function renderMicMode(){
   if(micDraftMode==='airpods'){
     status.textContent=micSavedMode==='airpods'?'当前已选 · 普通通话':'普通耳机麦克风';note.textContent='通话时可能降低播放音质';
     primary.textContent=micConnectedTarget()?'应用并重连':micSavedMode==='airpods'?'完成':'启用普通耳机麦';return}
-  const messages={unsupported:'需要 x64 版 Windows 10 2004 或更新版本',absent:'尚未安装 WPods',inactive:'WPods 服务未运行',running:'WPods 服务已运行',unknown:'尚未核实 WPods 状态'};
+  const messages={unsupported:'当前系统不符合要求',absent:'尚未安装 WPods',inactive:'WPods 服务未运行',running:'WPods 服务已运行',unknown:'尚未核实 WPods 状态'};
   status.textContent=messages[micService]||messages.unknown;
   if(micService==='unsupported'){note.textContent='可以选择电脑麦克风或普通耳机麦';primary.textContent='当前不可用';primary.disabled=true;return}
   if(micService==='running'){
     note.textContent=micSavedMode==='stereo'?'已选择 · 连接后还需试听确认':'连接后仍需核实耳机麦克风';primary.textContent=micConnectedTarget()?(micSavedMode==='stereo'?'重连以应用':'启用并重连'):micSavedMode==='stereo'?'完成':'一键启用';return}
-  if(micService==='absent'){note.textContent=micSetupStarted?'装完后回到这里，小助手会检测 WPods 服务':'打开官方下载页，按 WPods 安装程序的提示操作';primary.textContent=micSetupStarted?'再次打开官方下载页':'打开官方下载页';return}
+  if(micService==='absent'){note.textContent='约 95 MB：自动下载、校验，再打开官方安装程序';primary.textContent='一键配置';return}
   note.textContent=micService==='inactive'?'WPods 已安装，但后台服务没在运行；请先打开一次 WPods 完成首次设置':'请确认 WPods 已正常运行';
   primary.textContent='检测并启用';
 }
@@ -1758,54 +1841,110 @@ async function refreshMicMode(resetDraft=false){
     if(serial!==micReadSerial)return;
     if(!Object.hasOwn(MIC_LABELS,saved))throw new Error('无法读取麦克风设置');
     micReadReady=true;micSavedMode=saved;micSetService(service);
+    // The host's answer outranks a stale wizard: a service that is gone resets a finished wizard,
+    // and a service that runs retires a failed or cancelled one.
+    if(micService==='absent'&&setup.phase==='done')setup.phase='idle';
+    if(micService==='running'&&['failed','cancelled','waiting'].includes(setup.phase)){stopSetupPoll();setup.phase='idle'}
     if(resetDraft)micDraftMode=saved;
   }catch(e){if(serial===micReadSerial){micService='unknown';toast(e.message||'读取设置失败')}}
   finally{if(serial===micReadSerial){micLoading=false;renderMicMode()}}
 }
-async function openMic(preferred){
+async function openMic(){
   if(document.getElementById('mSet').classList.contains('open'))closeModal('mSet');
   document.getElementById('micPicker').open=false;openModal('mMic');await refreshMicMode(true);
-  if(preferred&&micReadReady){micDraftMode=preferred;renderMicMode()}
+  if(setup.phase==='waiting'&&!setup.pollTimer)pollSetupService();
 }
 function openMicFlow(){closeModal('mMic');openModal('mMicFlow')}
 function backMicFlow(){closeModal('mMicFlow');openModal('mMic');renderMicMode()}
 // Returning from the third-party installer or the WPods first-run screen refreshes readiness; preferences still need a click.
 function refreshMicAfterExternalSetup(){
   if(micLoading||!document.getElementById('mMic').classList.contains('open'))return;
-  if(micService==='running'||micDraftMode!=='stereo')return;
+  if(setup.phase==='waiting'){if(!setup.pollTimer)pollSetupService();return}
+  if(setupBusy()||micService==='running')return;
   refreshMicMode();
 }
 window.addEventListener('focus',refreshMicAfterExternalSetup);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMicAfterExternalSetup()});
 document.querySelectorAll('[data-mic-mode]').forEach(b=>b.addEventListener('click',()=>{
-  if(micLoading||!micReadReady)return;micDraftMode=b.dataset.micMode;document.getElementById('micPicker').open=false;renderMicMode();
+  if(micLoading||setupBusy())return;micDraftMode=b.dataset.micMode;document.getElementById('micPicker').open=false;renderMicMode();
 }));
+function stopSetupPoll(){clearTimeout(setup.pollTimer);setup.pollTimer=0}
+// The installer exiting does not prove the service is usable; only a running service does.
+function pollSetupService(){
+  setup.pollTimer=0;
+  if(setup.phase!=='waiting')return;
+  if(setup.pollLeft--<=0){
+    setup.phase='failed';setup.errorKind='install';setup.errorText='一直没检测到 WPods 后台服务；请先打开 WPods 完成首次设置';renderMicMode();return}
+  rpc('getwpodsstatus').then(service=>{
+    micSetService(service);
+    if(setup.phase!=='waiting')return;
+    if(service==='running')enableStereo();
+    else if(service==='absent'){setup.phase='cancelled';renderMicMode()}
+    else setup.pollTimer=setTimeout(pollSetupService,2000);
+  },()=>{if(setup.phase==='waiting')setup.pollTimer=setTimeout(pollSetupService,3000)});
+}
+function onSetupProgress(d){
+  if(!d||typeof d!=='object')return;
+  if(d.phase==='download'){
+    if(setup.phase!=='download')return;
+    setup.bytes=Number(d.bytes)||0;setup.total=Number(d.total)||0;setup.speed=Number(d.speed)||0;setup.line=String(d.line||'');
+  }else if(d.phase==='install'){
+    if(!['download','install'].includes(setup.phase))return;
+    setup.phase='install';setup.detail=String(d.detail||'');setup.service=String(d.service||'');setup.elapsed=Number(d.elapsed)||0;
+  }else return;
+  if(document.getElementById('mMic').classList.contains('open'))renderMicMode();
+}
+function onSetupDone(d){
+  const status=d&&typeof d==='object'?String(d.status||'fail'):'fail';
+  if(status==='ok'){setup.phase='waiting';setup.pollLeft=150;pollSetupService()}
+  else if(status==='cancelled'){setup.phase='cancelled'}
+  else{
+    setup.phase='failed';
+    const code=d&&Object.hasOwn(SETUP_ERRORS,d.code)?d.code:'worker';
+    setup.errorKind=d&&['download','install','enable'].includes(d.phase)?d.phase:(code==='hash'||code==='download'?'download':'install');
+    setup.errorText=SETUP_ERRORS[code];
+  }
+  renderMicMode();
+}
 async function startSetup(){
   micLoading=true;renderMicMode();
   try{
-    if(await rpc('openwpodsdownload')!==true)throw new Error('无法打开官方下载页');
-    micSetupStarted=true;
+    const r=await rpc('wpodssetup');
+    if(r!=='started'&&r!=='busy')throw new Error(r==='unsupported'?SETUP_ERRORS.unsupported:'无法启动安装，请稍后重试');
+    Object.assign(setup,{phase:'download',bytes:0,total:0,speed:0,line:'',detail:'',service:'',elapsed:0,errorKind:'',errorText:''});
   }catch(e){toast(e.message)}
   finally{micLoading=false;renderMicMode()}
 }
 async function enableStereo(){
   const target=micConnectedTarget();
-  micLoading=true;renderMicMode();
+  stopSetupPoll();setup.phase='enable';renderMicMode();
   try{
-    if(await rpc('setmicmode','stereo')!==true)throw new Error('配置未应用，请检查 WPods 是否仍在运行');
-    micSavedMode='stereo';micSetupStarted=false;closeModal('mMic');renderOrb();
-    if(target&&micConnectedTarget()?.id===target.id)await doAction(null,target.id,'reconnect');
-    else toast('高音质通话已启用，下次连接生效');
-  }catch(e){toast(e.message)}
-  finally{micLoading=false;renderMicMode()}
+    if(await rpc('setmicmode','stereo')!==true)throw new Error('配置未应用');
+    micSavedMode='stereo';
+    let reconnected=false;
+    if(target){const current=micConnectedTarget();if(current?.id===target.id){await doAction(null,target.id,'reconnect');reconnected=true}}
+    setup.phase='done';toast(reconnected?'高音质通话已开启，正在重连这副耳机':'高音质通话已开启，下次连接生效');
+  }catch(e){setup.phase='failed';setup.errorKind='enable';setup.errorText=e.message||'未能保存配置';toast(e.message)}
+  renderMicMode();
 }
 document.getElementById('micPrimary').addEventListener('click',async()=>{
   if(micLoading)return;
   if(micDraftMode==='stereo'){
+    if(setup.phase==='download'){try{await rpc('wpodssetupcancel')}catch(_){/* the host may have moved on already */}setup.phase='idle';await refreshMicMode();return}
+    if(setup.phase==='install'||setup.phase==='waiting'||setup.phase==='enable')return;
+    if(setup.phase==='done'){closeModal('mMic');return}
+    if(setup.phase==='failed'||setup.phase==='cancelled'){
+      // Ask again before repeating anything: WPods may already be installed by now.
+      await refreshMicMode();
+      if(micService==='absent')startSetup();
+      else if(micService==='running')enableStereo();
+      else toast('WPods 已安装但还没运行：请先打开 WPods 完成首次设置，再回来点「检测并启用」');
+      return;
+    }
     if(micService==='unsupported')return;
     if(micService==='absent'){startSetup();return}
     if(micService!=='running')await refreshMicMode();
-    if(micService==='running'){if(micSavedMode==='stereo'&&!micConnectedTarget()){closeModal('mMic');return}await enableStereo()}
+    if(micService==='running')enableStereo();
     return;
   }
   const chosen=micDraftMode,target=chosen==='computer'?null:micConnectedTarget();

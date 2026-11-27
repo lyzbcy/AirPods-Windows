@@ -82,6 +82,14 @@ try {
             $ks=Invoke-KsBluetooth -Address ([string]$a.address) -Action ([string]$a.action) -Microphone ([bool]$a.mic) -MicRestore ([bool]$a.micRestore) -PreferHfp ([bool]$a.preferHfp)
             foreach($key in $ks.Keys){if($null -ne $ks[$key]){$result[$key]=$ks[$key]}}
         }
+        'wpodssetup' {
+            # Release, download lines, size and hash are pinned inside the module; the request
+            # supplies nothing but this job's private folder for the progress file.
+            Import-Module (Join-Path $PSScriptRoot 'WPodsSetup.psm1') -Force
+            $setup=Invoke-WPodsSetup -ProgressFile (Join-Path (Split-Path $Request) 'progress.txt')
+            $result.status=$setup.Status
+            foreach($key in 'phase','code','exit','service'){ if($setup.ContainsKey($key) -and $null -ne $setup[$key]){ $result[$key]=$setup[$key] } }
+        }
         default { throw 'Unknown worker task' }
     }
 } catch { $result.status='fail';$result.error=$_.Exception.Message.Replace("`r",' ').Replace("`n",' ') }

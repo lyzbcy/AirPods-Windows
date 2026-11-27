@@ -16,7 +16,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\TrayPopup.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.58"
+APP_VERSION   := "1.9.59"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -32,6 +32,8 @@ backgroundJobs := []
 OnExit(StopBackgroundJobs)
 updateBusy := false
 feedbackBusy := false
+wpodsSetupBusy := false   ; one WPods setup job at a time; the page only says start or cancel
+wpodsSetupJob := 0
 ownedMicRoute := OwnedCaptureRoute()
 audioProfile := "a2dp-hfp"
 maxRetries := 10
@@ -278,6 +280,8 @@ EnsureResources() {
             FileInstall "scripts\UpdateCore.psm1", appRoot "\UpdateCore.psm1", 1
         if !FileExist(appRoot "\update-swap.ps1")
             FileInstall "scripts\update-swap.ps1", appRoot "\update-swap.ps1", 1
+        if !FileExist(appRoot "\WPodsSetup.psm1")
+            FileInstall "scripts\WPodsSetup.psm1", appRoot "\WPodsSetup.psm1", 1
         return true
     } catch as e {
         LogMsg("resource recovery failed: " e.Message, "ERROR")
@@ -477,11 +481,13 @@ SetCaseWindowShape(mode) {
             return false
         sx := w / 560, sy := h / 580
         ; Conservative physical envelope: never clip the animated lid or buttons.
+        ; The case radius follows the lid corners in webui/index.html (64px top, 62px bottom)
+        ; so no backdrop shows outside the rounded outline.
         x := Round((mode = "modal" ? 0 : 8)*sx)
         y := Round((mode = "closed" ? 101 : mode = "open" ? 32 : InStr(mode, "lid") = 1 ? Integer(SubStr(mode, 4)) : 0)*sy)
         right := w-x, bottom := h-Round((mode = "modal" ? 0 : 6)*sy)
         rgn := DllCall("gdi32\CreateRoundRectRgn","int",x,"int",y,"int",right,"int",bottom,
-            "int",Round((mode = "modal" ? 28 : 40)*sx),"int",Round((mode = "modal" ? 28 : 40)*sy),"ptr")
+            "int",Round((mode = "modal" ? 28 : 62)*sx),"int",Round((mode = "modal" ? 28 : 62)*sy),"ptr")
         if !rgn
             return false
         if !DllCall("user32\SetWindowRgn","ptr",myGui.Hwnd,"ptr",rgn,"int",true,"int") {
@@ -1475,6 +1481,64 @@ MicModeSet(mode, statusReader?) {
     return MicPreferenceSet("1", "1")
 }
 
+; ------------------------- WPods 一键安装 ----------------------------
+; The page only says "start" or "cancel". Which file, from which download lines, with
+; which SHA-256, and how the official installer is launched lives in scripts/WPodsSetup.psm1.
+StartWPodsSetup(id) {
+    global wpodsSetupBusy, wpodsSetupJob, backgroundJobs
+    if wpodsSetupBusy {
+        Reply(id, JsonStr("busy"))
+        return
+    }
+    if WPodsGuideStatus() = "unsupported" {
+        Reply(id, JsonStr("unsupported"))
+        return
+    }
+    wpodsSetupBusy := true
+    ; Download plus a user-driven installer can legitimately take many minutes.
+    if !StartBackgroundJob("wpodssetup", "{}", (result, job) => FinishWPodsSetup(result, job), 45*60*1000, "progress.txt") {
+        wpodsSetupBusy := false
+        Reply(id, JsonStr("failed"))
+        return
+    }
+    wpodsSetupJob := backgroundJobs[backgroundJobs.Length]
+    LogMsg("wpods setup job started")
+    Reply(id, JsonStr("started"))
+}
+
+FinishWPodsSetup(result, job) {
+    global wpodsSetupBusy, wpodsSetupJob
+    wpodsSetupBusy := false
+    wpodsSetupJob := 0
+    status := result.Get("status", "fail")
+    ; Only fixed tokens are logged or forwarded, never the worker's free-text error.
+    payload := '{"status":' JsonStr(RegExMatch(status, "^[a-z]{1,12}$") ? status : "fail")
+    for key in ["phase", "code"] {
+        if result.Has(key) && RegExMatch(result[key], "^[a-z]{1,12}$")
+            payload .= "," JsonStr(key) ":" JsonStr(result[key])
+    }
+    payload .= "}"
+    LogMsg("wpods setup finished status=" status " phase=" result.Get("phase", "none") " code=" result.Get("code", "none"))
+    PushEvent("setupdone", payload)
+}
+
+; Only the download can be cancelled from here. Once the official installer has been
+; launched it owns its own window, and the page stops offering the cancel button.
+CancelWPodsSetup() {
+    global wpodsSetupBusy, wpodsSetupJob
+    job := wpodsSetupJob
+    if !IsObject(job) || !job.handle || !InStr(job.progressSeen, "phase=download")
+        return false
+    job.cancelled := true
+    DllCall("TerminateProcess", "ptr", job.handle, "uint", 125)
+    DllCall("WaitForSingleObject", "ptr", job.handle, "uint", 1000)
+    CleanupBackgroundJob(job)
+    wpodsSetupBusy := false
+    wpodsSetupJob := 0
+    LogMsg("wpods setup cancelled by user")
+    return true
+}
+
 
 ; Per-device tasks retain cancellation across link/audio/microphone phases.
 BeginDeviceOp(name, action) {
@@ -1760,7 +1824,8 @@ WebMessageHandler(core, args) {
         LogMsg("frontend error kind=" (InStr(arg1, "rawlist=[") = 1 ? "list_json_parse" : "script_error") " detailChars=" StrLen(arg1), "ERROR")
         return
     }
-    if (cmd != "statuspoll") {
+    ; Lid tracking sends a shape update every few frames of the open/close motion; log the resting modes only.
+    if (cmd != "statuspoll" && !(cmd = "windowshape" && InStr(arg1, "lid") = 1)) {
         eventSummary := "rpc: " cmd " id=" id " args=" Max(0, parts.Length - 2)
         if cmd = "connect" || cmd = "disconnect" || cmd = "reconnect" || cmd = "remove"
             eventSummary .= " target=" DiagnosticAlias("device", arg1)
@@ -1816,6 +1881,8 @@ WebMessageHandler(core, args) {
         case "getwpodsstatus":    Reply(id, JsonStr(WPodsGuideStatus()))
         case "openwpodsdownload": Reply(id, OpenApprovedUrl("https://github.com/FPNDev/wpods/releases/tag/v0.4.4") ? "true" : "false")
         case "openwpodsguide":    Reply(id, OpenApprovedUrl("https://github.com/FPNDev/wpods") ? "true" : "false")
+        case "wpodssetup":        StartWPodsSetup(id)
+        case "wpodssetupcancel":  Reply(id, CancelWPodsSetup() ? "true" : "false")
         case "getwpodsstereomic": Reply(id, JsonStr(SettingRead("wpods_stereo_mic", "0")))
         case "setwpodsstereomic": Reply(id, SettingWrite("wpods_stereo_mic", arg1) ? "true" : "false")
         case "getrescue":         Reply(id, JsonStr("0"))
@@ -2626,7 +2693,7 @@ DaysSince(stamp) {
 }
 
 ValidBridgeArgs(cmd, parts) {
-    counts := Map("list",0,"statuspoll",0,"getversion",0,"openagent",1,"updateagent",1,"closeagent",0,"connect",1,"disconnect",1,"reconnect",1,"remove",1,"add",0,"opensound",0,"windowshape",1,"advancedstatus",0,"openadvanced",0,"winmin",0,"winclose",0,"openrelease",0,"openrepo",0,"stardone",0,"windrag",0,"winresize",0,"doupdate",0,"getautostart",0,"setautostart",1,"getmicswitch",0,"setmicswitch",1,"getmicmode",0,"setmicmode",1,"getwpodsstatus",0,"openwpodsguide",0,"openwpodsdownload",0,"getwpodsstereomic",0,"setwpodsstereomic",1,"getrescue",0,"setrescue",1,"sendfeedback",1,"sendissue",4,"getfblogs",0,"getfbwebhook",0,"openurl",1,"jserror",1)
+    counts := Map("list",0,"statuspoll",0,"getversion",0,"openagent",1,"updateagent",1,"closeagent",0,"connect",1,"disconnect",1,"reconnect",1,"remove",1,"add",0,"opensound",0,"windowshape",1,"advancedstatus",0,"openadvanced",0,"winmin",0,"winclose",0,"openrelease",0,"openrepo",0,"stardone",0,"windrag",0,"winresize",0,"doupdate",0,"getautostart",0,"setautostart",1,"getmicswitch",0,"setmicswitch",1,"getmicmode",0,"setmicmode",1,"getwpodsstatus",0,"openwpodsguide",0,"openwpodsdownload",0,"wpodssetup",0,"wpodssetupcancel",0,"getwpodsstereomic",0,"setwpodsstereomic",1,"getrescue",0,"setrescue",1,"sendfeedback",1,"sendissue",4,"getfblogs",0,"getfbwebhook",0,"openurl",1,"jserror",1)
     argc := parts.Length - 2
     if (argc = 1 && parts[3] = "")
         argc := 0
