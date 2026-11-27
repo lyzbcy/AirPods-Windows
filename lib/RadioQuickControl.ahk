@@ -12,6 +12,7 @@ class RadioQuickControl {
     levels := [0, 25, 50, 75, 100]
     stage := "connection"
     visible := false
+    displaying := false
     process := 0
     nextPoll := 0
 
@@ -91,6 +92,21 @@ class RadioQuickControl {
             this.Stop()
     }
 
+    ShowAt(x, y) {
+        if !this.visible || this.stage = "closed" || this.displaying
+            return
+        this.displaying := true
+        coordinates := A_CoordModeMenu
+        CoordMode("Menu", "Screen")
+        try this.menu.Show(x, y)
+        finally {
+            CoordMode("Menu", coordinates)
+            this.displaying := false
+            if this.stage = "closed"
+                this.RemoveMenu()
+        }
+    }
+
     UpdateMenu(record) {
         pattern := '\A\{"operation":"radio-state","channelOpen":true,"observedMode":(null|"Off"|"Anc"|"Transparency"|"Adaptive"),"observedLevel":(null|[0-9]{1,3})\}\z'
         if !RegExMatch(record, pattern, &fields) || (fields[2] != "null" && Integer(fields[2]) > 100)
@@ -131,16 +147,21 @@ class RadioQuickControl {
             this.DeleteProp("tick")
         }
         this.stage := "closed"
+        if !this.displaying
+            this.RemoveMenu()
+        this.pipe.Close()
+        if this.process {
+            DllCall("kernel32\CloseHandle", "ptr", this.process)
+            this.process := 0
+        }
+    }
+
+    RemoveMenu() {
         if this.visible {
             this.parent.Delete(this.title)
             this.visible := false
         }
         this.menu.Delete()
         this.levelMenu.Delete()
-        this.pipe.Close()
-        if this.process {
-            DllCall("kernel32\CloseHandle", "ptr", this.process)
-            this.process := 0
-        }
     }
 }

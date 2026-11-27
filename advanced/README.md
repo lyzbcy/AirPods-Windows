@@ -76,7 +76,8 @@ mode, observed level, and removal on stop.
 For a separately launched diagnostic session, start the desktop application
 with `/radio-session <nonce> <worker-pid>`. The application pins that process,
 waits for a valid status response, and then adds the native tray submenu.
-The controls are removed when the session closes. Launching this way uses
+A right-click on the visible pet opens the same native menu. The controls
+are removed when the session closes. Launching this way uses
 the application's normal single-instance behavior. The tray does not
 start a driver takeover, and the normal launch path does not attach to a
 diagnostic session.

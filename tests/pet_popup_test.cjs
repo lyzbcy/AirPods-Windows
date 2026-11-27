@@ -8,17 +8,19 @@ const html = fs.readFileSync(path, 'utf8');
 
 function boot(reduced = false) {
   const timers = new Map();
+  const petEvents = new Map(), messages = [];
   let nextId = 0;
   const elements = Object.fromEntries(['stage', 'sprite', 'bubble', 'bubbleTitle', 'bubbleDetail']
     .map(id => [id, {id, style: {}, className: '', textContent: '', hidden: false}]));
   const card = {appendChild() {}};
+  elements.sprite.addEventListener = (event, handler) => petEvents.set(event, handler);
   const window = {matchMedia: () => ({matches: reduced, addEventListener() {}})};
   const document = {
     getElementById: id => elements[id],
     querySelector: () => card,
     createElement: () => ({style: {}, remove() {}}),
   };
-  const context = vm.createContext({window, document, chrome: {webview: {postMessage() {}}},
+  const context = vm.createContext({window, document, chrome: {webview: {postMessage(message) { messages.push(message); }}},
     setTimeout: (fn, delay) => {const id = ++nextId; timers.set(id, {fn, delay}); return id;},
     clearTimeout: id => timers.delete(id)});
   const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
@@ -29,7 +31,7 @@ function boot(reduced = false) {
     assert.ok(timer, 'timer available');
     timers.delete(id); timer.fn();
   };
-  return {window, elements, timers, fire};
+  return {window, elements, timers, fire, petEvents, messages};
 }
 
 if (mode === '--baseline') {
@@ -51,6 +53,18 @@ if (mode === '--baseline') {
   assert.match(html, /id="bubbleDetail"[^>]*aria-live="off"/);
   assert.match(html, /prefers-reduced-motion: reduce/);
   const p = boot();
+  const menuEvent = p.petEvents.get('contextmenu');
+  let captured = 0;
+  const requestMenu = (isTrusted) => menuEvent({isTrusted, preventDefault(){captured++;}});
+  requestMenu(true);
+  p.window.showPopup();
+  requestMenu(false);
+  requestMenu(true);
+  p.window.hidePopup();
+  requestMenu(true);
+  assert.equal(captured, 1);
+  assert.deepEqual(p.messages, ['petready','pet-radio-menu']);
+  console.log('PASS only_trusted_visible_pet_right_click_requests_the_native_menu');
   assert.equal(p.timers.size,0,'hidden pet does not animate');
   p.window.showPopup();
   p.window.setProgress({state: 'connecting', phaseText: '正在核实链路', elapsedMs: 2500});

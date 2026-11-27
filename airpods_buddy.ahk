@@ -17,7 +17,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\RadioQuickControl.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.64"
+APP_VERSION   := "1.9.65"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -557,6 +557,10 @@ PetOnMsg(core, args) {
         return
     try {
         m := args.TryGetWebMessageAsString()
+        if m = "pet-radio-menu" {
+            SetTimer(PetOpenRadioMenu, -1)
+            return
+        }
         if (m = "petready") {
             petReady := true
             LogMsg("petready received")
@@ -573,6 +577,14 @@ PetOnMsg(core, args) {
             }
         }
     }
+}
+
+PetOpenRadioMenu() {
+    global petVisible, trayRadioSession
+    if !IsSet(petVisible) || !petVisible || !IsSet(trayRadioSession)
+        return
+    pointer := TrayMouse()
+    trayRadioSession.ShowAt(pointer.x, pointer.y)
 }
 
 PetApply(state, detail := "") {

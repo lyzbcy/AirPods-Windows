@@ -219,6 +219,11 @@ window.hidePopup = function () {
   document.getElementById('stage').className = 'stage out';
   visible = false; clearTimeout(timer); heartToken++;clearHearts();
 };
+document.getElementById('sprite').addEventListener('contextmenu', event => {
+  if (!visible || !event.isTrusted) return;
+  event.preventDefault();
+  try { chrome.webview.postMessage('pet-radio-menu'); } catch (_) {}
+});
 /* sprite sheet 由构建脚本内联为 data URI */
 playRow('idleLoop');
 try{chrome.webview.postMessage('petready')}catch(e){}
