@@ -18,6 +18,14 @@ is bounded by the export deadline and uses reserved signaling IDs and one
 diagnostic CID. That reservation is still subject to Windows collision
 detection and has not been tested on hardware.
 
+`usbip-client-check` locates the installed 0.9.8.1 x64 client through its
+machine-wide installer record, checks the pinned executable hash, and reads
+its version without touching the radio. `radio-auto [mode [level]]` uses that
+client to attach only the current loopback export and detach the reported
+virtual port before physical-driver recovery. The command uses one-shot
+attach and does not register a persistent import. Attach and detach remain
+unverified on the physical radio.
+
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
 Build and run the transport tests with a .NET 8 SDK.

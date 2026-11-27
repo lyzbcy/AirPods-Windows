@@ -6,6 +6,14 @@ using AirPodsBuddy.Beta;
 // radio discovery occurs. Recovery uses only the fixed administrator-owned journal.
 if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess)
     throw new PlatformNotSupportedException("Windows x64 is required");
+if (args.Length == 1 && args[0] == "usbip-client-check")
+{
+    using var client = InstalledUsbIpClient.Open();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+    await client.CheckAsync(timeout.Token);
+    Console.WriteLine(JsonSerializer.Serialize(new { operation = "usbip-client-check", version = "0.9.8.1", ready = true }));
+    return;
+}
 // Hardware-free watchdog acceptance mode. It deliberately does no driver work;
 // the harness terminates this process to test the independently running watcher.
 if (args.Length == 1 && args[0] == "watch-test-owner")
@@ -26,7 +34,7 @@ if (args.Length == 3 && args[0] == "watch" && int.TryParse(args[1], out int pare
     return;
 }
 if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
-    (args.Length is >= 1 and <= 3 && args[0] == "radio-export"))
+    (args.Length is >= 1 and <= 3 && args[0] is "radio-export" or "radio-auto"))
 {
     string radio = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
         ?? throw new ArgumentException("An exact owner-selected USB radio is required");
@@ -34,7 +42,7 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
     byte[]? target = null;
     NoiseMode? requestedMode = null;
     byte? requestedLevel = null;
-    if (args[0] == "radio-export")
+    if (args[0] is "radio-export" or "radio-auto")
     {
         string address = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_TARGET")
             ?? throw new ArgumentException("The exact target Bluetooth address is required");
@@ -60,6 +68,7 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
     RecoveryOwner.RequireProtectedDirectory();
     if (File.Exists(Path.Combine(RecoveryOwner.DirectoryPath, "adapter-recovery.json")))
         throw new InvalidOperationException("Recover the previous adapter transaction first");
+    using var client = args[0] == "radio-auto" ? InstalledUsbIpClient.Open() : null;
     using var watcher = await RecoveryOwner.StartWatcherAsync();
     var transaction = new AdapterBindingTransaction(RecoveryOwner.DirectoryPath, new WindowsAdapterBindingBackend());
     try
@@ -103,8 +112,16 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
             var serving = export.RunAsync(duration.Token);
             if (serving.IsCompleted) await serving;
             Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-export", port = export.Port, busId = "1-1" }));
+            int? virtualPort = null;
             try
             {
+                if (client is not null)
+                {
+                    using var attachDeadline = CancellationTokenSource.CreateLinkedTokenSource(duration.Token);
+                    attachDeadline.CancelAfter(TimeSpan.FromSeconds(10));
+                    virtualPort = await client.AttachAsync(export.Port, attachDeadline.Token);
+                    Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-attach", virtualPort }));
+                }
                 if (requestedMode is NoiseMode mode)
                 {
                     var bridge = await firstImport.Task.WaitAsync(duration.Token);
@@ -128,8 +145,19 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
             }
             finally
             {
-                duration.Cancel();
-                await serving;
+                try
+                {
+                    if (client is not null && virtualPort is int attached)
+                    {
+                        using var detachDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                        await client.DetachAsync(attached, detachDeadline.Token);
+                    }
+                }
+                finally
+                {
+                    duration.Cancel();
+                    await serving;
+                }
             }
         }
     }
@@ -141,7 +169,7 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover | binding-roundtrip | radio-probe | radio-export [mode [level]] | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover | usbip-client-check | binding-roundtrip | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);
