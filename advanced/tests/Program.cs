@@ -1,0 +1,155 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using AirPodsBuddy.Transport;
+
+const uint DeviceId = 0x10001;
+int checks = 0;
+void Check(bool value, string label)
+{
+    if (!value) throw new Exception("FAIL " + label);
+    Console.WriteLine("PASS " + label); checks++;
+}
+byte[] Header(uint command, uint sequence, bool input = true, byte endpoint = 1, int length = 8)
+{
+    byte[] frame = new byte[48];
+    void Put(int offset, uint value) => BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(offset), value);
+    Put(0, command); Put(4, sequence); Put(8, DeviceId); Put(12, input ? 1u : 0u);
+    Put(16, endpoint); Put(24, unchecked((uint)length)); Put(32, uint.MaxValue);
+    return frame;
+}
+async Task Reject(byte[] bytes)
+{
+    try { await UsbIpWire.ReadAsync(new MemoryStream(bytes), DeviceId, default); }
+    catch (InvalidDataException) { return; }
+    throw new Exception("Invalid transfer was accepted");
+}
+
+var incoming = Header(1, 6);
+var request = (UsbRequest)(await UsbIpWire.ReadAsync(new FragmentedStream(incoming), DeviceId, default))!;
+Check(request.Sequence == 6 && request.Input && request.Length == 8, "fragmented_header_is_reassembled");
+var outgoing = Header(1, 7, false, 2, 3).Concat(new byte[] { 11, 22, 33 }).ToArray();
+var output = (UsbRequest)(await UsbIpWire.ReadAsync(new FragmentedStream(outgoing), DeviceId, default))!;
+Check(output.Payload.SequenceEqual(new byte[] { 11, 22, 33 }), "fragmented_out_payload_is_reassembled");
+Check(await UsbIpWire.ReadAsync(new MemoryStream(), DeviceId, default) is null, "clean_eof_between_messages");
+try { await UsbIpWire.ReadAsync(new MemoryStream(incoming[..19]), DeviceId, default); throw new Exception("Truncation accepted"); }
+catch (EndOfStreamException) { Check(true, "truncated_header_is_not_a_clean_eof"); }
+await Reject(Header(1, 0, length: -1));
+await Reject(Header(1, 0, length: UsbIpWire.MaxTransfer + 1));
+await Reject(Header(1, 0, endpoint: 16));
+await Reject(Header(5, 0));
+var wrongDevice = Header(1, 0); wrongDevice[11] ^= 1; await Reject(wrongDevice);
+var iso = Header(1, 0); BinaryPrimitives.WriteUInt32BigEndian(iso.AsSpan(32), 1); await Reject(iso);
+Check(true, "invalid_lengths_endpoints_device_commands_and_iso_are_rejected");
+byte[] reply = UsbIpWire.SubmitReply(request, 0, [1, 2, 3], 3);
+Check(reply.Length == 51 && UsbIpWire.U32(reply, 0) == 3 && UsbIpWire.U32(reply, 4) == 6 &&
+    reply.AsSpan(8, 12).ToArray().All(x => x == 0) && UsbIpWire.U32(reply, 24) == 3,
+    "submit_reply_matches_network_byte_order_and_reserved_fields");
+try { UsbIpWire.SubmitReply(request, 0, [1], 2); throw new Exception("Bad completion accepted"); }
+catch (InvalidDataException) { Check(true, "backend_length_mismatch_cannot_escape"); }
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();
+using var client = new TcpClient();
+await client.ConnectAsync((IPEndPoint)listener.LocalEndpoint, deadline.Token);
+using var server = await listener.AcceptTcpClientAsync(deadline.Token); listener.Stop();
+var backend = new FakeDevice();
+var session = new UsbIpTransferSession(backend, DeviceId);
+var run = session.RunAsync(server.GetStream(), deadline.Token);
+var wire = client.GetStream();
+await wire.WriteAsync(Header(1, 10), deadline.Token);
+await backend.Started.Task.WaitAsync(deadline.Token);
+var unlink = Header(2, 11, false, 0, 0);
+BinaryPrimitives.WriteUInt32BigEndian(unlink.AsSpan(20), 10);
+await wire.WriteAsync(unlink, deadline.Token);
+byte[] ack = new byte[48]; await wire.ReadExactlyAsync(ack, deadline.Token);
+Check(UsbIpWire.U32(ack, 0) == 4 && UsbIpWire.U32(ack, 20) == unchecked((uint)-104),
+    "unlink_cancels_the_outstanding_urb");
+// Immediately reusing a cancelled sequence must not let an old task remove the new request.
+backend.Completed = true;
+await wire.WriteAsync(Header(1, 10), deadline.Token);
+byte[] completion = new byte[51]; await wire.ReadExactlyAsync(completion, deadline.Token);
+Check(UsbIpWire.U32(completion, 0) == 3 && UsbIpWire.U32(completion, 4) == 10 &&
+    completion.AsSpan(48).SequenceEqual(new byte[] { 3, 4, 5 }),
+    "cancelled_task_cannot_steal_a_reused_sequence");
+await wire.WriteAsync(unlink, deadline.Token);
+await wire.ReadExactlyAsync(ack, deadline.Token);
+Check(UsbIpWire.U32(ack, 20) == 0, "unlink_after_completion_does_not_cancel_another_transfer");
+client.Client.Shutdown(SocketShutdown.Send);
+await run.WaitAsync(deadline.Token);
+try { await session.RunAsync(Stream.Null, default); throw new Exception("Session reused"); }
+catch (InvalidOperationException) { Check(true, "completed_sessions_cannot_be_reused"); }
+
+// Real local TCP handshake, with a synthetic radio backend and no device writes.
+byte[] descriptor = new byte[312];
+System.Text.Encoding.ASCII.GetBytes("1-1").CopyTo(descriptor, 256);
+BinaryPrimitives.WriteUInt32BigEndian(descriptor.AsSpan(288), 1);
+BinaryPrimitives.WriteUInt32BigEndian(descriptor.AsSpan(292), 1);
+descriptor[311] = 1;
+using var serverStop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+var export = new UsbIpExportServer(descriptor, new byte[] { 0xe0, 1, 1, 0 }, backend);
+var serving = export.RunAsync(serverStop.Token);
+byte[] Op(ushort code) {
+    byte[] packet = new byte[8];
+    BinaryPrimitives.WriteUInt16BigEndian(packet, 0x0111);
+    BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2), code);
+    return packet;
+}
+async Task<TcpClient> Open() {
+    var connection = new TcpClient();
+    await connection.ConnectAsync(IPAddress.Loopback, export.Port, serverStop.Token);
+    return connection;
+}
+using (var listing = await Open()) {
+    await listing.GetStream().WriteAsync(Op(0x8005), serverStop.Token);
+    byte[] listReply = new byte[328];
+    await listing.GetStream().ReadExactlyAsync(listReply, serverStop.Token);
+    Check(UsbIpWire.U32(listReply, 8) == 1 && listReply.AsSpan(12, 312).SequenceEqual(descriptor),
+        "device_listing_preserves_the_bound_descriptor");
+}
+using (var owner = await Open()) {
+    byte[] import = Op(0x8003).Concat(descriptor.AsSpan(256, 32).ToArray()).ToArray();
+    // Split the handshake into individual bytes to exercise the TCP boundaries.
+    foreach (byte item in import) await owner.GetStream().WriteAsync(new byte[] { item }, serverStop.Token);
+    byte[] imported = new byte[320];
+    await owner.GetStream().ReadExactlyAsync(imported, serverStop.Token);
+    Check(UsbIpWire.U32(imported, 4) == 0, "matching_device_can_be_imported");
+    using (var contender = await Open()) {
+        await contender.GetStream().WriteAsync(import, serverStop.Token);
+        byte[] refused = new byte[8];
+        await contender.GetStream().ReadExactlyAsync(refused, serverStop.Token);
+        Check(UsbIpWire.U32(refused, 4) != 0, "second_client_cannot_claim_the_same_radio");
+    }
+    await owner.GetStream().WriteAsync(Header(1, 42), serverStop.Token);
+    byte[] transferred = new byte[51];
+    await owner.GetStream().ReadExactlyAsync(transferred, serverStop.Token);
+    Check(UsbIpWire.U32(transferred, 4) == 42, "imported_connection_executes_real_transfer_dispatch");
+}
+using (var foreign = await Open()) {
+    byte[] import = Op(0x8003).Concat(new byte[32]).ToArray();
+    await foreign.GetStream().WriteAsync(import, serverStop.Token);
+    byte[] refused = new byte[8];
+    await foreign.GetStream().ReadExactlyAsync(refused, serverStop.Token);
+    Check(UsbIpWire.U32(refused, 4) != 0, "unknown_device_cannot_be_imported");
+}
+serverStop.Cancel();
+await serving.WaitAsync(TimeSpan.FromSeconds(3));
+Console.WriteLine($"RESULT checks={checks}");
+
+sealed class FakeDevice : IUsbTransferDevice
+{
+    public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public volatile bool Completed;
+    public async Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken token)
+    {
+        if (Completed) return new(0, [3, 4, 5], 3);
+        Started.TrySetResult();
+        await Task.Delay(Timeout.Infinite, token);
+        throw new Exception("Unreachable");
+    }
+}
+sealed class FragmentedStream(byte[] bytes) : MemoryStream(bytes)
+{
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default) =>
+        base.ReadAsync(buffer[..Math.Min(buffer.Length, 1)], token);
+}
