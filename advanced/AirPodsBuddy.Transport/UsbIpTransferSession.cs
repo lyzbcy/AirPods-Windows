@@ -85,6 +85,7 @@ public sealed class UsbIpTransferSession
         catch (Exception) { completion = new(-5, [], 0); }
         try
         {
+            if (device is HciUsbBridge { Faulted: true }) lifetime.Cancel();
             await writes.WaitAsync(lifetime.Token);
             try
             {

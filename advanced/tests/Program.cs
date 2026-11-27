@@ -465,7 +465,54 @@ var audioFragments = HciAclFraming.Encode(sharedLease, 0x45, new byte[32], 9);
 Check(audioFragments.All(packet => aclRouter.Route(packet, false).Forward.Single().SequenceEqual(packet)),
     "ordinary_bluetooth_traffic_is_forwarded_per_fragment_with_original_bytes");
 await application.DisposeAsync();
+var simulatedUsb = new FakeHciUsb();
+var usbBridge = new HciUsbBridge(simulatedUsb, new HciUsbEndpoints(2, 2, 1),
+    targetLink, aclRouter, new HciAclCredits(2));
+var hostAudio = HciAclFraming.Encode(sharedLease, 0x45, [1], 27).Single();
+var appWrite = HciAclFraming.Encode(sharedLease, 0x44, [3], 27).Single();
+var usbOut = new UsbRequest(1, DeviceId, false, 2, 0, hostAudio.Length, 0, -1, 0, new byte[8], hostAudio, []);
+var usbEvent = usbOut with { Input = true, Endpoint = 1, Length = 64, Payload = [] };
+using var usbDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+Check((await usbBridge.TransferAsync(usbOut, usbDeadline.Token)).ActualLength == hostAudio.Length,
+    "usb_bridge_forwards_windows_acl_write");
+await usbBridge.SendControlAsync(sharedLease, [appWrite], usbDeadline.Token);
+Check(simulatedUsb.Writes.Count == 2 && simulatedUsb.Writes[1].SequenceEqual(appWrite),
+    "usb_bridge_dispatches_control_through_same_physical_output_pipe");
+var blockedWrite = usbBridge.TransferAsync(usbOut, usbDeadline.Token);
+Check(!blockedWrite.IsCompleted, "usb_bridge_backpressures_windows_when_physical_credits_are_exhausted");
+simulatedUsb.Reads.Enqueue(Convert.FromHexString("13050142000200"));
+var eventResult = await usbBridge.TransferAsync(usbEvent, usbDeadline.Token);
+await blockedWrite;
+Check(eventResult.Input.SequenceEqual(Convert.FromHexString("13050142000100")) && simulatedUsb.Writes.Count == 3,
+    "usb_event_filters_application_completion_and_releases_blocked_writer");
+simulatedUsb.FailWrite = true;
+try
+{
+    await usbBridge.SendControlAsync(sharedLease, [appWrite], usbDeadline.Token);
+    throw new Exception("Failed physical write should retire import");
+}
+catch (IOException) { Check(usbBridge.Faulted && targetLink.Current is null, "ambiguous_usb_write_retires_import_and_revokes_target"); }
 Console.WriteLine($"RESULT checks={checks}");
+
+sealed class FakeHciUsb : IUsbTransferDevice
+{
+    public List<byte[]> Writes { get; } = [];
+    public Queue<byte[]> Reads { get; } = [];
+    public bool FailWrite { get; set; }
+
+    public Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (request.Input)
+        {
+            byte[] bytes = Reads.Dequeue();
+            return Task.FromResult(new UsbCompletion(0, bytes, bytes.Length));
+        }
+        if (FailWrite) return Task.FromResult(new UsbCompletion(-5, [], 0));
+        Writes.Add(request.Payload);
+        return Task.FromResult(new UsbCompletion(0, [], request.Length));
+    }
+}
 
 sealed class FakeBindingBackend : IAdapterBindingBackend
 {

@@ -34,6 +34,8 @@ public sealed class HciAclRouter
         aap = application;
     }
 
+    internal void End() => aap?.End();
+
     public RoutedAcl Route(ReadOnlySpan<byte> packet, bool windowsToController)
     {
         if (packet.Length < HeaderLength || Word(packet[2..]) != packet.Length - HeaderLength)
