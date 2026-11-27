@@ -21,6 +21,7 @@ public sealed class HciUsbBridge : IUsbTransferDevice
     readonly Queue<byte[]> windowsReads = [];
     TaskCompletionSource progress = Signal();
     bool faulted;
+    bool sendingControlReply;
 
     public HciUsbBridge(IUsbTransferDevice physical, HciUsbEndpoints endpoints, HciTargetLink target,
         HciAclRouter router, HciAclCredits credits)
@@ -41,6 +42,66 @@ public sealed class HciUsbBridge : IUsbTransferDevice
     }
 
     public bool Faulted { get { lock (gate) return faulted; } }
+
+    public async Task<AirPodsBuddy.Beta.Session> OpenAapAsync(ushort psm, ushort localChannel,
+        byte connectId, byte configureId, byte disconnectId, TimeSpan timeout, CancellationToken cancellation)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(timeout);
+        var channel = await BeginControlAsync(psm, localChannel, connectId, configureId, disconnectId, deadline.Token);
+        AirPodsBuddy.Beta.Session? session = null;
+        try
+        {
+            while (session is null)
+            {
+                Task changed;
+                lock (gate)
+                {
+                    DemandActive();
+                    if (channel.State is L2capChannelState.Closing or L2capChannelState.Closed)
+                        throw new IOException("The peer closed or rejected the control channel");
+                    if (channel.State == L2capChannelState.Open && !sendingControlReply)
+                    {
+                        var application = new AapControlChannel(channel, aclPacketLength, SendControlAsync,
+                            () => CloseControlAsync(channel));
+                        router!.AttachApplication(application);
+                        session = new AirPodsBuddy.Beta.Session(application);
+                    }
+                    changed = progress.Task;
+                }
+                if (session is null) await changed.WaitAsync(deadline.Token);
+            }
+            await session.StartAsync(false, timeout, deadline.Token);
+            return session;
+        }
+        catch
+        {
+            if (session is not null) await session.DisposeAsync();
+            else await CloseControlAsync(channel);
+            throw;
+        }
+    }
+
+    async ValueTask CloseControlAsync(L2capBasicChannel channel)
+    {
+        IReadOnlyList<byte[]> packets;
+        lock (gate)
+        {
+            if (faulted || channel.State is L2capChannelState.Closing or L2capChannelState.Closed) return;
+            byte[]? request = channel.Close();
+            if (request is null)
+            {
+                // A late connection success could otherwise leave an orphaned CID.
+                Fault();
+                return;
+            }
+            packets = HciAclFraming.Encode(channel.Link, L2capSignaling.Channel, request, aclPacketLength);
+        }
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try { await SendControlAsync(channel.Link, packets, deadline.Token); }
+        catch (IOException) when (Faulted) { }
+        catch (OperationCanceledException) { Fault(); }
+    }
 
     // The caller must reserve the CID and IDs before starting this channel.
     public async Task<L2capBasicChannel> BeginControlAsync(ushort psm, ushort localChannel,
@@ -191,9 +252,15 @@ public sealed class HciUsbBridge : IUsbTransferDevice
                     if (router is null) return result;
                     routed = router.Route(result.Input.AsSpan(0, result.ActualLength), windowsToController: false);
                     foreach (byte[] packet in routed.Forward) windowsReads.Enqueue(packet);
+                    sendingControlReply = routed.ToController.Count != 0;
                 }
                 if (routed.ToController.Count != 0 && lease is { } selected)
                     await SendControlAsync(selected, routed.ToController, cancellation);
+                lock (gate)
+                {
+                    sendingControlReply = false;
+                    Pulse();
+                }
             }
             catch { Fault(); throw; }
         }

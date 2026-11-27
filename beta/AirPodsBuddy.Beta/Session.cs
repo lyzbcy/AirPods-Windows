@@ -22,10 +22,10 @@ public sealed class Session : IAsyncDisposable
     public event Action<string>? Ended;
     public Session(IChannel channel) => this.channel = channel;
 
-    public async Task StartAsync(bool enableH2, TimeSpan timeout)
+    public async Task StartAsync(bool enableH2, TimeSpan timeout, CancellationToken cancellation = default)
     {
         if (reader != null || Volatile.Read(ref closed) != 0) throw new InvalidOperationException("Session already used");
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellation);
         limit.CancelAfter(timeout);
         reader = ReceiveAsync();
         try

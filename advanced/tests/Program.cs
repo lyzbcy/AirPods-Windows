@@ -515,6 +515,40 @@ bootstrapUsb.Reads.Enqueue(Convert.FromHexString("050400420013"));
 await bootstrap.TransferAsync(usbEvent, usbDeadline.Token);
 Check(firstControl.State == L2capChannelState.Closed && !bootstrap.Faulted,
     "disconnect_retires_selected_channel_without_breaking_windows_transport");
+var appTarget = new HciTargetLink(Convert.FromHexString("060504030201"));
+var appUsb = new FakeHciUsb();
+var appBridge = new HciUsbBridge(appUsb, new HciUsbEndpoints(2, 2, 1), appTarget);
+appUsb.Reads.Enqueue(Convert.FromHexString("0E0B010510001B00400A000200"));
+appUsb.Reads.Enqueue(targetConnected);
+await appBridge.TransferAsync(usbEvent, usbDeadline.Token);
+await appBridge.TransferAsync(usbEvent, usbDeadline.Token);
+var beginAap = appBridge.OpenAapAsync(0x1001, 0x43, 7, 8, 9, TimeSpan.FromSeconds(2), usbDeadline.Token);
+Check(!beginAap.IsCompleted && appUsb.Writes.Count == 1, "opening_aap_waits_for_bidirectional_l2cap_configuration");
+var appLease = appTarget.Current!.Value;
+void QueueAppFrame(ushort cid, byte[] payload)
+{
+    foreach (byte[] packet in HciAclFraming.Encode(appLease, cid, payload, 27)) appUsb.Reads.Enqueue(packet);
+}
+QueueAppFrame(1, Convert.FromHexString("030708004400430000000000"));
+QueueAppFrame(1, Convert.FromHexString("05080600430000000000"));
+QueueAppFrame(1, Convert.FromHexString("042008004300000001024000"));
+QueueAppFrame(0x45, [1]);
+var appIn = usbEvent with { Endpoint = 2 };
+await appBridge.TransferAsync(appIn, usbDeadline.Token);
+await using var bridgeAap = await beginAap;
+Check(appUsb.Writes.Count == 5 && appUsb.Writes[2].AsSpan(8).SequenceEqual(Convert.FromHexString("05200600440000000000"))
+    && appUsb.Writes[3].AsSpan(8).SequenceEqual(AirPodsBuddy.Beta.Protocol.Handshake)
+    && appUsb.Writes[4].AsSpan(8).SequenceEqual(AirPodsBuddy.Beta.Protocol.Subscribe),
+    "usb_bridge_acks_peer_configuration_before_starting_the_aap_session");
+var bridgeNoiseRequest = bridgeAap.ChangeNoiseAsync(AirPodsBuddy.Beta.NoiseMode.Anc, controlTimeout);
+QueueAppFrame(0x43, ancReport);
+QueueAppFrame(0x45, [2]);
+var ordinaryRead = await appBridge.TransferAsync(appIn, usbDeadline.Token);
+Check(ordinaryRead.Input[^1] == 2 && await bridgeNoiseRequest == AirPodsBuddy.Beta.NoiseMode.Anc,
+    "usb_bridge_delivers_aap_report_and_keeps_unrelated_windows_input");
+await bridgeAap.DisposeAsync();
+Check(appUsb.Writes.Last().AsSpan(8).SequenceEqual(disconnectSignal),
+    "disposing_aap_session_sends_l2cap_disconnect_on_physical_usb");
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeHciUsb : IUsbTransferDevice
