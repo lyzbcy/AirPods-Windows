@@ -863,16 +863,18 @@
 
   <div class="dlg">
 
-    <div class="flow-hero"><img src="assets/face_cheer.png" alt=""><h3><strong>降噪 / 通透</strong><br>为什么现在还用不了？</h3></div>
+    <div class="flow-hero"><img src="assets/face_cheer.png" alt=""><h3><strong>降噪 / 通透</strong></h3></div>
 
     <p class="flow-lede">查看本机状态，以及<b>驱动签名与兼容性</b>说明。</p>
 
     <div class="adv-status">
       <b>本机 USB/IP 驱动</b><span id="usbipInstallState" role="status"></span>
       <div><button class="btn" id="usbipInstall" hidden onclick="installUsbIp()">安装内置 USB/IP 驱动</button></div>
+      <span id="radioMenuState" role="status"></span>
+      <div><button class="btn" id="radioMenu" hidden onclick="openRadioMenu()">调整降噪与通透</button></div>
     </div>
 
-    <ol class="flow" aria-label="降噪与通透切换为什么还用不了">
+    <ol class="flow" aria-label="降噪与通透的驱动说明">
 
       <li class="flow-step" data-tone="honey" style="--i:0">
 
@@ -1073,6 +1075,7 @@ function rpc(cmd,...args){
 }
 window.__rpc=(id,data)=>{const p=pending[id];if(p){clearTimeout(p.timer);delete pending[id];p.resolve(data)}};
 window.__event=(name,data)=>{
+  if(name==='radiomenu'){setRadioMenuState(data===true);return}
   if(name==='usbipdone'){finishUsbIp(data);return}if(name==='update')showUpdate(data);if(name==='starask')showStarAsk();
   if(name==='setupprogress')onSetupProgress(data);if(name==='setupdone')onSetupDone(data);
   if(name==='toast')toast(data);if(name==='audioheld')onAudioHeld(data);
@@ -1738,8 +1741,7 @@ async function refreshUsbIpStatus(installMessage=''){
     incomplete:'USB/IP 驱动组件不完整',absent:'USB/IP 驱动未安装'};
   const recovery=state?.recovery==='record'?'上次蓝牙驱动恢复记录仍在。':
     state?.recovery==='unknown'?'恢复状态暂时无法读取。':'';
-  status.textContent=[installMessage,(labels[driver]||'USB/IP 驱动状态未确认')+'。',recovery,
-    '耳机控制通道尚未接入小助手。'].filter(Boolean).join('');
+  status.textContent=[installMessage,(labels[driver]||'USB/IP 驱动状态未确认')+'。',recovery].filter(Boolean).join('');
   button.hidden=available!==true||!['absent','incomplete'].includes(driver);
   button.disabled=false;
 }
@@ -1764,9 +1766,24 @@ function finishUsbIp(d){
   usbIpInstalling=false;
   refreshUsbIpStatus(['installed','existing'].includes(d?.code)?'':messages[d?.code]||'安装任务未完成。');
 }
+let radioMenuRevision=0;
+function setRadioMenuState(available){
+  ++radioMenuRevision;
+  document.getElementById('radioMenu').hidden=!available;
+  document.getElementById('radioMenuState').textContent=available?'耳机控制通道已连接。':'当前没有可用的耳机控制会话。';
+}
+async function refreshRadioMenu(){
+  const revision=++radioMenuRevision;
+  const available=await rpc('radiomenustatus').catch(()=>false);
+  if(revision===radioMenuRevision)setRadioMenuState(available===true);
+}
+async function openRadioMenu(){
+  if(await rpc('radiomenu').catch(()=>false)!==true)refreshRadioMenu();
+}
 async function openAdvanced(){
   openModal('mAdvanced');
   if(!usbIpInstalling)refreshUsbIpStatus();
+  refreshRadioMenu();
   const el=document.getElementById('advancedLabStatus'),button=document.getElementById('advancedLaunch');
   button.disabled=true;el.textContent='正在检测本机实验室…';
   try{const installed=await rpc('advancedstatus');button.disabled=!installed;el.textContent=installed?'已安装独立实验室；打开后先检测兼容驱动，再明确选择耳机。':'本机未安装独立实验室，普通连接与播放不受影响。'}

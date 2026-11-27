@@ -17,7 +17,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\RadioQuickControl.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.65"
+APP_VERSION   := "1.9.66"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -580,8 +580,19 @@ PetOnMsg(core, args) {
 }
 
 PetOpenRadioMenu() {
-    global petVisible, trayRadioSession
-    if !IsSet(petVisible) || !petVisible || !IsSet(trayRadioSession)
+    global petVisible
+    if IsSet(petVisible) && petVisible
+        ShowRadioMenu()
+}
+
+RadioMenuAvailable() {
+    global trayRadioSession
+    return IsSet(trayRadioSession) && trayRadioSession.IsAvailable()
+}
+
+ShowRadioMenu() {
+    global trayRadioSession
+    if !RadioMenuAvailable()
         return
     pointer := TrayMouse()
     trayRadioSession.ShowAt(pointer.x, pointer.y)
@@ -1085,7 +1096,8 @@ A_TrayMenu.Add("检查更新", (*) => CheckUpdate(true))
 A_TrayMenu.Add("退出", (*) => ExitApp())
 if A_Args.Length = 3 && A_Args[1] = "/radio-session" {
     try {
-        trayRadioSession := RadioQuickControl(A_TrayMenu, A_Args[2], Integer(A_Args[3]))
+        trayRadioSession := RadioQuickControl(A_TrayMenu, A_Args[2], Integer(A_Args[3]),
+            available => PushEvent("radiomenu", available ? "true" : "false"))
         OnExit(ObjBindMethod(trayRadioSession, "Stop"))
     } catch {
         LogMsg("Could not initialize the supplied radio control session", "WARN")
@@ -1900,6 +1912,12 @@ WebMessageHandler(core, args) {
         case "windowshape":       Reply(id, SetCaseWindowShape(arg1) ? "true" : "false")
         case "advancedstatus":    Reply(id, FileExist(AdvancedLabPath()) ? "true" : "false")
         case "openadvanced":      Reply(id, OpenAdvancedControl() ? "true" : "false")
+        case "radiomenustatus":    Reply(id, RadioMenuAvailable() ? "true" : "false")
+        case "radiomenu":
+            available := RadioMenuAvailable()
+            if available
+                SetTimer(ShowRadioMenu, -1)
+            Reply(id, available ? "true" : "false")
         case "winmin":            AgentHide(), myGui.Hide(), Reply(id, "true")   ; 最小化即缩托盘：不占任务栏（初心），随时托盘唤出
         case "winclose":          AgentHide(), myGui.Hide(), Reply(id, "true")
         case "openrelease":        Run(RELEASE_PAGE), Reply(id, "true")
@@ -2751,6 +2769,8 @@ ValidBridgeArgs(cmd, parts) {
     argc := parts.Length - 2
     if (argc = 1 && parts[3] = "")
         argc := 0
+    if cmd = "usbipstatus" || cmd = "radiomenustatus" || cmd = "radiomenu"
+        return argc = 0
     if cmd = "setprio" {
         if (argc > 128)
             return false

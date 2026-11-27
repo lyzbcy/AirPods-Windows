@@ -298,17 +298,19 @@ with sync_playwright() as pw:
         assert page.locator('#mMic').evaluate("e=>e.classList.contains('open')")
         print("PASS the_optional_flow_explains_the_same_four_steps_in_plain_words")
 
-        page.evaluate("""()=>{closeModal('mMic');window.usbIpFixture={driver:'running',recovery:'record'};
+        page.evaluate("""()=>{closeModal('mMic');window.usbIpFixture={driver:'running',recovery:'record'};window.radioMenuFixture=false;
           const previousRpc=rpc;rpc=async(cmd,...args)=>{
             if(cmd==='usbipstatus')return usbIpFixture;
             if(cmd==='usbipavailable')return true;
             if(cmd==='usbipsetup'){calls.push([cmd]);return 'started'}
+            if(cmd==='radiomenustatus')return radioMenuFixture;
+            if(cmd==='radiomenu'){calls.push([cmd]);return radioMenuFixture}
             return previousRpc(cmd,...args);
           };openAdvanced()}""")
         page.wait_for_function("""()=>document.getElementById('usbipInstallState').textContent.includes('恢复记录仍在')""")
         driver_status=page.locator('#usbipInstallState')
         ok('advanced_status_keeps_installed_driver_separate_from_available_controls',
-           '驱动已安装并运行' in driver_status.inner_text() and '耳机控制通道尚未接入' in driver_status.inner_text()
+           '驱动已安装并运行' in driver_status.inner_text() and not page.locator('#radioMenu').is_visible()
            and driver_status.bounding_box()['y'] < page.locator('#mAdvanced .flow').bounding_box()['y']
            and not page.locator('#usbipInstall').is_visible())
         page.evaluate("()=>{usbIpFixture={driver:'incomplete',recovery:'no-record'};refreshUsbIpStatus()}")
@@ -319,6 +321,12 @@ with sync_playwright() as pw:
         page.wait_for_function("""()=>document.getElementById('usbipInstallState').textContent.includes('部分组件尚未运行')""")
         ok('advanced_install_result_reports_restart_without_claiming_controls',
            '要求重启' in driver_status.inner_text() and not page.locator('#usbipInstall').is_visible())
+        page.evaluate("()=>{radioMenuFixture=true;window.__event('radiomenu',true)}")
+        page.locator('#radioMenu').click()
+        page.wait_for_function("()=>calls.some(c=>c[0]==='radiomenu')")
+        page.evaluate("()=>{radioMenuFixture=false;window.__event('radiomenu',false)}")
+        ok('advanced_menu_opens_for_a_live_session_and_hides_on_close',
+           not page.locator('#radioMenu').is_visible() and '没有可用' in page.locator('#radioMenuState').inner_text())
         assert not errors,errors
     finally:
         browser.close()

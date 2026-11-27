@@ -16,8 +16,9 @@ class RadioQuickControl {
     process := 0
     nextPoll := 0
 
-    __New(parent, nonce, pid) {
+    __New(parent, nonce, pid, onAvailability := false) {
         this.parent := parent
+        this.onAvailability := onAvailability
         this.pipe := RadioControlPipe(nonce, pid)
         this.process := DllCall("kernel32\OpenProcess", "uint", 0x100000, "int", false, "uint", pid, "ptr")
         if !this.process
@@ -93,7 +94,7 @@ class RadioQuickControl {
     }
 
     ShowAt(x, y) {
-        if !this.visible || this.stage = "closed" || this.displaying
+        if !this.IsAvailable() || this.displaying
             return
         this.displaying := true
         coordinates := A_CoordModeMenu
@@ -105,6 +106,10 @@ class RadioQuickControl {
             if this.stage = "closed"
                 this.RemoveMenu()
         }
+    }
+
+    IsAvailable() {
+        return this.visible && this.stage != "closed"
     }
 
     UpdateMenu(record) {
@@ -135,6 +140,7 @@ class RadioQuickControl {
         if !this.visible {
             this.parent.Add(this.title, this.menu)
             this.visible := true
+            this.NotifyAvailability(true)
         }
         return true
     }
@@ -147,6 +153,8 @@ class RadioQuickControl {
             this.DeleteProp("tick")
         }
         this.stage := "closed"
+        if this.visible
+            this.NotifyAvailability(false)
         if !this.displaying
             this.RemoveMenu()
         this.pipe.Close()
@@ -154,6 +162,11 @@ class RadioQuickControl {
             DllCall("kernel32\CloseHandle", "ptr", this.process)
             this.process := 0
         }
+    }
+
+    NotifyAvailability(available) {
+        if this.onAvailability
+            try this.onAvailability.Call(available)
     }
 
     RemoveMenu() {

@@ -4,8 +4,9 @@
 try {
     if A_Args.Length = 3 && A_Args[3] = "menu" {
         tray := Menu()
-        quick := RadioQuickControl(tray, A_Args[1], Integer(A_Args[2]))
-        if quick.visible
+        availability := []
+        quick := RadioQuickControl(tray, A_Args[1], Integer(A_Args[2]), available => availability.Push(available))
+        if quick.IsAvailable() || availability.Length
             throw Error("Quick controls were shown before the worker replied")
         deadline := A_TickCount + 3000
         while !quick.visible {
@@ -19,7 +20,7 @@ try {
         if flags = 0xffffffff || !(flags & 8)
             throw Error("The quick menu did not check the reported Adaptive mode")
         quick.Stop()
-        if quick.visible || quick.stage != "closed"
+        if quick.IsAvailable() || quick.stage != "closed" || availability.Length != 2 || !availability[1] || availability[2]
             throw Error("Stopping the session left stale quick controls")
         FileAppend("PASS AutoHotkey tray menu follows the active worker`n", "*")
         ExitApp(0)
