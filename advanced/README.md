@@ -98,19 +98,24 @@ The server binds only IPv4 loopback and exports exactly the descriptor passed by
 
 `AacEldMatroska` preserves the exact AAC-ELD AudioSpecificConfig and wraps
 access units for a streaming decoder using the [Matroska AAC mapping](https://www.matroska.org/technical/codec_specs.html).
+The runtime `FfmpegAacEldDecoder` uses a caller-supplied, trusted local FFmpeg
+executable and feeds the bounded PCM buffer used by the USB microphone.
+Stopping its owner terminates the owned decoder and clears queued samples.
 The optional probe uses already installed FFmpeg and ffprobe and a local
 [FATE AAC-ELD sample](https://fate-suite.ffmpeg.org/aac/er_eld2000np_48_ep0.mp4).
-It requires streamed PCM before input EOF and compares it byte-for-byte with
-direct decoding of the same 32 packets. Run from the repository root:
+It requires streamed PCM before input EOF and compares the virtual
+microphone's USB/IP payload byte-for-byte with direct decoding of the same
+16 frames. Run from the repository root:
 
 ```powershell
 dotnet run --project advanced/tests -c Release -- --aac-eld-probe <ffmpeg.exe> <ffprobe.exe> <sample.mp4>
 ```
 
-FFmpeg 9.0.1 on the development machine returned 16,384 mono samples at 48 kHz
-for the FATE sample. The LATM decoder in that build failed on those same frames.
-The test does not bundle or redistribute FFmpeg or the sample. Actual AirPods
-capture frames and decoder integration with the virtual microphone remain pending.
+FFmpeg 9.0.1 on the development machine returned 8,192 mono samples at 48 kHz
+through the USB capture backend. The earlier 32-frame decoder comparison
+also verified the Matroska path; LATM failed on those frames. The test does
+not bundle or redistribute FFmpeg or the sample. AirPods capture frames,
+Windows endpoint enumeration, and on-device duplex operation remain pending.
 
 AdapterDriverBinding reads the exact radio's installed INF, class, description, service, driver version, started status and PnP problem code. SetupAPI binding selects the generic WINUSB section instead of Billboard/ADB models. Restoration matches the original description and version in its existing system INF and requires a started, healthy device. Wildcard instances and arbitrary INF paths are rejected.
 
