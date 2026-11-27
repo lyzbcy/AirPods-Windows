@@ -81,13 +81,18 @@ try { await session.RunAsync(Stream.Null, default); throw new Exception("Session
 catch (InvalidOperationException) { Check(true, "completed_sessions_cannot_be_reused"); }
 
 // Real local TCP handshake, with a synthetic radio backend and no device writes.
-byte[] descriptor = new byte[312];
-System.Text.Encoding.ASCII.GetBytes("1-1").CopyTo(descriptor, 256);
-BinaryPrimitives.WriteUInt32BigEndian(descriptor.AsSpan(288), 1);
-BinaryPrimitives.WriteUInt32BigEndian(descriptor.AsSpan(292), 1);
-descriptor[311] = 1;
+byte[] usbDevice = Convert.FromHexString("12010002E001014034127856010201020301");
+byte[] usbConfiguration = Convert.FromHexString("09021B0001070080320904000003E00101000904000100E0010100");
+var (descriptor, interfaceRecords) = UsbIpRadioDescription.Create(usbDevice, usbConfiguration, 3);
+Check(descriptor.AsSpan(296, 16).SequenceEqual(Convert.FromHexString("00000003123456780201E00101070101"))
+    && interfaceRecords.SequenceEqual(new byte[] { 0xe0, 1, 1, 0 }),
+    "usb_descriptors_build_network_order_export_and_ignore_alternate_interfaces");
+var invalidConfiguration = (byte[])usbConfiguration.Clone();
+invalidConfiguration[9] = 0;
+try { UsbIpRadioDescription.Create(usbDevice, invalidConfiguration, 3); throw new Exception("Malformed descriptor accepted"); }
+catch (InvalidDataException) { Check(true, "zero_length_nested_descriptor_is_rejected"); }
 using var serverStop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-var export = new UsbIpExportServer(descriptor, new byte[] { 0xe0, 1, 1, 0 }, backend);
+var export = new UsbIpExportServer(descriptor, interfaceRecords, backend);
 var serving = export.RunAsync(serverStop.Token);
 byte[] Op(ushort code) {
     byte[] packet = new byte[8];

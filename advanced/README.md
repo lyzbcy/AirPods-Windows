@@ -22,3 +22,5 @@ The read-only `DriverTool inspect` command accepts the owner's exact instance th
 
 UsbRadioInterface can resolve the hub's standard USB interface for the exact instance without changing DeviceInterfaceGUIDs. Opening the physical HCI interface, HCI/AAP mediation and virtual microphone operation remain unverified/unimplemented as described above.
 
+WinUsbRadio now reads device and configuration descriptors and builds a USB/IP export description. The loopback listing and import use the measured USB identifiers, revision and interface classes, with a synthetic path and bus number. Alternate settings do not inflate the interface count. Unsupported speeds and malformed configurations fail before export. The 55 offline assertions include descriptor encoding, rejection of malformed descriptors and import using the generated description. Reading the descriptors from this physical radio remains unverified.
+

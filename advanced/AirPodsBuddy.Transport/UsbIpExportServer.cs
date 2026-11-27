@@ -42,6 +42,7 @@ public sealed class UsbIpExportServer
     {
         if (started) throw new InvalidOperationException("Server cannot be reused");
         started = true;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         listener.Start();
         var clients = new List<Task>();
         try
@@ -51,13 +52,14 @@ public sealed class UsbIpExportServer
                 var client = await listener.AcceptTcpClientAsync(cancellation);
                 clients.RemoveAll(task => task.IsCompletedSuccessfully);
                 if (clients.Count >= 8) { client.Dispose(); continue; }
-                clients.Add(ServeAsync(client, cancellation));
+                clients.Add(ServeAsync(client, lifetime.Token));
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         finally
         {
             listener.Stop();
+            lifetime.Cancel();
             await Task.WhenAll(clients);
         }
     }

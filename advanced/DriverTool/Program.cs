@@ -42,7 +42,12 @@ if (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe")
         {
             if (restartRequired) throw new InvalidOperationException("Cannot probe a radio that requires restart");
             using var usb = new WinUsbRadio(UsbRadioInterface.Find(radio));
-            Console.WriteLine("{\"operation\":\"radio-probe\",\"hciInterfaceOpen\":true}");
+            var description = usb.ReadExportDescription();
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                operation = "radio-probe", hciInterfaceOpen = true,
+                exportDescriptionRead = true, interfaceCount = description.Interfaces.Length / 4
+            }));
         }
     }
     finally

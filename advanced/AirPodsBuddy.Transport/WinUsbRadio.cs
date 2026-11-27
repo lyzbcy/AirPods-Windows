@@ -35,6 +35,10 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
     [DllImport("winusb.dll", SetLastError = true)] static extern bool WinUsb_QueryInterfaceSettings(IntPtr usb, byte alternate, out InterfaceDescriptor descriptor);
     [DllImport("winusb.dll", SetLastError = true)] static extern bool WinUsb_QueryPipe(IntPtr usb, byte alternate, byte index, out PipeInfo pipe);
     [DllImport("winusb.dll")] static extern bool WinUsb_Free(IntPtr usb);
+    [DllImport("winusb.dll", SetLastError = true)]
+    static extern bool WinUsb_GetDescriptor(IntPtr usb, byte type, byte index, ushort language, [Out] byte[] buffer, uint length, out uint transferred);
+    [DllImport("winusb.dll", SetLastError = true)]
+    static extern bool WinUsb_QueryDeviceInformation(IntPtr usb, uint type, ref uint length, out byte speed);
     [DllImport("winusb.dll", SetLastError = true)] static extern bool WinUsb_ReadPipe(IntPtr usb, byte pipe, IntPtr buffer, uint length, out uint transferred, IntPtr overlapped);
     [DllImport("winusb.dll", SetLastError = true)] static extern bool WinUsb_WritePipe(IntPtr usb, byte pipe, IntPtr buffer, uint length, out uint transferred, IntPtr overlapped);
     [DllImport("winusb.dll", SetLastError = true)] static extern bool WinUsb_ControlTransfer(IntPtr usb, Setup setup, IntPtr buffer, uint length, out uint transferred, IntPtr overlapped);
@@ -60,6 +64,32 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
             }
         }
         catch { if (usb != IntPtr.Zero) WinUsb_Free(usb); file.Dispose(); throw; }
+    }
+
+    public (byte[] Device, byte[] Interfaces) ReadExportDescription()
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            byte[] device = ReadDescriptor(1, 18);
+            // wTotalLength is 16-bit. WinUSB may reject buffers that cannot
+            // hold the whole configuration, so read it once at its upper bound.
+            byte[] configuration = ReadDescriptor(2, ushort.MaxValue);
+            uint speedLength = 1;
+            if (!WinUsb_QueryDeviceInformation(usb, 1, ref speedLength, out byte speed))
+                throw new Win32Exception();
+            if (speedLength != 1) throw new InvalidDataException("Invalid WinUSB speed response");
+            return UsbIpRadioDescription.Create(device, configuration, speed);
+        }
+    }
+
+    byte[] ReadDescriptor(byte type, int length)
+    {
+        byte[] buffer = new byte[length];
+        if (!WinUsb_GetDescriptor(usb, type, 0, 0, buffer, (uint)length, out uint actual))
+            throw new Win32Exception();
+        if (actual > length) throw new InvalidDataException("Invalid USB descriptor length");
+        return buffer[..(int)actual];
     }
 
     public Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation)
