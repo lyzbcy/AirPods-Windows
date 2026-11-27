@@ -4,14 +4,16 @@
 <meta charset="UTF-8">
 <title>AirPods 小助手</title>
 <style>
-  /* ============ Apple 风格 · 奶油黄白主题 ============ */
+  /* ============ 奶油黄白主题 · 设计令牌 ============ */
   :root{
     --bg:#FFFCF0;
     --card:#FFFFFF;
-    --ink:#2A241A;            /* 深暖主文字 */
+    --ink:#2A241A;            /* 弹窗主文字 */
+    --ink-2:#3B2A16;          /* 盒体主文字（暖深棕） */
     --sub:#93876F;            /* 次级文字 */
     --faint:#BCB19B;
-    --yellow:#FFC53D;         /* 主黄：明亮正向（v2 提黄去棕） */
+    --gold:#A8711C;           /* 线条图标 */
+    --yellow:#FFC53D;         /* 主黄：明亮正向 */
     --yellow-l:#FFD24A;
     --yellow-d:#E0A800;
     --yellow-deep:#B98A00;
@@ -30,75 +32,297 @@
     --honey-l:#FFC53D;
     --honey-d:#B98A00;
     --honey-tint:#FFF3C4;
+    /* 盒体几何：100% 缩放下的 CSS px。主程序裁剪原生窗口用的是同一组数值，
+       改这里必须同步 airpods_buddy.ahk 的 SetCaseWindowShape()。 */
+    --case-x:8px;
+    --case-w:544px;
+    --case-r:62px;
+    --base-h:378px;
+    --base-top:196px;         /* 574 - 378 */
+    --lid-t:94px;             /* 盒盖厚度：合拢时看到的盖沿 */
+    --lid-d:160px;            /* 盒盖深度：展开后看到的内侧高度 */
+    --lid-w:548.35px;         /* 抵消转轴处的透视收缩，合拢时仍与底座同宽 */
+    --lid-overhang:2.2px;
+    --lid-ms:840ms;
   }
   *{margin:0;padding:0;box-sizing:border-box;-webkit-user-select:none;user-select:none}
   html,body{height:100%}
   body{
     font-family:-apple-system,"SF Pro Display","Segoe UI Variable Display","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
-    font-size:13px;color:var(--ink);overflow:hidden;border-radius:14px;
-    background:
-      radial-gradient(620px 300px at 50% -90px, rgba(255,197,61,.16), transparent 70%),
-      linear-gradient(180deg,#FFFDF4 0%,#FFFCF0 60%,#FFF7DC 100%);
+    font-size:13px;color:var(--ink-2);overflow:hidden;
+    background:var(--bg);
   }
   button{font-family:inherit}
-  .app{height:100%;display:flex;flex-direction:column}
 
-  /* 顶栏（拖动区） */
-  .topbar{height:40px;flex:none;display:flex;align-items:center;justify-content:flex-end;padding:0 10px;gap:2px}
-  .wbtn{width:30px;height:30px;border:none;border-radius:50%;background:transparent;color:#A79E8F;
-    font-size:12px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;
-    transition:background-color .2s var(--ease),color .2s var(--ease),transform .2s var(--ease)}
-  .wbtn:hover{background:rgba(0,0,0,.05);color:var(--ink)}
+  /* ============ 充电盒：整窗即盒体 ============
+     相机几乎正对盒体（超远视点），立体感来自盒盖真实的转动：
+     合拢 90°，展开 195°；盒盖最高点出现在约 60°，仍在窗口内。 */
+  .app{position:absolute;inset:0}
+  .case-scene{position:absolute;inset:0;perspective:20000px;perspective-origin:50% -754px}
+
+  /* 底座顶面：只露出一条窄带和中间的转轴 */
+  .case-rim{position:absolute;left:50%;top:var(--base-top);width:var(--lid-w);height:var(--lid-d);margin-left:calc(var(--lid-w) / -2);
+    transform-origin:50% 0;transform:rotateX(-90deg);border-radius:var(--case-r);clip-path:inset(0 var(--lid-overhang));
+    opacity:0;pointer-events:none;z-index:1;transition:opacity .24s var(--ease) .5s;
+    background:linear-gradient(180deg,#FFFDF8 0%,#FBF2E5 46%,#F0E1CF 78%,#E3CFB8 100%);
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,.85)}
+  .case-shell[data-case=open] .case-rim{opacity:1;transition-delay:.06s}
+  .case-scene::before{content:'';position:absolute;left:20%;right:20%;top:186px;height:12px;border-radius:9px 9px 2px 2px;
+    background:linear-gradient(#FFF9EE,#E9D9C3);box-shadow:inset 0 1px 0 #fff,0 -3px 12px rgba(255,199,97,.42);
+    opacity:0;z-index:3;pointer-events:none;transition:opacity .24s var(--ease)}
+  .case-shell[data-case=open] .case-scene::before{opacity:1;transition-delay:.2s}
+  .case-rim::after{content:'';position:absolute;left:21%;right:21%;bottom:-4px;height:9px;border-radius:8px;
+    background:linear-gradient(180deg,#FFFDF8,#EADCC9);
+    box-shadow:0 0 14px 3px rgba(255,198,104,.8),inset 0 1px 0 #fff}
+
+  /* 盒盖：一块有厚度的板，沿底座后沿旋转 */
+  .case-lid{position:absolute;left:50%;top:var(--base-top);width:var(--lid-w);height:var(--lid-d);margin-left:calc(var(--lid-w) / -2);
+    transform-origin:50% 0;transform-style:preserve-3d;will-change:transform;pointer-events:none;z-index:2;
+    transform:translateZ(calc(var(--lid-d) * -1)) rotateX(90deg);
+    transition:transform var(--lid-ms) cubic-bezier(.42,.05,.22,1.06)}
+  .case-shell[data-case=open] .case-lid{transform:translateZ(calc(var(--lid-d) * -1)) rotateX(195deg)}
+  /* 关盒：先越落越快，到底后由 case-settle 补一下回弹 */
+  .case-shell[data-case=closed] .case-lid{transition:transform .6s cubic-bezier(.5,0,.72,.5)}
+  .case-lid>*{position:absolute;clip-path:inset(0 var(--lid-overhang))}
+  .lid-wall,.lid-inside{backface-visibility:hidden;overflow:hidden}
+  .lid-wall{left:0;right:0;bottom:0;height:var(--lid-t);transform-origin:50% 100%;transform:rotateX(-90deg);border-radius:64px 64px 0 0}
+  .lid-wall.back{transform:rotateX(-90deg) rotateY(180deg);border-radius:64px 64px 60px 60px}
+  .lid-wall.front{background:linear-gradient(180deg,#FFFEFB 0%,#FFFAF2 58%,#FBF0E1 100%);
+    box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.96),inset 0 3px 2px #fff,inset 0 -12px 16px rgba(214,176,128,.20)}
+  .lid-wall.front::before{content:'';position:absolute;inset:0;
+    background:radial-gradient(70% 150% at 14% -40%,#fff 0%,rgba(255,255,255,.72) 30%,rgba(255,255,255,0) 62%)}
+  .lid-wall.front::after{content:'';position:absolute;inset:0;
+    background:linear-gradient(90deg,rgba(255,255,255,.96) 0,rgba(255,255,255,0) 3.2%),linear-gradient(270deg,rgba(255,255,255,.92) 0,rgba(255,255,255,0) 3%),
+      linear-gradient(90deg,rgba(150,112,60,.17) 0,rgba(150,112,60,0) 1.4%),linear-gradient(270deg,rgba(150,112,60,.16) 0,rgba(150,112,60,0) 1.3%)}
+  .lid-wall.back{background:linear-gradient(180deg,#FBF3E7 0%,#EFDFCC 52%,#DEC7AF 100%);
+    box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.8),inset 0 -3px 5px rgba(120,84,46,.14)}
+  .lid-inside{inset:0;transform:rotateY(180deg);border-radius:30px 30px 64px 64px;
+    background:radial-gradient(52% 30% at 50% 0%,rgba(255,206,118,.62),rgba(255,224,160,0) 72%),
+      linear-gradient(180deg,#FFFBF3 0%,#FBF3E8 20%,#F3E7D9 56%,#E6D3BD 100%);
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,.8),inset 0 -14px 20px rgba(140,100,60,.14)}
+  .lid-inside::before{content:'';position:absolute;left:20px;right:20px;top:16px;bottom:40px;border-radius:14px 14px 48px 48px;
+    background:linear-gradient(180deg,#FDF7EE 0%,#F6EBDD 34%,#EBDAC6 70%,#D9C1A8 100%);
+    box-shadow:inset 0 5px 8px rgba(255,255,255,.95),inset 0 -12px 18px rgba(132,94,56,.22),0 1px 0 rgba(255,255,255,.9)}
+  .lid-inside::after{content:'';position:absolute;left:0;right:0;bottom:0;height:22px;
+    background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.78))}
+
+  /* 底座正面 */
+  .case-base{position:absolute;left:var(--case-x);top:var(--base-top);width:var(--case-w);height:var(--base-h);z-index:3;
+    border-radius:0 0 var(--case-r) var(--case-r);transition:border-radius var(--lid-ms) cubic-bezier(.42,.05,.22,1.06);
+    background:
+      radial-gradient(60% 20% at 50% 106%,rgba(255,176,48,.55),rgba(255,208,110,.14) 52%,rgba(255,208,110,0) 76%),
+      radial-gradient(80% 44% at 8% -8%,rgba(255,255,255,.98),rgba(255,255,255,0) 58%),
+      linear-gradient(180deg,#FFFEFA 0%,#FFFBF3 34%,#FDF3E3 66%,#F9E9D1 100%);
+    box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.96),inset 0 3px 3px #fff,inset 0 -16px 22px rgba(214,170,104,.22),
+      inset 14px 0 20px rgba(255,255,255,.6),inset -14px 0 20px rgba(255,250,238,.6)}
+  .case-shell[data-case=open] .case-base{border-radius:56px 56px var(--case-r) var(--case-r)}
+  .case-base::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
+    background:linear-gradient(90deg,rgba(255,255,255,.96) 0,rgba(255,255,255,0) 2.6%),linear-gradient(270deg,rgba(255,255,255,.92) 0,rgba(255,255,255,0) 2.4%),
+      linear-gradient(90deg,rgba(150,112,60,.15) 0,rgba(150,112,60,0) 1.2%),linear-gradient(270deg,rgba(150,112,60,.14) 0,rgba(150,112,60,0) 1.1%),
+      radial-gradient(56% 26% at 50% 100%,rgba(255,232,150,.9),rgba(255,232,150,0) 72%)}
+  /* 合拢时盖沿压出的分缝阴影，展开后消失 */
+  .case-base::after{content:'';position:absolute;left:0;right:0;top:0;height:10px;border-radius:inherit;pointer-events:none;z-index:1;
+    box-shadow:inset 0 3px 4px rgba(104,72,34,.22);opacity:1;transition:opacity .3s var(--ease)}
+  .case-shell[data-case=open] .case-base::after{opacity:0}
+  .case-shell.case-settle .case-lid{animation:lidSettle .36s ease-out}
+  .case-shell.case-settle .case-base{animation:baseSettle .3s ease-out}
+  .case-shell.case-settle #caseLed{animation:ledBlink .4s ease-out}
+  @keyframes lidSettle{
+    0%{transform:translateZ(calc(var(--lid-d) * -1)) rotateX(90deg)}
+    34%{transform:translateZ(calc(var(--lid-d) * -1)) rotateX(87.3deg)}
+    70%{transform:translateZ(calc(var(--lid-d) * -1)) rotateX(90.7deg)}
+    100%{transform:translateZ(calc(var(--lid-d) * -1)) rotateX(90deg)}}
+  @keyframes baseSettle{0%,100%{transform:translateY(0)}40%{transform:translateY(1.5px)}}
+  @keyframes ledBlink{0%,100%{filter:none}35%{filter:brightness(1.8)}}
+
+  /* 指示灯：只在后端读到真实链路时变绿 */
+  #caseLed{position:absolute;left:50%;top:20px;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;z-index:4;
+    background:radial-gradient(circle at 38% 34%,#FFD979,#F5A623 62%,#D9880C);
+    box-shadow:0 0 0 2.5px rgba(255,222,150,.6),0 0 7px rgba(245,166,35,.7);
+    transition:background .3s var(--ease),box-shadow .3s var(--ease)}
+  #caseLed[data-status=busy]{animation:ledPulse 1s ease-in-out infinite}
+  #caseLed[data-status=on]{background:radial-gradient(circle at 38% 34%,#C4F5A8,#3FCB61 58%,#1E9E43);
+    box-shadow:0 0 0 2.5px rgba(190,244,170,.65),0 0 10px rgba(57,198,91,.95)}
+  @keyframes ledPulse{50%{box-shadow:0 0 0 4px rgba(255,222,150,.25),0 0 12px rgba(245,166,35,.95)}}
+
+  /* 盒盖区域既是拖动面，也是窗口按钮的定位基准 */
+  .case-lid-wrap{position:absolute;left:var(--case-x);right:var(--case-x);top:0;height:var(--base-top);z-index:6;cursor:grab}
+  .case-lid-wrap:active{cursor:grabbing}
+  .topbar{position:absolute;right:26px;top:132px;display:flex;gap:12px}
+  .case-shell[data-case=open] .topbar{top:56px}
+  .wbtn{width:36px;height:36px;flex:none;border:0;border-radius:50%;background:rgba(255,255,255,.86);color:#9A8E7C;display:grid;place-items:center;cursor:pointer;
+    box-shadow:0 1px 2px rgba(120,90,40,.14),inset 0 0 0 1px rgba(255,255,255,.95);
+    transition:transform .18s var(--pop),background-color .18s var(--ease),color .18s var(--ease)}
+  .wbtn:hover{transform:translateY(-1px) scale(1.06);color:#6E5A3E;background:#fff}
   .wbtn:active{transform:scale(.94)}
-  .wbtn.close:hover{background:#E2483D;color:#fff}
+  .wbtn.close:hover{background:#FBE3DC;color:#C4523F}
+  .wbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;pointer-events:none}
+  #resizeGrip{position:absolute;right:16px;bottom:12px;width:32px;height:32px;border:0;background:transparent;color:#C9A96A;cursor:nwse-resize;display:grid;place-items:center;z-index:5;padding:4px}
+  #resizeGrip svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 
-  .content{flex:1;overflow-y:auto;padding:0 22px 6px;scrollbar-width:none}
-  .content::-webkit-scrollbar{display:none}
+  /* 盒内：左栏设备，右侧随开合切换「品牌 / 详情」 */
+  .case-interior{position:absolute;inset:38px 18px 18px;display:grid;grid-template-columns:128px minmax(0,1fr);gap:12px;z-index:2}
 
-  /* 头部 */
-  header{display:flex;align-items:center;gap:11px;padding:2px 2px 14px}
-  .appicon{width:36px;height:36px;border-radius:9px;object-fit:cover;flex:none;
-    border:1px solid var(--line);box-shadow:0 1px 3px rgba(0,0,0,.06)}
-  .title h1{font-size:17px;font-weight:600;letter-spacing:.2px;color:var(--ink)}
-  .title .ver{font-size:11px;color:var(--sub);margin-top:2px;font-weight:400}
-  .badge{margin-left:auto;font-size:11px;font-weight:500;color:var(--honey-d);
-    background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 12px;
-    box-shadow:0 1px 3px rgba(0,0,0,.04);display:flex;align-items:center;gap:5px;
-    transition:background-color .25s var(--ease),color .25s var(--ease),border-color .25s var(--ease)}
-  .badge.on{background:var(--sage-tint);color:#5F8A6E;border-color:rgba(127,168,140,.4)}
+  /* ---- 左栏 ---- */
+  .device-rail{display:flex;flex-direction:column;min-height:0;padding:8px 8px 10px;border-radius:30px;
+    background:linear-gradient(165deg,rgba(255,255,255,.78),rgba(255,251,242,.52));
+    box-shadow:inset 0 1px 2px rgba(150,112,60,.10),inset 0 0 0 1px rgba(255,255,255,.92);border:1px solid rgba(255,255,255,.92)}
+  .device-rail .sec{display:flex;align-items:center;gap:4px;height:26px;flex:none;padding:0 2px 0 8px}
+  .device-rail .sec h2{font-size:13px;font-weight:700;color:var(--ink-2);letter-spacing:.3px}
+  .device-rail .cnt{font-size:11px;color:var(--sub)}
+  .device-rail .refresh{margin-left:auto;width:26px;height:26px;border:0;border-radius:9px;background:transparent;color:var(--gold);cursor:pointer;display:grid;place-items:center;
+    transition:background-color .18s var(--ease)}
+  .device-rail .refresh:hover{background:#FFF3C9}
+  .device-rail .refresh svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;transition:transform .5s var(--ease)}
+  .device-rail .refresh.spin svg{transform:rotate(360deg)}
+  #devices{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:3px;scrollbar-width:none}
+  #devices::-webkit-scrollbar{display:none}
+  .device-rail .card{position:relative;flex:none;width:100%;display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 6px 6px;text-align:center;
+    border:1.5px solid transparent;border-radius:18px;background:transparent;box-shadow:none;cursor:pointer;
+    transition:background-color .2s var(--ease),border-color .2s var(--ease),box-shadow .2s var(--ease),transform .2s var(--pop)}
+  .device-rail .card:hover{background:rgba(255,255,255,.72)}
+  .device-rail .card:active{transform:scale(.97)}
+  .device-rail .card[aria-pressed=true]{background:linear-gradient(165deg,#FFEB9C,#FFD24A 70%,#FFC93D);border-color:#FFF8DC;
+    box-shadow:0 5px 12px rgba(211,171,75,.32),inset 0 1px 0 rgba(255,255,255,.9)}
+  .device-rail .card:focus-visible{outline:2px solid var(--yellow-d);outline-offset:2px}
+  .device-rail .chip{width:32px;height:32px;flex:none;display:grid;place-items:center}
+  .device-rail .chip svg{width:32px;height:32px}
+  .device-rail .info{min-width:0;max-width:100%;flex:none}
+  .device-rail .name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:600;line-height:15px;color:var(--ink-2)}
+  .device-rail .st{position:absolute;right:8px;top:8px;display:block;font-size:0;line-height:0;margin:0}
+  .device-rail .dot{width:7px;height:7px;border-radius:50%;background:rgba(190,170,140,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.7)}
+  .device-rail .dot.on{background:var(--sage-d);box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+  .device-rail .st.warn .dot{background:#D69420}
+  .device-rail .add{flex:none;display:flex;align-items:center;justify-content:center;gap:4px;height:27px;margin:2px 0 0;border:0;border-radius:10px;background:transparent;color:var(--gold);font-size:12px;font-weight:600;cursor:pointer;
+    transition:background-color .18s var(--ease)}
+  .device-rail .add:hover{background:rgba(255,255,255,.78)}
+  .device-rail .add svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;pointer-events:none}
+  .device-rail footer{flex:none;display:flex;flex-direction:column;gap:1px;margin-top:5px;padding-top:4px;border-top:1px solid var(--line)}
+  .device-rail footer .about-link{display:flex;align-items:center;gap:9px;height:27px;padding:0 9px;border:0;border-radius:10px;background:transparent;color:var(--ink-2);
+    font-size:13px;font-weight:600;line-height:1;cursor:pointer;transition:background-color .18s var(--ease)}
+  .device-rail footer .about-link:hover{background:rgba(255,255,255,.82)}
+  .rail-glyph{width:18px;height:18px;flex:none;fill:none;stroke:var(--gold);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+  .rail-label{white-space:nowrap}
+  /* “遇到问题反馈”是一级入口，不做成角落里的小链接 */
+  .rail-issue{display:flex;align-items:center;gap:9px;flex:none;height:36px;margin-top:6px;padding:0 7px;white-space:nowrap;border:1px solid rgba(224,168,0,.38);border-radius:13px;background:#FFF9E6;color:#7A5600;
+    font-size:11.5px;font-weight:700;cursor:pointer;transition:background-color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease)}
+  .rail-issue:hover{background:#FFF0BE;border-color:rgba(255,181,0,.65)}
+  .rail-issue:active{transform:scale(.98)}
+  .rail-issue svg{width:17px;height:17px;flex:none;stroke:#B98A00;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .device-rail .empty{padding:10px 0;text-align:center}
+  .device-rail .empty img{width:44px;height:44px}
+  .device-rail .empty p{color:var(--sub);font-size:11px;line-height:1.6;margin-top:6px}
 
-  /* ===== 主按钮（v2.1：扁平明黄 + 深墨字，光晕走合成器） ===== */
-  .hero{display:flex;flex-direction:column;align-items:center;padding:6px 0 10px}
-  .orb{position:relative;width:118px;height:118px;border-radius:50%;border:none;cursor:pointer;color:#3D2F00;
-    background:linear-gradient(180deg,#FFD24A 0%,#FFC53D 100%);
-    box-shadow:0 8px 20px rgba(70,50,0,.14);
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
-    transition:transform .22s var(--ease),box-shadow .25s var(--ease),background .25s var(--ease)}
-  .orb::after{content:'';position:absolute;inset:-7px;border-radius:50%;
-    box-shadow:0 0 0 6px rgba(255,197,61,.28);opacity:.35;pointer-events:none;
-    animation:pulse 4.5s ease-in-out infinite}
-  @keyframes pulse{50%{opacity:.85;transform:scale(1.02)}}
-  .orb:hover{transform:translateY(-2px);box-shadow:0 12px 26px rgba(70,50,0,.18)}
-  .orb:hover::after{animation:none;opacity:0}
-  .orb:active{transform:scale(.96)}
-  .orb.on{color:#14351F;background:linear-gradient(180deg,#79B78E 0%,#5F9E77 100%);
-    box-shadow:0 8px 20px rgba(70,50,0,.12)}
-  .orb.on::after{animation:none;opacity:0}
-  .orb.warn{color:#593D19;background:linear-gradient(180deg,#F6D58C 0%,#E9B96D 100%);
-    box-shadow:0 8px 20px rgba(100,64,15,.12)}
-  .orb.warn::after{animation:none;opacity:0}
-  .orb.busy{pointer-events:none;opacity:.85;animation:none}
-  .orb.busy::after{animation:none;opacity:0}
-  .orb.inflight::after{inset:-8px;opacity:1;box-shadow:none;border:2px solid rgba(255,197,61,.18);
-    border-top-color:#E0A800;border-right-color:#F5B935;animation:loadOrbit 1.35s linear infinite}
-  .orb.inflight.on::after{border-top-color:var(--sage);border-right-color:#9DCEAD}
-  .orb svg{width:32px;height:32px}
-  .orb svg g{stroke:#3D2F00}
-  .orb.on svg g{stroke:#14351F}
-  .orb .oname{font-size:12.5px;font-weight:700;max-width:104px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .orb .ost{max-width:100px;font-size:10.5px;line-height:1.2;text-align:center;opacity:.75}
-  .ohint{font-size:11px;color:var(--sub);margin-top:10px;letter-spacing:.2px}
-  /* Inline operation companion: real milestones, not a fabricated percent bar. */
+  /* ---- 右侧 ---- */
+  .case-main{position:relative;min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  .case-main>*{grid-area:1/1;min-width:0;min-height:0}
+  .brand{display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:grab;
+    transition:opacity .34s var(--ease) .16s,transform .46s var(--ease-cinema) .16s}
+  .brand:active{cursor:grabbing}
+  .case-shell[data-case=open] .brand{opacity:0;transform:translateY(10px) scale(.97);pointer-events:none;
+    transition:opacity .24s var(--ease),transform .36s var(--ease)}
+  .brand .appicon{width:92px;height:92px;border-radius:50%;object-fit:cover;flex:none;
+    box-shadow:0 0 0 4px #fff,0 0 0 5px rgba(233,214,182,.9),0 12px 22px rgba(150,110,50,.22),0 2px 4px rgba(150,110,50,.12)}
+  .brand .title{margin-top:12px}
+  .brand h1{font-size:21px;font-weight:800;letter-spacing:.5px;color:var(--ink-2);line-height:1.25}
+  .brand .ver{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  #badge{display:none}
+  .ohint{display:none}
+  .detail{display:flex;flex-direction:column;gap:10px;justify-content:safe center;overflow-y:auto;overscroll-behavior:contain;padding:3px;
+    opacity:0;transform:translateY(16px);visibility:hidden;pointer-events:none;
+    transition:opacity .26s var(--ease),transform .4s var(--ease),visibility 0s linear .3s}
+  .case-shell[data-case=open] .detail{opacity:1;transform:none;visibility:visible;pointer-events:auto;
+    transition:opacity .3s var(--ease) .1s,transform .5s var(--ease-cinema) .1s,visibility 0s}
+  .detail>*{flex:none}
+  .case-shell[data-case=closed] .brand{padding-bottom:72px}
+  .case-shell[data-case=closed] .detail{visibility:visible;opacity:1;transform:none;overflow:visible}
+  .case-shell[data-case=closed] .detail>:not(.action-group){visibility:hidden}
+  .case-shell[data-case=closed] .detail .action-group{position:absolute;bottom:33px;left:50%;margin:0;
+    opacity:1;transform:translateX(-50%);pointer-events:auto}
+  .case-shell[data-case=closed] .detail .orb{pointer-events:auto}
+  .case-shell[data-case=closed] .detail .orb.busy{pointer-events:none}
+  .device-rail #devices:not(:has(.empty))+.add{display:none}
+  .detail>*:not(.action-group){transition:transform .5s var(--ease-cinema),opacity .3s var(--ease)}
+  .case-summary{transition-delay:.1s}
+  .detail .progress-panel{transition-delay:.17s}
+  .case-advanced{transition-delay:.3s}
+  .case-shell[data-case=closed] .detail>*{opacity:0;transform:translateY(12px)}
+
+  /* 状态卡：设备、真实链路状态，以及高音质通话入口 */
+  .case-summary{display:flex;flex-direction:column;gap:8px}
+  .status-line{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 14px 10px 16px;border-radius:28px;
+    background:linear-gradient(120deg,#FFF8E6,#FFFDF6);border:1.5px solid #fff;
+    box-shadow:inset 0 1px 2px #fff,0 4px 12px rgba(180,143,80,.10)}
+  .status-line.linked{background:linear-gradient(120deg,#EFF8E4,#F7FBF0)}
+  .status-line .device-art{width:30px;height:30px;flex:none}
+  .device-art svg{width:100%;height:100%}
+  .status-sep{width:1px;height:28px;border-radius:1px;background:rgba(140,110,60,.18);flex:none}
+  .status-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+  .status-copy strong{display:flex;align-items:center;gap:7px;font-size:17px;font-weight:800;color:#8A6A3E;line-height:1.25;overflow-wrap:anywhere}
+  .status-copy strong::before{content:'';width:9px;height:9px;border-radius:50%;flex:none;background:#D8CFC0}
+  .status-line.linked .status-copy strong{color:var(--ink-2)}
+  .status-line.linked .status-copy strong::before{background:var(--sage-d);box-shadow:0 0 0 3px rgba(95,158,119,.18)}
+  .status-copy span{font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .status-audio{font-size:13.5px;line-height:1.5;color:#7A6248;padding:0 8px;overflow-wrap:anywhere}
+  .case-shell:has(.progress-panel:not([hidden])) .status-audio{display:none}
+  .mic-tag{flex:none;display:inline-flex;align-items:center;height:28px;padding:0 11px;border:1px solid rgba(224,168,0,.42);border-radius:999px;background:#FFF6D2;color:#8A5E00;
+    font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:background-color .18s var(--ease),transform .18s var(--pop),border-color .18s var(--ease)}
+  .mic-tag:hover{background:#FFEDA6;transform:translateY(-1px)}
+  .mic-tag.on{border-color:rgba(95,158,119,.4);background:#EAF6E8;color:#3F7F5A}
+  .call-guidance{font-size:12.5px;line-height:1.55;color:#74572E;background:#FFF4D6;border-radius:16px;padding:10px 13px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+  .call-guidance button{border:0;background:transparent;color:#8A5E00;font-size:12.5px;font-weight:800;text-decoration:underline;cursor:pointer;padding:0}
+
+  /* 主操作：合拢时一枚连接键；展开后“断开 | 重连”共用一枚胶囊 */
+  .action-group{display:flex;align-items:stretch;width:100%;min-height:58px;border-radius:999px;overflow:hidden;position:relative;
+    background:linear-gradient(180deg,#FFEB9B 0%,#FFD34F 52%,#FFC53D 100%);border:1.5px solid #FFF7D2;
+    box-shadow:0 8px 16px rgba(224,168,0,.30),0 2px 4px rgba(180,120,0,.14),inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 6px rgba(224,168,0,.32);
+    transition:box-shadow .2s var(--ease),filter .2s var(--ease)}
+
+  .action-group:hover{filter:brightness(1.025);box-shadow:0 11px 20px rgba(224,168,0,.36),0 2px 4px rgba(180,120,0,.14),inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 6px rgba(224,168,0,.32)}
+  .case-shell[data-case=closed] .action-group{width:240px;height:60px;align-self:center;margin-top:16px}
+  .orb{position:relative;flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:58px;border:0;border-radius:0;background:transparent;box-shadow:none;
+    color:#5A3A0A;font-size:19px;font-weight:800;letter-spacing:.5px;cursor:pointer;
+    transition:background-color .18s var(--ease),transform .15s var(--ease)}
+  .case-shell[data-case=closed] .orb{height:60px;font-size:21px}
+  .action-group .orb:hover,.reconnect-action:hover{background:rgba(255,255,255,.28)}
+  .action-group .orb:active{transform:scale(.98)}
+  .orb.on{color:#5A3A0A}
+  .orb.warn{color:#6B4A12}
+  .orb.busy{pointer-events:none}
+  .orb:disabled{pointer-events:none;opacity:.7}
+  .orb.inflight::after{content:'';position:absolute;inset:5px;border-radius:999px;border:2px solid rgba(255,255,255,.35);border-top-color:#B98A00;
+    animation:loadOrbit 1.2s linear infinite;pointer-events:none}
+  .orb .connect-symbol{width:20px;height:20px;flex:none;pointer-events:none}
+  .orb>span{pointer-events:none}
+  .reconnect-action{display:flex;align-items:center;justify-content:center;gap:6px;flex:none;min-width:104px;margin:0;padding:0 16px;border:0;
+    border-left:1.5px solid rgba(176,130,30,.42);background:transparent;color:#5A3A0A;font-size:16px;font-weight:800;cursor:pointer;
+    transition:background-color .18s var(--ease)}
+  .reconnect-action svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+  .reconnect-action:focus-visible,.orb:focus-visible{outline:2px solid #9E6718;outline-offset:-3px}
+  button:focus-visible{outline:2px solid var(--yellow-d);outline-offset:2px}
+  .spin{width:18px;height:18px;border-radius:50%;display:inline-block;position:relative;flex:none;
+    border:2px solid rgba(90,58,10,.22);border-top-color:#7A5208;animation:loadOrbit 1.1s linear infinite}
+
+  /* 诊断与设备管理：次级内容，默认收起 */
+  .case-advanced{border-radius:23px;background:rgba(255,253,247,.82);border:1.5px solid rgba(255,255,255,.95);
+    box-shadow:inset 0 1px 2px #fff,0 3px 9px rgba(180,143,80,.08)}
+  .case-advanced summary{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 16px;font-size:15px;font-weight:700;color:#7A5A2E;
+    cursor:pointer;list-style:none;border-radius:23px}
+  .case-advanced summary::-webkit-details-marker{display:none}
+  .case-advanced summary::after{content:'';width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;
+    transform:rotate(45deg) translateY(-2px);transition:transform .2s var(--ease)}
+  .case-advanced[open] summary::after{transform:rotate(225deg) translateY(-1px)}
+  #caseTools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 10px 10px}
+  #caseTools button{font-size:12.5px;font-weight:600;padding:8px 4px;border:1px solid #EBDDBF;border-radius:12px;background:#FFFEF9;color:#6E5327;cursor:pointer;
+    transition:background-color .15s var(--ease)}
+  #caseTools button:hover{background:#FFF3C9}
+  #caseTools button:disabled{opacity:.4;cursor:default}
+
+  @media(prefers-reduced-motion:reduce){
+    .case-lid,.case-base,.case-rim,.case-scene::before,.brand,.detail,.detail>*{transition:none!important}
+    .case-shell.case-settle .case-lid,.case-shell.case-settle .case-base,.case-shell.case-settle #caseLed{animation:none!important}
+  }
+/* Inline operation companion: real milestones, not a fabricated percent bar. */
   .progress-panel{width:100%;max-width:380px;margin-top:11px;padding:11px 12px;display:flex;gap:10px;
     border:1px solid rgba(224,168,0,.22);border-radius:14px;background:rgba(255,255,255,.91);
     box-shadow:0 6px 18px rgba(70,50,0,.07);animation:progressEnter .25s var(--ease) both}
@@ -139,122 +363,21 @@
   @media (prefers-reduced-motion:reduce){.orb.inflight::after,.progress-panel,.progress-pet img,
     .progress-pet::after,.progress-marks i.current,.spin{animation:none!important}}
 
-  /* 分区标题 */
-  .sec{display:flex;align-items:center;margin:8px 0 10px;gap:8px}
-  .sec h2{font-size:13px;font-weight:600;letter-spacing:.3px;color:var(--ink)}
-  .sec .cnt{font-size:11px;color:var(--sub)}
-  .refresh{margin-left:auto;width:28px;height:28px;border:none;border-radius:9px;background:#fff;
-    border:1px solid var(--line);color:var(--yellow-d);cursor:pointer;
-    display:flex;align-items:center;justify-content:center;
-    transition:color .2s var(--ease),transform .2s var(--ease),border-color .2s var(--ease)}
-  .refresh:hover{color:var(--yellow-deep);border-color:rgba(255,181,0,.5)}
-  .refresh:active{transform:scale(.9)}
-  .refresh svg{transition:transform .5s var(--ease)}
-  .refresh.spin svg{transform:rotate(360deg)}
 
-  /* ===== 设备卡：v2 更利落的直率圆角 + 悬停弹出操作面板 ===== */
-  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
-    padding:11px 12px;display:flex;align-items:center;gap:11px;margin-bottom:9px;
-    box-shadow:0 1px 2px rgba(70,50,0,.04);
-    opacity:0;animation:rise .3s var(--ease) forwards;
-    transition:box-shadow .22s var(--ease),border-color .22s var(--ease),transform .22s var(--ease)}
-  .card:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(70,50,0,.09);
-    border-color:var(--line2)}
-  @keyframes rise{from{opacity:0;transform:translateY(9px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
-
-  .chip{width:40px;height:40px;border-radius:12px;flex:none;background:#F7F4EC;
-    border:1px solid var(--line);
-    display:flex;align-items:center;justify-content:center}
-  .chip svg{width:26px;height:26px}
-  .chip svg g{stroke:#8A744F}
-
-  .info{flex:1 1 auto;min-width:0}
-  /* 名字+标签一行排布：名字可收缩截断，标签自然跟排不占死空间（评审 #5） */
-  .name{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;
-    font-size:13px;font-weight:600;color:var(--ink);line-height:19px}
-  .name .txt{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .name .tag,.name .prio-mark{display:inline-flex;align-items:center;justify-content:center;
-    font-size:10px;font-weight:500;letter-spacing:.2px;line-height:1;
-    border-radius:999px;padding:3.5px 8px;flex:none;white-space:nowrap}
-  .tag.apple{background:var(--sage-tint);color:#5F8A6E;border:1px solid rgba(127,168,140,.35)}
-  .tag.other{background:#F6F1E7;color:#8A744F;border:1px solid rgba(200,155,90,.32)}
-  .prio-mark{background:#F7F4EC;color:#8A744F;border:1px solid var(--line2)}
-
-  .st{display:flex;align-items:center;gap:5px;margin-top:3px;font-size:11px;color:#6F6A5F}
-  .st.ok{color:var(--sage-d);font-weight:600}
-  .st.warn{color:#9B622B;font-weight:600}
-  .dot{width:7px;height:7px;border-radius:50%;background:#CFC8BB;flex:none}
-  .dot.on{background:var(--sage)}
-  .dot.warn{background:#D68A3A}
-
-  /* 悬停弹出：▲▼ 优先级面板与删除静息若隐若现，移入卡片/键盘聚焦时弹出（评审 P3） */
-  .prio{display:flex;flex-direction:column;gap:6px;flex:none;
-    opacity:.3;transform:translateX(10px) scale(.9);pointer-events:none;
-    transition:opacity .18s var(--ease),transform .24s var(--pop)}
-  .card:hover .prio,.card:focus-within .prio{opacity:1;transform:translateX(0) scale(1);pointer-events:auto}
-  .pbtn{width:28px;height:28px;border:none;border-radius:9px;background:#fff;
-    border:1px solid var(--line2);color:#9A927F;font-size:10px;line-height:1;cursor:pointer;
-    display:flex;align-items:center;justify-content:center;
-    transition:background-color .18s var(--ease),color .18s var(--ease),transform .18s var(--ease),border-color .18s var(--ease)}
-  .pbtn:hover{background:var(--yellow-tint);color:var(--yellow-deep);border-color:rgba(255,181,0,.45)}
-  .pbtn:active{transform:scale(.88)}
-  .pbtn[disabled]{opacity:.28;pointer-events:none}
-
-  .act{width:42px;height:42px;border-radius:50%;border:none;cursor:pointer;flex:none;color:#fff;
-    display:flex;align-items:center;justify-content:center;
-    background:linear-gradient(180deg,#FFD24A 0%,#FFC53D 100%);
-    box-shadow:0 2px 8px rgba(70,50,0,.10);
-    transition:transform .2s var(--ease),box-shadow .2s var(--ease),background .25s var(--ease)}
-  .act:hover{transform:scale(1.07);box-shadow:0 2px 8px rgba(70,50,0,.14)}
-  .act:active{transform:scale(.94)}
-  .act.on{background:linear-gradient(180deg,#79B78E 0%,#5F9E77 100%);
-    box-shadow:0 2px 8px rgba(70,50,0,.10)}
-  .act.busy{pointer-events:none;opacity:.85}
-  .spin{width:18px;height:18px;border-radius:50%;display:inline-block;position:relative;
-    border:2px solid rgba(61,47,0,.18);border-top-color:#705100;border-right-color:#B98A00;
-    animation:loadOrbit 1.15s linear infinite}
-  .act[disabled]{pointer-events:none;opacity:.75}
-
-  .del{width:28px;height:28px;border:none;border-radius:9px;background:transparent;color:#B3AC9E;
-    cursor:pointer;flex:none;display:flex;align-items:center;justify-content:center;
-    opacity:.3;transform:translateX(10px);pointer-events:none;
-    transition:opacity .18s var(--ease),transform .24s var(--pop),background-color .18s var(--ease),color .18s var(--ease)}
-  .card:hover .del,.card:focus-within .del{opacity:1;transform:translateX(0);pointer-events:auto}
-  .card:hover .del:active{transform:translateX(0) scale(.88)}
-  .del:hover{background:#FDECE9;color:var(--danger)}
-
-  button:focus-visible,.add:focus-visible{outline:2px solid var(--yellow-d);outline-offset:2px}
-
-  /* 添加卡 */
-  .add{border:1.5px dashed rgba(255,181,0,.5);border-radius:12px;background:rgba(255,251,234,.6);
-    padding:12px;display:flex;align-items:center;justify-content:center;gap:9px;margin:2px 0 12px;
-    cursor:pointer;
-    transition:background-color .2s var(--ease),border-color .2s var(--ease),transform .2s var(--ease)}
-  .add:hover{background:#fff;border-color:rgba(255,181,0,.85);transform:translateY(-1px)}
-  .add .plus{width:26px;height:26px;border-radius:50%;color:#fff;font-size:14px;font-weight:600;
-    display:flex;align-items:center;justify-content:center;
-    background:linear-gradient(180deg,#FFD24A,#FFC53D);
-    box-shadow:0 2px 8px rgba(255,181,0,.35);
-    transition:transform .2s var(--pop)}
-  .add:hover .plus{transform:rotate(90deg)}
-  .add span{font-size:12px;color:var(--yellow-deep);font-weight:500;letter-spacing:.3px}
-
-  .empty{text-align:center;padding:20px 0 8px;animation:rise .24s var(--ease) both}
-  .empty img{width:80px;height:80px}
-  .empty p{color:var(--sub);font-size:12px;margin-top:10px;line-height:1.7}
-
-  footer{flex:none;display:flex;align-items:center;padding:9px 22px 12px;font-size:11px;color:var(--sub);
-    border-top:1px solid rgba(0,0,0,.045)}
-  .about-link{margin-left:auto;color:var(--honey);cursor:pointer;display:flex;align-items:center;gap:4px;
-    font-family:inherit;font-size:inherit;font-weight:500;line-height:1;border:0;background:none;padding:0;
-    transition:color .2s var(--ease)}
-  .about-link:hover{color:var(--honey-d)}
-  .about-link u{text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(200,155,90,.5)}
-  .issue-link{color:#765600;font-weight:700;background:var(--yellow-tint);border:1px solid rgba(224,168,0,.28);
-    border-radius:999px;padding:6px 10px;text-decoration:none}
-  .issue-link:hover{color:#4D3900;background:#FFE8A0}
-
-  #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(12px);
+  /* 进度面板放进展开后的详情：真实的阶段和第 N / M 步，不编造百分比 */
+  .case-main .progress-panel{width:100%;max-width:none;margin-top:0;padding:12px 14px;flex:none;border-radius:22px;overflow:hidden;order:1;
+    background:linear-gradient(145deg,rgba(255,255,255,.94),rgba(255,250,232,.82));border:1px solid rgba(255,255,255,.98);
+    box-shadow:0 4px 15px rgba(125,91,17,.10),inset 0 1px 0 #fff}
+  .case-main .progress-pet{display:none}
+  .progress-title{flex:1;line-height:1.45;font-size:12.5px}
+  .progress-step{flex:none;align-self:flex-start}
+  .progress-why{line-height:1.6;margin-top:4px;font-size:12px}
+  .progress-body,.progress-main,.progress-title,.progress-why{min-width:0;overflow-wrap:anywhere;word-break:break-word}
+  .progress-help,.progress-issue,.progress-selfhelp{border-radius:12px}
+  .case-summary{order:0}
+  .action-group{order:2}
+  .case-advanced{order:3}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(12px);
     background:rgba(56,52,45,.93);color:#FFF9EF;font-size:12.5px;padding:10px 20px;border-radius:999px;
     opacity:0;pointer-events:none;z-index:50;letter-spacing:.3px;
     box-shadow:0 8px 24px rgba(56,52,45,.25);
@@ -426,91 +549,11 @@
 .dlg-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
 #mIssue .iss-file{flex-shrink:0;margin-top:10px}
 
-  /* Warm glass: static highlights, short composited transitions, no animated blur. */
-  body{background:radial-gradient(ellipse at 15% 0%,#ffe6a3 0%,transparent 46%),radial-gradient(ellipse at 100% 70%,#fff0bd 0%,transparent 50%),linear-gradient(155deg,#fffdf5,#fff7df)}
-  .card,.progress-panel,.dlg{background:linear-gradient(145deg,rgba(255,255,255,.91),rgba(255,250,232,.72));border:1px solid rgba(255,255,255,.95);box-shadow:0 4px 15px rgba(125,91,17,.10),inset 0 1px 0 #fff;backdrop-filter:blur(8px)}
-  .orb{background:linear-gradient(145deg,#ffed9e,#ffc53d 64%,#f8b82c);border:1px solid #fff1b1;box-shadow:0 9px 25px rgba(178,120,0,.22),inset 0 2px 5px rgba(255,255,255,.65)}
-  .badge,.add{background:rgba(255,253,244,.75)}
+    /* Warm glass: static highlights, short composited transitions, no animated blur. */
+  .dlg{background:linear-gradient(145deg,rgba(255,255,255,.91),rgba(255,250,232,.72));border:1px solid rgba(255,255,255,.95);box-shadow:0 4px 15px rgba(125,91,17,.10),inset 0 1px 0 #fff;backdrop-filter:blur(8px)}
   @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
-
-  /* Charging-case inspired enclosure. The lid is the window, not an illustration. */
-  body{background:#fff7e8;border-radius:0}
-  .case-shell{padding:12px 15px 16px;justify-content:flex-end;perspective:960px;background:transparent}
-  .case-lid-wrap{height:105px;flex:none;position:relative;z-index:2;transition:height .55s cubic-bezier(.2,.8,.2,1)}
-  .case-lid{height:100%;position:relative;transform-origin:center bottom;transition:transform .55s cubic-bezier(.2,.8,.2,1),border-radius .55s; border-radius:70px 70px 8px 8px;background:linear-gradient(155deg,#fff 4%,#fdf5e9 42%,#e9d5c2 100%);border:1px solid #e5e0d6;box-shadow:inset 0 2px 4px #fff,inset 0 -4px 8px #e9e4dc,0 1px 4px #b5ab9960}
-  .lid-inner{position:absolute;inset:15px 26px;border-radius:45px;background:linear-gradient(166deg,#c9b29f 0%,#f5e7d5 35%,#fffdf7 70%,#ddc4ac 100%);box-shadow:inset 0 5px 12px #b9b1a640,inset 0 -2px 3px white;opacity:0;transition:opacity .45s}
-  .case-lid .topbar{position:relative;padding:8px 26px}
-  .case-base{height:328px;flex:none;position:relative;border:1px solid #e7e0d4;border-radius:4px 4px 62px 62px;background:linear-gradient(148deg,#fffdf9 0%,#faf0e2 52%,#e8d6c2 100%);box-shadow:inset 0 -8px 15px #c4a78866,inset 0 2px 4px white,inset 5px 0 8px #ffffffb0,0 13px 22px #afa18b35;transition:height .55s cubic-bezier(.2,.8,.2,1),border-radius .55s;overflow:hidden}
-  .case-seam{height:17px;display:flex;justify-content:center;align-items:center;border-top:1px solid #bfb8a8;background:linear-gradient(#f3eee3,#fffdf8)}
-  #caseLed{width:6px;height:6px;border-radius:50%;background:#e9ad46;box-shadow:0 0 5px #e9ad4680}
-  #caseLed[data-status=busy]{background:#e7ae37;box-shadow:0 0 8px #e7ae37}
-  #caseLed[data-status=on]{background:#67af77;box-shadow:0 0 8px #67af77}
-  .case-interior{height:calc(100% - 17px);display:grid;grid-template-columns:126px minmax(0,1fr);gap:10px;padding:9px 22px 24px}
-  .device-rail{display:flex;flex-direction:column;min-height:0;padding:10px 6px;border-radius:19px;background:#fff8ef80;border:1px solid #fff;box-shadow:inset 0 1px 4px #dfd9cc70}
-  .device-rail .sec{margin:0 2px 4px;padding:0}
-  .device-rail #devices{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin}
-  .device-rail .card{width:100%;display:flex;flex-direction:column;align-items:center;gap:1px;text-align:center;padding:4px 5px;margin:0 0 3px;border:1px solid transparent;border-radius:12px;background:transparent;box-shadow:none;animation:none;opacity:1;cursor:pointer}
-  .device-rail .card[aria-pressed=true]{background:linear-gradient(#fff5cc,#ffe29a);border-color:#fff8db;box-shadow:0 3px 8px #d3ab4b30}
-  .device-rail .chip{width:25px;height:25px;flex:none;background:none}
-  .device-rail .chip svg{width:24px;height:24px}
-  .device-rail .info{min-width:0;max-width:100%;flex:1}
-  .device-rail .name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;line-height:14px}
-  .device-rail .st{font-size:10px;white-space:nowrap;margin-top:1px;line-height:12px;justify-content:center}
-  .device-rail .add{font-size:11px;min-height:24px;margin:2px 0;border:0;background:transparent;cursor:pointer}
-  .rail-manage{border:0;background:transparent;color:#846a42;font-size:11px;cursor:pointer;padding:2px}.case-shell[data-case=closed] .progress-panel{display:none}
-  .device-rail footer{display:flex;flex-wrap:wrap;gap:4px;padding:4px 2px;margin:0;justify-content:center}
-  .device-rail .about-link{font-size:10px;padding:3px 4px;margin:0}
-  /* "遇到问题反馈" is a first-level entry, never a small link in a corner. */
-  .rail-issue{display:flex;align-items:center;justify-content:center;gap:4px;margin:0 0 2px;padding:4px;border:1px solid rgba(224,168,0,.34);border-radius:10px;background:#fff9e8;color:#765600;font-size:11px;font-weight:600;cursor:pointer;transition:background-color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease)}
-  .rail-issue:hover{background:#FFF0BE;border-color:rgba(255,181,0,.6)}
-  .rail-issue:active{transform:scale(.98)}
-  .rail-issue svg{width:14px;height:14px;flex:none;stroke:#B98A00;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-  .device-rail .empty{padding:8px 0;font-size:10px}
-  .device-rail .empty img{width:40px;height:40px}
-  .case-main{min-width:0;overflow-y:auto;scrollbar-width:thin;padding:9px 5px;justify-content:center}
-  .case-main header{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:0 0 12px;width:100%}
-  .case-main .appicon{width:66px;height:66px;border-radius:19px}
-  .case-main .badge{margin:0;padding:3px 9px;font-size:10px}
-  .case-main .orb{width:min(220px,100%);height:44px;min-height:40px;flex:none;border-radius:99px;font-size:15px;font-weight:650;gap:0;background:linear-gradient(#ffe08a,#ffca48);color:#46380e;box-shadow:0 5px 13px #cda03c35}
-  .case-main .orb::after{display:none}
-  .case-main .ohint{text-align:center;font-size:11px;margin-top:8px}
-  .case-summary,.case-advanced{display:none}
-  .case-shell[data-case=open] .case-lid-wrap{height:108px}
-  .case-shell[data-case=open] .case-lid{transform:rotateX(-28deg);border-radius:58px 58px 31px 31px}
-  .case-shell[data-case=open] .lid-inner{opacity:1}
-  .case-shell[data-case=open] .case-base{height:430px;border-radius:35px 35px 62px 62px}
-  .case-shell[data-case=open] .case-interior{padding-bottom:14px}
-  .case-shell[data-case=open] .case-main{justify-content:flex-start}
-  .case-shell[data-case=open] .case-main header{flex-direction:row;text-align:left;gap:7px;padding:0 0 8px}
-  .case-shell[data-case=open] .appicon{width:34px;height:34px;border-radius:10px}
-  .case-shell[data-case=open] .title h1{font-size:14px}
-  .case-shell[data-case=open] .badge{margin-left:auto}
-  .case-shell[data-case=open] .case-summary{display:grid;width:100%;margin-bottom:8px}
-  .case-summary .detail-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:9px 11px;border:1px solid #eee7da;border-radius:12px;background:linear-gradient(145deg,#ffffffa8,#fffaf280);margin:6px 0;font-size:12px;box-shadow:inset 0 1px 1px #fff,0 2px 5px #94745112}
-  .detail-row strong{font-size:12px;max-width:65%;overflow-wrap:anywhere}
-  .case-summary .audio-retry{width:100%;text-align:left;padding:10px 11px;margin-top:4px;border:1px solid #e5ca79;background:#fff0b9;border-radius:10px;cursor:pointer;color:#5b4615;font-weight:600}
-  .case-shell[data-case=open] .orb{width:100%;height:36px;min-height:36px;font-size:12px;background:linear-gradient(#fff8ed,#f0e3d4);box-shadow:inset 0 1px 1px white;border:1px solid #e0d9ca}
-  .case-shell[data-case=open] .orb.on{color:#4c544c}
-  .case-shell[data-case=open] .case-advanced{display:block;width:100%;font-size:11px;margin-top:8px}
-  .case-advanced summary{cursor:pointer;color:#76674b;padding:8px 11px;background:#fff8edaa;border:1px solid #fff8ec;border-radius:12px;text-align:center}
-  #caseTools{display:flex;flex-wrap:wrap;gap:5px;padding:4px 0}
-  #caseTools button{font-size:11px;padding:6px;border:1px solid #e6dece;border-radius:9px;background:#fffdf5;cursor:pointer}
-  .case-main .progress-panel{flex:none;margin-top:7px;padding:8px;max-width:none}
-  .case-main .progress-pet{display:none}
-  .case-main .progress-why{font-size:11px}
-  .row-icon{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#eadcc7;color:#8a6e3e;font-style:normal;font-weight:700;font-size:15px}.linked{background:linear-gradient(120deg,#e7efd8,#f4f5e9)!important}.linked .row-icon{background:#83b969;color:white}.row-icon.playback{background:#efd097;color:#fff;font-size:12px}
-  @media(prefers-reduced-motion:reduce){.case-lid-wrap,.case-lid,.case-base,.lid-inner{transition:none!important}}
-  .device-rail .chip{border:0;background:transparent;filter:drop-shadow(0 1px 1px #8b693422)}
-  .device-rail .chip svg{width:28px;height:28px}
-  .row-icon svg{width:17px;height:17px}
-  .case-shell[data-case=open] .case-summary{animation:caseReveal .42s .1s both cubic-bezier(.2,.8,.2,1)}
-  .case-shell[data-case=open] .case-summary .detail-row:nth-child(2){animation:caseReveal .38s .18s both cubic-bezier(.2,.8,.2,1)}
-  .case-shell[data-case=open] .case-summary .detail-row:nth-child(3){animation:caseReveal .38s .24s both cubic-bezier(.2,.8,.2,1)}
-  .call-guidance{font-size:11px;line-height:1.45;color:#74572e;background:#fff5dd;border-radius:12px;padding:9px;margin:6px 0}.case-main .ohint:empty{display:none}.call-guidance button{display:inline-block;margin-top:3px;border:0;color:#806013;background:transparent;text-decoration:underline;cursor:pointer}
-  #advancedLaunch:disabled{background:#e6e1d7;color:#7c7568;box-shadow:none;cursor:not-allowed;opacity:1}
-
-  /* ===== 降噪 / 通透：一图流说明 =====
+/* ===== 降噪 / 通透：一图流说明 =====
      Five stations on one sketched path: a chip, a trusted shield, a broken shield,
      a certificate and an hourglass. The same markup renders the shareable poster. */
   .mask.open#mAdvanced .dlg{width:min(464px,92%);background:radial-gradient(ellipse at top,#fff4c3,transparent 50%),linear-gradient(160deg,#FFFDF7,#FFF1C6);border:1px solid #fff}
@@ -552,15 +595,6 @@
   .flow-details p{margin:8px 0}
   .adv-status{margin:2px 0 12px;padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.72);border:1px solid #EEE7DA;font-size:11.5px;line-height:1.55;color:#6F6554}
   .adv-status b{display:block;font-size:12px;color:var(--ink);margin-bottom:2px}
-  .wbtn.sketch{position:relative;width:28px;height:28px;color:#9b8155;border:1px solid #e5d5b9;background:#fffdf5a0;box-shadow:inset 0 1px 1px white}
-  .wbtn.sketch svg{width:17px;height:17px}
-  .wbtn.sketch:hover{background:#fff0c3;color:#795c2e;transform:translateY(-1px)}
-  .wbtn.sketch.close:hover{background:#f9dfd6;color:#a65b50}
-  .wbtn.sketch::after{content:attr(data-tip);position:absolute;right:0;top:32px;white-space:nowrap;background:#fffdf4;border:1px solid #ecddc4;border-radius:9px;padding:5px 8px;font-size:10px;color:#67512d;opacity:0;pointer-events:none;transform:translateY(-3px);transition:opacity .18s .2s,transform .18s .2s;z-index:4}
-  .wbtn.sketch:hover::after,.wbtn.sketch:focus-visible::after{opacity:1;transform:none}
-  @keyframes caseReveal{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
-  @media(prefers-reduced-motion:reduce){.case-shell[data-case=open] .case-summary,.case-shell[data-case=open] .case-summary .detail-row{animation:none!important}}
-
   /* Shared shape tokens: capsules are deliberate; everything else is layered. */
   :root{--r-control:12px;--r-card:18px;--r-panel:24px;--r-outer:32px;--ease-cinema:cubic-bezier(.19,1,.22,1)}
   *{scrollbar-width:thin;scrollbar-color:#d6b77366 transparent}
@@ -573,166 +607,33 @@
   .detail-row,.device-rail .card,.flow-sub,.flow-details,.adv-status,.call-guidance{border-radius:var(--r-card)}
   .btn,.case-advanced summary,#caseTools button,.audio-retry,.dlg input,.dlg textarea,.dlg select{border-radius:var(--r-control)}
   .dlg{background:linear-gradient(145deg,#fffdf7,#fff4d9)}
-  .case-shell{perspective:760px}.case-lid-wrap{perspective:none;isolation:isolate}
-  .case-lid-wrap,.case-base{transition:height .82s var(--ease-cinema),border-radius .82s var(--ease-cinema)}
-  .case-lid{transition:transform .82s var(--ease-cinema),border-radius .82s var(--ease-cinema);overflow:hidden;transform-style:preserve-3d}
-  .case-shell[data-case=open] .case-lid{transform:perspective(960px) rotateX(-38deg) scaleX(.915) translateY(-2px)}
-  .case-shell.case-opening .case-base::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 25%,#fff9 48%,transparent 62%);transform:translateX(-110%);animation:caseGlint .85s .12s both ease-out}
-  @keyframes caseGlint{to{transform:translateX(110%)}}
-  .case-shell.case-opening .case-main header,.case-shell.case-opening .case-summary,.case-shell.case-opening .case-advanced{animation:cinematicReveal .55s .18s both var(--ease-cinema)}
-  .case-shell.case-opening .case-summary .detail-row{animation:cinematicReveal .48s both var(--ease-cinema)}
-  .case-shell.case-opening .case-summary .detail-row:nth-child(1){animation-delay:.25s}
-  .case-shell.case-opening .case-summary .detail-row:nth-child(2){animation-delay:.32s}
-  .case-shell.case-opening .case-summary .detail-row:nth-child(3){animation-delay:.39s}
-  @keyframes cinematicReveal{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
-  @media(prefers-reduced-motion:reduce){.case-shell *, .case-shell *::after{animation:none!important;transition:none!important}}
+    :root{--curve:40px;--inset:14px;--inner-curve:calc(var(--curve) - var(--inset));--small-curve:calc(var(--inner-curve) - 8px)}
 
-  /* One curvature family, native envelope matches the 40px outer radius.
-     Window controls are siblings of the transforming lid, so their hit boxes
-     never inherit the 3D projection or get clipped by the lid. */
-  :root{--curve:40px}
-  .case-lid,.case-base,.case-shell[data-case=open] .case-lid,.case-shell[data-case=open] .case-base,
-  .lid-inner,.dlg,.device-rail,.progress-panel,.flow-card,.flow-sub,.flow-details,.adv-status,
-  .detail-row,.case-summary .detail-row,.device-rail .card,.rail-issue,.case-main .appicon,
-  .case-shell[data-case=open] .appicon,.case-advanced summary,#caseTools button,.audio-retry,
-  .case-summary .audio-retry,.btn,.case-main .orb,.dlg input,.dlg textarea,.dlg select,
-  .setrow,.setting-row,.set-row,.sw-row,.setting,.setting-card,.call-guidance,.wbtn.sketch,
-  .flow-node,.flow-hero strong,.flow-facts em,.flow-sub i,.badge,.progress-issue,
-  .switch .slider,.switch .slider::after,.row-icon,.wbtn.sketch::after{border-radius:var(--curve)}
-  .case-lid-wrap>.topbar{position:absolute;top:13px;right:42px;height:38px;width:88px;padding:0;gap:8px;z-index:8;display:flex;justify-content:flex-end;align-items:center}
-  .case-shell[data-case=open] .case-lid-wrap>.topbar{top:34px}
-  .wbtn.sketch{width:36px;height:36px;min-width:36px;min-height:36px;flex:none;transform:none!important;touch-action:manipulation}
-  .wbtn.sketch svg{pointer-events:none;width:19px;height:19px}
-  .case-lid{pointer-events:none;z-index:0}
-  .case-lid-wrap>.topbar{isolation:isolate;transform:none!important;pointer-events:auto}
-  .case-interior{min-height:0;grid-template-rows:minmax(0,1fr)}
-  .case-main{min-height:0;overflow-y:auto;overscroll-behavior:contain}
-  .case-main>*{flex-shrink:0}
-  .case-shell[data-case=open] .case-main{padding-bottom:16px}
-  .case-shell[data-case=open] .case-base{height:430px}
-
-  :root{--curve:40px;--inset:14px;--inner-curve:calc(var(--curve) - var(--inset));--small-curve:calc(var(--inner-curve) - 8px)}
-  .dlg,.device-rail,.progress-panel,.flow-card{border-radius:var(--inner-curve)}
-  .case-summary .detail-row,.device-rail .card,.flow-sub,.flow-details,.adv-status,.call-guidance,.setrow,.setting-row,.set-row,.sw-row,.setting,.setting-card{border-radius:var(--inner-curve)}
-  .case-main .progress-panel{padding:14px 16px;overflow:hidden}
-  .progress-body,.progress-main,.progress-title,.progress-why{min-width:0;overflow-wrap:anywhere;word-break:break-word}
-  .progress-title{flex:1;line-height:1.45;font-size:12px}
-  .progress-step{flex:none;align-self:flex-start}
-  .progress-why{line-height:1.62;margin-top:5px}
-  .case-summary{gap:6px;min-width:0}
-  /* Closed is a resting state, not a compressed dashboard. */
-  .case-shell[data-case=closed] .case-main{overflow:hidden;justify-content:center;padding:16px}
-  .case-shell[data-case=closed] .case-summary,
-  .case-shell[data-case=closed] .case-advanced,
-  .case-shell[data-case=closed] .case-main .progress-panel,
-  .case-shell[data-case=closed] .case-main .ohint{display:none}
-  .case-shell[data-case=closed] .case-main header{display:flex;padding:0 0 14px;gap:0}
-  .case-shell[data-case=closed] .case-main header .title,.case-shell[data-case=closed] #badge{display:none}
-  .case-shell[data-case=closed] .case-main .appicon{width:78px;height:78px}
-  .case-lid-wrap{cursor:grab}.case-lid-wrap:active{cursor:grabbing}
-  #resizeGrip{position:absolute;right:18px;bottom:13px;width:34px;height:34px;border:0;border-radius:var(--small-curve);background:#fff8ef88;color:#9a7e53;cursor:nwse-resize;display:grid;place-items:center;z-index:9;padding:4px}
-  #resizeGrip svg,.rail-glyph{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-  .rail-glyph{display:none}
-  .case-shell[data-case=closed] .rail-glyph{display:inline-block}
-  .case-shell[data-case=closed] .rail-label{display:none}
-  .case-shell[data-case=closed] .device-rail footer{gap:3px;flex-wrap:nowrap}
-  .case-shell[data-case=closed] .device-rail footer button,.case-shell[data-case=closed] .device-rail .add{display:grid;place-items:center;min-height:30px;min-width:30px;padding:3px}
-  .case-shell[data-case=closed] .rail-issue{min-height:30px}
-  .case-shell[data-case=closed] .device-rail .card{position:relative;padding:5px;gap:2px}
-  .case-shell[data-case=closed] .device-rail .st{position:absolute;top:8px;right:8px;font-size:0;line-height:0;margin:0}
-  .case-shell[data-case=closed] .device-rail .st .dot{margin:0}
-  .case-shell[data-case=closed] .device-rail .info{flex:none}
-  .connect-symbol{margin-right:7px;pointer-events:none}.orb>span{pointer-events:none}
-  .case-shell[data-case=closed] .case-main .orb{width:min(174px,100%);height:48px;flex-direction:row;justify-content:center;margin:0;border:1px solid #fff6d8;border-radius:var(--curve);box-shadow:0 8px 22px #ba90342b,inset 0 1px 2px #fff8df}
-  .case-summary .detail-row{display:grid;grid-template-columns:34px minmax(0,1fr);gap:2px 9px;padding:9px 13px;margin:0;align-items:center;min-width:0}
-  .detail-row .row-icon{grid-column:1;grid-row:1/3;width:32px;height:32px;border-radius:var(--small-curve)}
-  .detail-row .detail-label{grid-column:2;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;color:#867052;min-width:0}
-  .detail-row .detail-label em{font-style:normal;font-size:9px;letter-spacing:.6px;color:#aa946d}
-  .case-summary .detail-row strong{grid-column:2;max-width:100%;min-width:0;line-height:1.35;font-size:13px;overflow-wrap:anywhere;word-break:break-word}
-  .case-summary .detail-row.device-detail{grid-template-columns:1fr;padding:8px 14px}
-  .case-summary .device-detail .detail-label,.case-summary .device-detail strong{grid-column:1}
-  .linked .detail-label{color:#4f7651}
-  .case-summary .detail-row.playback-detail{background:linear-gradient(120deg,#fffaf0,#fff3d7)}
-  .progress-selfhelp,.case-advanced summary,.rail-issue{border-radius:var(--small-curve)}
-  .flow-card,.flow-sub,.flow-details,.adv-status{overflow-wrap:anywhere;word-break:break-word}
-
-  /* Approved three-stage case: one status panel and one split action. */
-  .case-main .action-group{display:flex;align-items:stretch;width:100%;min-height:48px;border-radius:30px;flex:none;gap:0}
-  .case-shell[data-case=closed] .action-group{width:min(190px,100%);justify-content:center}
-  .case-shell[data-case=closed] .action-group .orb{width:100%}
-  .case-shell[data-case=closed] .case-main header .title{display:block}
-  .case-shell[data-case=closed] .case-main .ver{display:none}
-  .case-shell[data-case=closed] .case-main h1{font-size:16px;margin:8px 0 0}
-  .case-shell[data-case=open] .case-main header{display:none}
-  .case-shell[data-case=open] .case-main{justify-content:center;padding:14px 5px 20px;gap:12px}
-  .case-shell[data-case=open] .case-main:has(.progress-panel:not([hidden])){justify-content:flex-start;gap:5px}
-  .case-shell[data-case=open] .case-summary{margin:0;padding:14px;border:1px solid #ffffffcc;border-radius:30px;background:linear-gradient(150deg,#fffdf5bb,#fff0df66);box-shadow:inset 0 1px 3px white,0 6px 18px #b4916520;gap:10px}
-  .case-summary .status-line{display:flex;align-items:center;gap:10px;padding:12px;border-radius:24px;background:linear-gradient(120deg,#fff8dd,#fffdf3);border:1px solid #fff;min-width:0}
-  .case-summary .status-line.linked{background:linear-gradient(120deg,#f4f9e7,#e8efda)}
-  .status-line .device-art{width:32px;height:32px;flex:none}.device-art svg{width:100%;height:100%}
-  .status-line .status-copy{min-width:0;flex:1}.status-copy strong{display:block;font-size:14px;overflow-wrap:anywhere}.status-copy span{font-size:12px;color:#52754e}.status-line:not(.linked) .status-copy span{color:#806a42}
-  .status-audio{font-size:12px;line-height:1.5;color:#786044;padding:0 6px;overflow-wrap:anywhere}
-  .case-shell[data-case=open] .action-group{background:linear-gradient(165deg,#fff1b7,#ffcf62);border:1px solid #fff9dc;box-shadow:0 6px 16px #c08d3030,inset 0 2px 3px #fff9e8;overflow:hidden}
-  .case-shell[data-case=open] .action-group .orb{flex:1;width:auto;min-width:0;height:48px;border:0;background:transparent;box-shadow:none;color:#5a3e13;font-size:14px;border-radius:0}
-  .action-group .reconnect-action{display:flex;align-items:center;justify-content:center;gap:5px;min-width:88px;margin:7px 0;border:0;border-left:1px solid #b68b4455;background:transparent;color:#684915;font-weight:650;cursor:pointer;font-size:12px;padding:0 12px}
-  .reconnect-action svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-  .action-group .reconnect-action:hover,.case-shell[data-case=open] .action-group .orb:hover{background:#ffffff50;transform:none}
-  .case-main .ohint{display:none}.case-shell[data-case=open] .case-advanced{margin:0}
-  .case-shell[data-case=open] .case-advanced summary{padding:12px 15px;border-radius:27px;background:#fffaf180;text-align:center}
-  .case-shell.case-opening .action-group{animation:cinematicReveal .55s .27s both var(--ease-cinema)}
-  @media(prefers-reduced-motion:reduce){.case-shell.case-opening .action-group{animation:none!important}}
-
-  .case-base{background:linear-gradient(150deg,#fffefa 4%,#fbf3e8 58%,#f0e1d0);box-shadow:inset 0 0 0 4px #ffffff77,inset 0 -9px 16px #d5bca344,inset 4px 2px 12px #fff,0 9px 22px #b9a38a24}
-  .case-lid{background:linear-gradient(155deg,#fff 4%,#fff9f0 42%,#eaddcb 100%);box-shadow:inset 0 0 0 4px #fff9,inset 0 -4px 8px #e4d5c760,0 2px 6px #b5ab9930}
-  .lid-inner{background:linear-gradient(165deg,#d4c1af 0%,#f3e7db 48%,#fffdf8 80%);box-shadow:inset 0 5px 12px #b6a08c45,inset 0 -2px 4px #fff}
-  .device-rail .card{min-height:65px;padding:7px 5px;gap:4px}
-  .device-rail .chip,.device-rail .chip svg{width:29px;height:29px}
-  .device-rail .st{font-size:0;position:absolute;right:8px;top:8px}
-  .device-rail .card{position:relative}
-  .device-rail .rail-glyph{display:inline-block}.device-rail footer .rail-label{display:none}
-  .device-rail footer button{display:grid;place-items:center;min-width:30px;min-height:30px;padding:3px}
-  .device-rail .add{display:flex;align-items:center;justify-content:center;gap:4px;color:#94703b}
-  .case-shell[data-case=open] .case-main{gap:15px}
-  .case-shell[data-case=open] .case-summary{padding:16px;gap:12px}
-  .status-line .status-copy strong{font-size:15px;font-weight:650}
-  .status-copy span{font-size:13px}.status-audio{font-size:13px}
-  .case-shell[data-case=open] .action-group .orb{height:54px;font-size:15px}
-  .action-group .reconnect-action{min-width:94px;font-size:13px}
-  .case-shell[data-case=open] .case-advanced summary{font-size:12px;color:#806341}
-  .reconnect-action:focus-visible,.orb:focus-visible{outline:2px solid #9e6718;outline-offset:-3px}
-  .case-shell[data-case=closed] .case-lid{border-radius:40px 40px 2px 2px;box-shadow:inset 0 0 0 3px #ffffff99,inset 0 4px 9px #ffffffbb}
-  .case-shell[data-case=closed] .case-base{border-radius:2px 2px 40px 40px}
-  .case-shell[data-case=closed] .case-seam{border-top-color:#b8a48a55;background:transparent}
-  .device-rail .add .rail-label{white-space:nowrap}
-
-  /* The whole case shares one physical hinge. CSS transitions reverse from the
-     current computed geometry, even if a device update interrupts the motion. */
-  .case-shell .case-lid-wrap,.case-shell .case-base{transition:height .84s cubic-bezier(.22,.76,.18,1),border-radius .84s cubic-bezier(.22,.76,.18,1)}
-  .case-shell .case-lid{transform:perspective(960px) rotateX(0deg) scaleX(1) translateY(0);transition:transform .84s cubic-bezier(.22,.76,.18,1),border-radius .84s cubic-bezier(.22,.76,.18,1)}
-  .case-shell[data-case=open] .case-lid{transform:perspective(960px) rotateX(-38deg) scaleX(.915) translateY(-2px)}
-  .case-lid-wrap>.topbar{transition:top .84s cubic-bezier(.22,.76,.18,1)}
-  .lid-inner{transition:opacity .58s cubic-bezier(.22,.76,.18,1)}
-  .case-shell.case-opening .case-summary{animation:cinematicReveal .48s .23s both var(--ease-cinema)}
-  .case-shell.case-opening .action-group{animation:cinematicReveal .46s .34s both var(--ease-cinema)}
-  .case-shell.case-opening .case-advanced{animation:cinematicReveal .4s .43s both var(--ease-cinema)}
-  .case-shell.case-closing .case-main header{animation:cinematicReveal .42s .28s both var(--ease-cinema)}
-  .case-shell.case-closing .action-group{animation:cinematicReveal .42s .40s both var(--ease-cinema)}
-  .case-exit-preview{position:fixed!important;z-index:10;pointer-events:none!important;overflow:hidden;padding:0!important;background:transparent!important;animation:caseExit .2s ease-out both}
-  .case-exit-preview *{pointer-events:none!important;animation:none!important;transition:none!important}
-  @keyframes caseExit{from{opacity:1;transform:translateY(0) scale(1)}to{opacity:0;transform:translateY(8px) scale(.98)}}
-  @media(prefers-reduced-motion:reduce){.case-shell.case-opening .case-summary,.case-shell.case-opening .action-group,.case-shell.case-opening .case-advanced,.case-shell.case-closing .case-main header,.case-shell.case-closing .action-group{animation:none!important}.case-exit-preview{display:none!important}}
-
-  /* Keep the open lid taller, as in the approved three-stage artwork. */
-  .case-shell[data-case=open] .case-lid-wrap{height:142px}
-  .case-shell[data-case=open] .case-base{height:410px}
-  .case-lid{background:linear-gradient(156deg,#fff 2%,#fff9f1 32%,#f5e8db 67%,#e6d4c1 100%)}
-  .case-shell[data-case=open] .case-lid{border-radius:40px 40px 40px 40px;box-shadow:inset 0 0 0 4px #fff9,inset 0 -5px 10px #cdb39c40,0 3px 9px #ac8d6b22}
-  .case-shell[data-case=open] .lid-inner{inset:15px 26px 18px;background:radial-gradient(ellipse at 52% 80%,#fff7e8 0%,#f0dfcb 48%,#cdb7a4 100%);box-shadow:inset 0 8px 18px #9f856e35,inset 0 -4px 5px #fff9}
-  .case-base::before{content:'';position:absolute;inset:3px;pointer-events:none;border-radius:inherit;border:1px solid #fff9;box-shadow:inset 3px 0 10px #ffffffb0,inset -3px 0 9px #fff8;z-index:0}
-  .case-shell[data-case=open] .case-main{gap:12px}
-  .stereo-guide-steps{padding-left:18px;line-height:1.65;margin:6px 0}.stereo-guide-steps li{margin:4px 0}#stereoMicStatus{font-weight:650;color:#806341}#stereoMicPreference{font-size:11px;color:#76674b}
-
-  #mMic .mic-dlg{position:relative;overflow:hidden;padding:0 22px 24px;width:min(405px,92%);background:radial-gradient(ellipse at 50% 35%,#fffdf7,#f7e7d6);border:1px solid #fff;box-shadow:inset 0 0 0 4px #ffffff88,0 12px 50px #6f4d3035;border-radius:42px}
+  /* ===== WPods 配置进度 ===== */
+  .setup-steps{list-style:none;margin:6px 0 10px;display:flex;flex-direction:column;gap:7px}
+  .setup-steps[hidden]{display:none}
+  .setup-step{display:flex;align-items:flex-start;gap:10px;padding:8px 11px;border-radius:15px;background:rgba(255,253,246,.72);border:1px solid rgba(255,255,255,.95);
+    box-shadow:inset 0 1px 1px #fff;opacity:.55;transition:opacity .25s var(--ease)}
+  .setup-step.current,.setup-step.done,.setup-step.failed{opacity:1}
+  .setup-step>i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:800;
+    background:#EFE4D3;color:#9A8061;margin-top:1px}
+  .setup-step.current{background:#FFF6DC;border-color:#FFE9A4}
+  .setup-step.current>i{background:#FFD24A;color:#6B4A00;animation:setupPulse 1.1s ease-in-out infinite}
+  .setup-step.done>i{background:#DDF1D6;color:#3F7F5A}
+  .setup-step.done>i::after{content:'✓'}
+  .setup-step.failed{background:#FDEDE9;border-color:#F7CFC6}
+  .setup-step.failed>i{background:#F6C9BF;color:#A8402E}
+  .setup-step.failed>i::after{content:'!'}
+  .setup-step div{min-width:0;flex:1}
+  .setup-step b{display:block;font-size:13px;color:var(--ink-2);line-height:1.35}
+  .setup-step .setup-note{display:block;font-size:11.5px;line-height:1.5;color:#7A6248;margin-top:1px;overflow-wrap:anywhere}
+  @keyframes setupPulse{50%{box-shadow:0 0 0 5px rgba(255,210,74,.28)}}
+  @media(prefers-reduced-motion:reduce){.setup-step.current>i{animation:none}}
+  #mMic .mic-dlg{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;overflow:hidden;padding:0 22px 14px;width:min(405px,92%);
+    background:radial-gradient(ellipse at 50% 35%,#fffdf7,#f7e7d6);border:1px solid #fff;box-shadow:inset 0 0 0 4px #ffffff88,0 12px 50px #6f4d3035;border-radius:42px}
+  .mic-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 1px}
+  .mic-footer{padding-top:2px}
+  .mic-footer .mic-link{margin-top:0}
   .mic-lid{height:49px;margin:0 -22px 19px;border-bottom:1px solid #bca79370;border-radius:38px 38px 2px 2px;background:linear-gradient(160deg,#fff,#f4e6d7);box-shadow:inset 0 0 0 3px #fff8;position:relative}.mic-lid::after{content:'';position:absolute;width:6px;height:6px;border-radius:50%;background:#e9ad46;left:50%;bottom:-15px;box-shadow:0 0 6px #e6b452}
   .mic-close{position:absolute;right:15px;top:11px;width:30px;height:30px;border-radius:50%;background:#fffdf680;border:1px solid #fff;color:#9a7b4c;font-size:20px;cursor:pointer}
   .mic-hero{text-align:center;margin:0 0 16px}.mic-hero img{width:96px;height:96px;object-fit:contain;filter:drop-shadow(0 4px 5px #9a653522)}.mic-hero h3{display:block;text-align:center;margin:7px 0 0!important;font-size:22px}.mic-hero strong{padding:4px 22px;border-radius:999px;background:linear-gradient(#fff4bc,#ffdc7a);border:1px solid white}
@@ -740,10 +641,8 @@
   .mic-options{display:grid;gap:3px;padding:7px;margin-top:6px;background:linear-gradient(145deg,#fffcf5,#fbecdc);border:1px solid #fff;border-radius:22px;box-shadow:0 6px 18px #a5763925}.mic-options button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;padding:10px 12px;border:1px solid transparent;border-radius:15px;background:transparent;color:#4a351e;font-size:13px;cursor:pointer}.mic-options button i{margin-left:auto;font-style:normal;visibility:hidden;color:#925c0d}.mic-options button[aria-pressed=true]{background:linear-gradient(#fff4b9,#ffdc7a);border-color:#fff}.mic-options button[aria-pressed=true] i{visibility:visible}.mic-options button:hover{background:#fff4cd}
   .mic-state{display:table;margin:12px auto 5px;padding:5px 14px;border-radius:999px;background:#f2e2d2;color:#6c4f32;font-size:12px;line-height:1.4;text-align:center}.mic-note{font-size:12px;text-align:center;color:#786044;line-height:1.5;min-height:18px;margin:8px 0 12px}.mic-primary{display:block;width:100%;min-height:48px;border-radius:99px!important;font-size:16px!important;flex:none;margin:10px 0}.mic-primary:disabled{opacity:.55;cursor:default}.mic-link{display:block;margin:10px auto 0;padding:5px 8px;border:0;background:transparent;color:#866025;font-size:12px;text-decoration:underline;cursor:pointer}.mic-link:hover{color:#4e3516}
   #mMicFlow .dlg{width:min(464px,92%);background:radial-gradient(ellipse at top,#fff4c3,transparent 50%),linear-gradient(160deg,#FFFDF7,#FFF1C6);border:1px solid #fff}#mMicFlow h3{font-size:18px;line-height:1.4;text-align:center;display:block}#mMicFlow .flow-step[data-tone=warn] .flow-card{padding:12px 10px 12px 74px}#mMicFlow .flow-step[data-tone=warn] .flow-card>b{padding-left:0;min-height:0}#mMicFlow .flow-card .mic-link{margin:7px 0 0;text-align:left}
-  .mic-setup-progress{display:flex;justify-content:space-between;gap:7px;margin:10px 0;color:#8c795f;text-align:center}.mic-setup-progress[hidden]{display:none}.mic-stage{flex:1;font-size:10px;line-height:1.3}.mic-stage i{display:grid;place-items:center;margin:0 auto 4px;width:24px;height:24px;border-radius:50%;background:#f2e8da;color:#9a8061;font-style:normal}.mic-stage.current i{background:#ffdc7a;color:#775011}.mic-stage.done i{background:#e5f1da;color:#50774c}
 
-  #mMic .mic-dlg{padding:0 22px 16px}
-  #mMic .dlg-body{padding:64px 0 0;overflow-y:auto}
+  #mMic .mic-dlg{padding:64px 22px 16px;height:min(86vh,540px)}
   .mic-lid{position:absolute;left:0;right:0;top:0;height:42px;margin:0;z-index:0}.mic-close{z-index:2}
   .mic-hero{margin:0 0 10px}.mic-hero img{width:78px;height:78px}.mic-hero h3{font-size:21px;margin:5px 0 0!important}
   .mic-picker{margin:9px 0}.mic-picker summary{padding:10px 14px}.mic-options button{padding:8px 10px}
@@ -751,60 +650,65 @@
   #mMic .mic-primary,#mMicFlow .row .btn.primary{background:linear-gradient(165deg,#fff2ba,#ffce5b);color:#5a3a13;border:1px solid #fff6d5;box-shadow:0 4px 10px #b37c2630,inset 0 1px 2px white}
   #mMic .mic-primary{margin:8px 0 3px;min-height:45px}
   #mMic .mic-link{margin:4px auto 0;padding:4px 8px}
-  .mic-setup-progress{margin:6px 0}.mic-stage i{width:21px;height:21px}
 </style>
 </head>
 <body>
 <div class="app case-shell" id="caseShell" data-case="closed">
-  <div class="case-lid-wrap"><div class="case-lid">
-    <div class="lid-inner"></div>
-  </div>
-    <div class="topbar" id="topbar">
-      <button class="wbtn sketch" onclick="rpc('winmin')" aria-label="最小化到托盘" data-tip="最小化到托盘"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.5Q12 11 17.6 12.3" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></button>
-      <button class="wbtn close sketch" onclick="rpc('winclose')" aria-label="关闭到托盘" data-tip="关闭到托盘"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6.8Q11.4 12.2 17 17.3M17 6.7Q12.1 12.8 7.3 17.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  <div class="case-scene">
+    <div class="case-rim" aria-hidden="true"></div>
+    <div class="case-lid" aria-hidden="true">
+      <div class="lid-wall back"></div>
+      <div class="lid-wall front"></div>
+      <div class="lid-inside"></div>
     </div>
-  </div>
-  <div class="case-base">
-    <button id="resizeGrip" type="button" aria-label="拖动调整窗口大小" title="拖动调整窗口大小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18 18 7M12 19l7-7M17 20l3-3"/></svg></button>
-    <div class="case-seam"><span id="caseLed" data-status="off"></span></div>
-    <div class="case-interior">
-      <aside class="device-rail">
-        <div class="sec"><h2>设备</h2><span class="cnt" id="cnt"></span><button class="refresh" id="refresh" title="刷新">↻</button></div>
-        <div id="devices"></div>
-        <button class="add" onclick="doAdd()" title="添加新耳机" aria-label="添加新耳机"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="rail-label">添加耳机</span></button>
-        <button class="rail-issue" onclick="openIssue()" title="遇到问题？告诉我们，可附脱敏日志" aria-label="遇到问题反馈"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 5.4c3.2-1.6 11.6-1.8 14.7.2M20 6.2c.9 3.4.5 7.6-.6 10.4-3.6 1.2-10.2 1.4-13.9.3l-3 2.4c.5-2.1.9-4.3.7-6.5M12 8.2l.2 4.4M12.3 15.4l.1.1"/></svg>遇到问题反馈</button>
-        <footer><button class="about-link" onclick="toggleCaseInspect()" title="设备管理：移除耳机、调整优先级" aria-label="设备管理"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14M8 5v4m8 1v4m-6 1v4"/></svg><span class="rail-label">管理</span></button><button class="about-link" onclick="openSettings()" title="设置" aria-label="设置"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 4 0 1 3 3 1 3 3-2 2 1 4-3 3-3-1-2 3-4-1-1-3-3-1-1-4 3-2V7l3-1z"/><circle cx="12" cy="12" r="3"/></svg><span class="rail-label">⚙ 设置</span></button><button class="about-link" onclick="openAbout()" title="关于" aria-label="关于"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.2"/></svg><span class="rail-label">关于</span></button></footer>
-      </aside>
-      <main class="hero case-main">
-        <header><img class="appicon" src="assets/airpods-brand.png" alt=""><div class="title"><h1>AirPods 小助手</h1><div class="ver" id="ver"></div></div><div id="badge" class="badge">未连接</div></header>
-        <div id="caseSummary" class="case-summary"></div>
-        <div class="action-group" id="actionGroup"><button class="orb" id="orb" type="button">连接耳机</button></div>
-        <div class="ohint" id="ohint">选择设备后连接</div>
-      <div class="progress-panel" id="progressPanel" aria-label="操作进度" hidden>
-        <div class="progress-pet" aria-hidden="true"><img alt=""></div>
-        <div class="progress-body">
-          <div class="progress-head"><span class="progress-title" id="progressTitle" role="status" aria-live="polite" aria-atomic="true"></span>
-            <span class="progress-step" id="progressStep"></span></div>
-          <div class="progress-why" id="progressWhy"></div>
-          <div class="progress-time" id="progressTime" aria-live="off"></div>
-          <div class="progress-marks" id="progressMarks" aria-hidden="true"></div>
-          <div class="progress-actions" id="progressActions" hidden>
-            <button class="progress-help" id="progressHelp" hidden type="button">打开 Windows 设置</button>
-            <button class="progress-issue" id="progressIssue" hidden type="button" onclick="openIssue()">没解决？遇到问题反馈 →</button>
+    <div class="case-base">
+      <span id="caseLed" data-status="off"></span>
+      <button id="resizeGrip" type="button" aria-label="拖动调整窗口大小" title="拖动调整窗口大小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18 18 7M12 19l7-7M17 20l3-3"/></svg></button>
+      <div class="case-interior">
+        <aside class="device-rail">
+          <div class="sec"><h2>设备</h2><span class="cnt" id="cnt"></span><button class="refresh" id="refresh" type="button" title="刷新" aria-label="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.2 8.4A7.6 7.6 0 1 0 20 14.6M19.4 3.6v5h-5"/></svg></button></div>
+          <div id="devices"></div>
+          <button class="add" type="button" onclick="doAdd()" title="添加新耳机" aria-label="添加新耳机"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="rail-label">添加耳机</span></button>
+          <footer><button class="about-link" type="button" onclick="toggleCaseInspect()" title="设备管理：移除耳机、调整优先级" aria-label="设备管理"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M4.5 12h15M4.5 17h15M8 5v4M14 10v4M10 15v4"/></svg><span class="rail-label">管理</span></button><button class="about-link" type="button" onclick="openSettings()" title="设置" aria-label="设置"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(1.68 1.68) scale(.86)"><path d="M9.4 3.6h5.2l.7 2.5 2.1.9 2.3-1.2 2.6 4.5-2 1.6v2.2l2 1.6-2.6 4.5-2.3-1.2-2.1.9-.7 2.5H9.4l-.7-2.5-2.1-.9-2.3 1.2-2.6-4.5 2-1.6v-2.2l-2-1.6 2.6-4.5 2.3 1.2 2.1-.9z"/><circle cx="12" cy="12" r="3"/></g></svg><span class="rail-label">设置</span></button><button class="about-link" type="button" onclick="openAbout()" title="关于" aria-label="关于"><svg class="rail-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5.4M12 7.4v.2"/></svg><span class="rail-label">关于</span></button></footer>
+          <button class="rail-issue" type="button" onclick="openIssue()" title="遇到问题？告诉我们，可附脱敏日志" aria-label="遇到问题反馈"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 5.4c3.2-1.6 11.6-1.8 14.7.2M20 6.2c.9 3.4.5 7.6-.6 10.4-3.6 1.2-10.2 1.4-13.9.3l-3 2.4c.5-2.1.9-4.3.7-6.5M12 8.2l.2 4.4M12.3 15.4l.1.1"/></svg>遇到问题反馈</button>
+        </aside>
+        <main class="case-main">
+          <header class="brand"><img class="appicon" src="assets/airpods-brand.png" alt=""><div class="title"><h1>AirPods 小助手</h1><div class="ver" id="ver"></div></div><div id="badge" class="badge">未连接</div></header>
+          <div class="detail">
+            <div id="caseSummary" class="case-summary"></div>
+            <div class="action-group" id="actionGroup"><button class="orb" id="orb" type="button">连接耳机</button></div>
+            <div class="ohint" id="ohint">选择设备后连接</div>
+            <div class="progress-panel" id="progressPanel" aria-label="操作进度" hidden>
+              <div class="progress-pet" aria-hidden="true"><img alt=""></div>
+              <div class="progress-body">
+                <div class="progress-head"><span class="progress-title" id="progressTitle" role="status" aria-live="polite" aria-atomic="true"></span>
+                  <span class="progress-step" id="progressStep"></span></div>
+                <div class="progress-why" id="progressWhy"></div>
+                <div class="progress-time" id="progressTime" aria-live="off"></div>
+                <div class="progress-marks" id="progressMarks" aria-hidden="true"></div>
+                <div class="progress-actions" id="progressActions" hidden>
+                  <button class="progress-help" id="progressHelp" hidden type="button">打开 Windows 设置</button>
+                  <button class="progress-issue" id="progressIssue" hidden type="button" onclick="openIssue()">没解决？遇到问题反馈 →</button>
+                </div>
+                <details class="progress-selfhelp" id="progressSelfhelp" hidden>
+                  <summary>还是不行？按顺序试试这几步</summary>
+                  <ol id="progressSelfhelpList"></ol>
+                </details>
+              </div>
+            </div>
+            <details id="caseAdvanced" class="case-advanced"><summary>诊断与设备管理</summary><div id="caseTools"></div></details>
           </div>
-          <details class="progress-selfhelp" id="progressSelfhelp" hidden>
-            <summary>还是不行？按顺序试试这几步</summary>
-            <ol id="progressSelfhelpList"></ol>
-          </details>
-        </div>
+        </main>
       </div>
-
-        <details id="caseAdvanced" class="case-advanced"><summary>诊断与设备管理</summary><div id="caseTools"></div></details>
-      </main>
+    </div>
+    <div class="case-lid-wrap">
+      <div class="topbar" id="topbar">
+        <button class="wbtn" type="button" onclick="rpc('winmin')" aria-label="最小化到托盘" title="最小化到托盘"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 12.5q5.8-1 11.3.1"/></svg></button>
+        <button class="wbtn close" type="button" onclick="rpc('winclose')" aria-label="关闭到托盘" title="关闭到托盘"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6.9q5.3 5.7 10.1 10.3M17.1 6.8Q12 12.7 7.2 17.2"/></svg></button>
+      </div>
     </div>
   </div>
 </div>
-
 <div id="toast"></div>
 <div class="mask" id="mStar">
   <div class="dlg" style="width:min(360px,88%)">
@@ -1046,10 +950,11 @@
   </div>
 </div>
 
-<!-- A single mode picker; explanatory content is optional. -->
+<!-- 三种通话麦克风模式共用一个选择器。 -->
 <div class="mask" id="mMic"><div class="dlg mic-dlg">
   <div class="mic-lid" aria-hidden="true"></div>
   <button class="mic-close" type="button" aria-label="关闭通话麦克风" onclick="closeModal('mMic')">×</button>
+  <div class="mic-body">
   <div class="mic-hero"><img id="micHeroImage" alt=""><h3><strong>通话麦克风</strong></h3></div>
   <details class="mic-picker" id="micPicker">
     <summary id="micChoice" aria-label="选择通话麦克风"><span aria-hidden="true">♫</span><span id="micChoiceText">读取设置中…</span><i aria-hidden="true">⌄</i></summary>
@@ -1061,18 +966,26 @@
   </details>
   <div class="mic-state" id="micStatus" role="status" aria-live="polite">正在读取设置…</div>
   <p class="mic-note" id="micNote"></p>
-  <div class="mic-setup-progress" id="micSetupProgress" hidden aria-live="polite"><div class="mic-stage"><i>1</i><span>打开官方下载页</span></div><div class="mic-stage"><i>2</i><span>等待你完成安装</span></div><div class="mic-stage"><i>3</i><span>检测并启用</span></div></div>
+  <ol class="setup-steps" id="setupSteps" hidden aria-live="polite">
+    <li class="setup-step" data-step="env"><i aria-hidden="true"></i><div><b>检查环境</b><span class="setup-note"></span></div></li>
+    <li class="setup-step" data-step="download"><i aria-hidden="true"></i><div><b>打开官方下载页</b><span class="setup-note"></span></div></li>
+    <li class="setup-step" data-step="install"><i aria-hidden="true"></i><div><b>安装 WPods</b><span class="setup-note"></span></div></li>
+    <li class="setup-step" data-step="enable"><i aria-hidden="true"></i><div><b>启用并重连</b><span class="setup-note"></span></div></li>
+  </ol>
+  </div>
+  <div class="mic-footer">
   <button class="btn primary mic-primary" id="micPrimary" type="button" disabled>请稍候</button>
   <button class="mic-link" type="button" onclick="openMicFlow()">查看一图流 ↗</button>
+  </div>
 </div></div>
 
 <div class="mask" id="mMicFlow"><div class="dlg mic-flow-dlg">
   <div class="flow-hero"><img src="assets/face_cheer.png" alt=""><h3><strong>高音质通话</strong><br>一图看懂</h3></div>
   <ol class="flow" aria-label="高音质通话四步指引">
-    <li class="flow-step" data-tone="honey" style="--i:0"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 8h10M12 8v6"/></svg></span><div class="flow-card"><b>检查环境</b><p>高音质实验需要 Win11 和兼容耳机。普通耳机麦可能让播放降为免提音质，电脑麦克风通常可保留立体声。切回电脑麦仅恢复小助手本次所改选项，不覆盖你后来的手动选择。</p></div></li>
-    <li class="flow-step" data-tone="warn" style="--i:1"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 9 9-6 9 6-9 5-9-5Zm0 0v10l9 3 9-3V9M12 14v8M12 3v8"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_plead.png" alt=""><b>准备 WPods</b><p>独立第三方软件，安装需要管理员权限，会改变蓝牙适配器工作方式。先看官方兼容性和卸载说明，自行完成安装。</p><button class="mic-link" type="button" onclick="rpc('openwpodsguide')">打开 WPods 官方说明 ↗</button></div></li>
-    <li class="flow-step" data-tone="sage" style="--i:2"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="15.5" cy="12" r="4"/><path d="m14 12 1.2 1.2 2-2.4"/></svg></span><div class="flow-card"><b>一键启用</b><p>选择高音质耳机麦，检测就绪后一键保存配置，下次连接生效。未找到对应麦克风时保留原选择。</p></div></li>
-    <li class="flow-step" data-tone="honey" style="--i:3"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5c0 8 7 15 15 15l2-4-5-3-2 2-5-5 2-2-3-5-4 2ZM16 4a5 5 0 0 1 4 4m-4-7a8 8 0 0 1 7 7"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_like.png" alt=""><b>试一次通话</b><p>在通话软件选 A2DP 耳机麦，试听立体声并让对方确认收音。实际效果因设备而异。</p></div></li>
+    <li class="flow-step" data-tone="honey" style="--i:0"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 8h10M12 8v6"/></svg></span><div class="flow-card"><b>检查环境</b><p>需要 x64 版 Windows 10 2004 或更新版本，以及兼容的蓝牙适配器和耳机。可以在 WPods 官方说明里核对耳机和适配器。普通耳机麦通话时播放会降为电话音质，电脑麦克风通常可保留立体声。切回电脑麦只恢复小助手改过的选项，不覆盖你后来的手动选择。</p></div></li>
+    <li class="flow-step" data-tone="warn" style="--i:1"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 9 9-6 9 6-9 5-9-5Zm0 0v10l9 3 9-3V9M12 14v8M12 3v8"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_plead.png" alt=""><b>从官网安装</b><p>在官方发布页下载 WPods-Setup.exe，再打开安装程序。WPods 是第三方软件，安装需要管理员权限，会改变蓝牙适配器工作方式。按官方说明完成安装，必要时重启。</p><button class="mic-link" type="button" onclick="rpc('openwpodsguide')">打开 WPods 官方说明 ↗</button></div></li>
+    <li class="flow-step" data-tone="sage" style="--i:2"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="15.5" cy="12" r="4"/><path d="m14 12 1.2 1.2 2-2.4"/></svg></span><div class="flow-card"><b>回来启用</b><p>打开 WPods 完成首次设置，再回到小助手。检测到服务运行后，点「启用并重连」。耳机还没连接时，设置会在下次连接生效。</p></div></li>
+    <li class="flow-step" data-tone="honey" style="--i:3"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5c0 8 7 15 15 15l2-4-5-3-2 2-5-5 2-2-3-5-4 2ZM16 4a5 5 0 0 1 4 4m-4-7a8 8 0 0 1 7 7"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_like.png" alt=""><b>试一次通话</b><p>在通话软件里选带「A2DP」的耳机麦，听听音乐是不是还是立体声，再让对方确认能听清。实际效果因设备而异。</p></div></li>
   </ol>
   <p class="flow-lede">实验功能 · 可随时切回电脑麦克风 · 按 WPods 官方说明卸载</p>
   <div class="row"><button class="btn primary" type="button" onclick="backMicFlow()">返回通话麦克风</button></div>
@@ -1107,7 +1020,8 @@
 </div>
 
 <script>
-document.querySelectorAll('.dlg').forEach(dlg=>{
+
+document.querySelectorAll('.dlg:not(.mic-dlg)').forEach(dlg=>{
   const body=document.createElement('div');body.className='dlg-body';
   const sticky=[...dlg.children].filter(n=>n.classList.contains('iss-file'));
   const content=[...dlg.children].filter(n=>n.tagName!=='H3'&&!n.classList.contains('row')&&!n.classList.contains('iss-file'));
@@ -1155,29 +1069,19 @@ let toastT;
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
   clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),Math.min(2400+msg.length*90,8000))}
 
-/* ---------- device art（描边换成粉调） ---------- */
+/* ---------- device art：手绘风金棕图标（非 Apple 设备用灰褐） ---------- */
 function art(kind){
   const wrap=body=>'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">'+body+'</svg>';
-  if(kind==='max'||kind==='beats')return wrap(`<path d="M8 26v-4C8 10 15 5 24 5s16 5 16 17v4" fill="none" stroke="#916b37" stroke-width="5" stroke-linecap="round"/>
-    <path d="M10 21C10 10 16 7 24 7s14 3 14 14" fill="none" stroke="#d6b67d" stroke-width="2.5" stroke-linecap="round"/>
-    <path d="M8 24v9m32-9v9" stroke="#ad8951" stroke-width="3.2" stroke-linecap="round"/>
-    <rect x="5" y="25" width="13" height="17" rx="6.5" fill="#ad8144" stroke="#8c6435" stroke-width="1.4"/>
-    <rect x="30" y="25" width="13" height="17" rx="6.5" fill="#ad8144" stroke="#8c6435" stroke-width="1.4"/>
-    <rect x="8" y="27" width="7" height="13" rx="3.5" fill="#f8e9c7"/><rect x="33" y="27" width="7" height="13" rx="3.5" fill="#f8e9c7"/>
-    <path d="M9 28v10m30-10v10" stroke="#fff8e8" stroke-width="1.4" stroke-linecap="round"/>`);
-  if(kind==='buds')return wrap(`<path d="M9 15q6-8 14-2 6 5 1 13l-8 8q-6 4-10-3-4-10 3-16Z" fill="#d1a363" stroke="#96703a" stroke-width="1.5"/>
-    <path d="M39 15q-6-8-14-2-6 5-1 13l8 8q6 4 10-3 4-10-3-16Z" fill="#d1a363" stroke="#96703a" stroke-width="1.5"/>
-    <ellipse cx="13" cy="19" rx="4" ry="5" fill="#fff0cb"/><ellipse cx="35" cy="19" rx="4" ry="5" fill="#fff0cb"/>
-    <circle cx="20" cy="28" r="2" fill="#8c6435"/><circle cx="28" cy="28" r="2" fill="#8c6435"/>`);
-  const pro=kind==='pro',stem=pro?37:43;
-  return wrap(`<g fill="#cda36b" stroke="#916b37" stroke-width="1.4" stroke-linejoin="round">
-    <path d="M5 17C5 11 9 7 15 7c5 0 8 4 8 9 0 4-2 7-6 8.5L17 ${stem}q0 3-3.5 3T10 37l-.5-13C6.5 22.5 5 20 5 17Z"/>
-    <path d="M43 17c0-6-4-10-10-10-5 0-8 4-8 9 0 4 2 7 6 8.5L31 ${stem}q0 3 3.5 3T38 37l.5-13C41.5 22.5 43 20 43 17Z"/>
-    </g><path d="M7.5 16c0-4 2.5-6.5 6-7.5M40.5 16c0-4-2.5-6.5-6-7.5" stroke="#fff5dd" stroke-width="1.7" fill="none" stroke-linecap="round"/>
-    <path d="M12 27v9m24-9v9" stroke="#ead2a0" stroke-width="1.4" stroke-linecap="round"/>
-    <ellipse cx="15" cy="15" rx="2.4" ry="3.5" fill="#78582f"/><ellipse cx="33" cy="15" rx="2.4" ry="3.5" fill="#78582f"/>
-    ${pro?'<path d="M18 10q4-3 5 1v6q-1 3-5 1M30 10q-4-3-5 1v6q1 3 5 1" fill="#f9e9c5" stroke="#ad8951" stroke-width="1"/>':''}`);
+  const gold=kind==='buds'?'#A39482':'#A8711C',lite=kind==='buds'?'#F1ECE4':'#F7E8C8';
+  if(kind==='max'||kind==='beats')return wrap(`<path d="M9.6 30.8v-7.4C9.6 14.9 16 9 24 9s14.4 5.9 14.4 14.4v7.4" fill="none" stroke="${gold}" stroke-width="3.7" stroke-linecap="round"/>
+    <rect x="6.2" y="26" width="10" height="15" rx="5" fill="${gold}"/><rect x="31.8" y="26" width="10" height="15" rx="5" fill="${gold}"/>
+    <rect x="9.3" y="29.6" width="4.2" height="8" rx="2.1" fill="${lite}"/><rect x="34.5" y="29.6" width="4.2" height="8" rx="2.1" fill="${lite}"/>`);
+  if(kind==='buds')return wrap(`<g fill="${gold}" stroke="${gold}" stroke-width="5.2" stroke-linecap="round"><circle cx="16.8" cy="15.4" r="6.2" stroke="none"/><path d="M16.6 21.9 15.9 33" fill="none"/><circle cx="31.2" cy="15.4" r="6.2" stroke="none"/><path d="M31.4 21.9 32.1 33" fill="none"/></g>`);
+  const pro=kind==='pro',end=pro?31.8:35,w=pro?6:5.2;
+  return wrap(`<g fill="${gold}" stroke="${gold}" stroke-width="${w}" stroke-linecap="round"><circle cx="16.8" cy="15.2" r="6.4" stroke="none"/><path d="M16.5 21.9 15.5 ${end}" fill="none"/><circle cx="31.2" cy="15.2" r="6.4" stroke="none"/><path d="M31.5 21.9 32.5 ${end}" fill="none"/></g>
+    <circle cx="14.7" cy="13.2" r="1.9" fill="#fff" opacity=".85"/><circle cx="29.1" cy="13.2" r="1.9" fill="#fff" opacity=".85"/>`);
 }
+
 function kindOf(n){
   n=n.toLowerCase();
   if(n.includes('max')) return 'max';
@@ -1409,59 +1313,57 @@ function toggleCaseInspect(){
   if(!orbTarget()||currentProgress())return;
   caseInspect=!caseInspect;document.getElementById('caseAdvanced').open=caseInspect;updateCaseShell();
 }
-let shapeTimer=0,shapeLast='',caseMotionTimer=0,caseExitPreview=null;
-const CASE_MOTION_MS=880;
+/* ---------- 开合运动 ----------
+   盒盖的角度完全由 CSS 过渡驱动，中途反向会从当前角度继续。
+   这里只做两件事：让窗口按钮贴着盒盖顶端；让原生窗口裁剪跟着盒盖顶端走，
+   这样合拢态上方不会先亮出一整块空白，展开时盒体也不会被裁掉。 */
+let shapeTimer=0,shapeLast='',caseMotionTimer=0,caseTrackFrame=0,caseTrackLastTop=-1;
+const CASE_MOTION_MS=900;
+const LID_REST_TOP={closed:102,open:33};
 function syncWindowShape(){
   const shell=document.getElementById('caseShell');if(!shell)return;
   clearTimeout(shapeTimer);
-  const modal=!!document.querySelector('.mask.open');
+  const modal=!!document.querySelector('.mask.open, .mask.in');
+  // 运动期间由逐帧跟随负责，收尾时统一发送最终形态。
+  if(!modal&&caseMotionTimer){caseTrackLastTop=-1;return;}
   const mode=modal?'modal':shell.dataset.case==='open'?'open':'closed';
-  const send=()=>{if(shapeLast!==mode){shapeLast=mode;rpc('windowshape',mode).catch(()=>{shapeLast=''})}};
-  if(mode==='closed'&&shell.classList.contains('case-closing'))shapeTimer=setTimeout(send,CASE_MOTION_MS);else send();
+  if(shapeLast!==mode){shapeLast=mode;rpc('windowshape',mode).catch(()=>{shapeLast=''})}
 }
-function removeCaseExitPreview(){
-  caseExitPreview?.remove();caseExitPreview=null;
+function trackCaseMotion(shell){
+  cancelAnimationFrame(caseTrackFrame);
+  const lid=shell.querySelector('.case-lid'),topbar=document.getElementById('topbar');
+  const tick=()=>{
+    let top=Infinity;
+    for(const face of lid.children){const r=face.getBoundingClientRect();if(r.width>1&&r.height>0.5)top=Math.min(top,r.top)}
+    if(!isFinite(top))top=LID_REST_TOP[shell.dataset.case];
+    const y=Math.round(top),rest=LID_REST_TOP[shell.dataset.case];
+    if(topbar)topbar.style.transform='translateY('+(y-rest)+'px)';
+    if(!document.querySelector('.mask.open, .mask.in')&&Math.abs(y-caseTrackLastTop)>=2){caseTrackLastTop=y;shapeLast='';rpc('windowshape','lid'+Math.max(0,Math.min(108,y-3))).catch(()=>{})}
+    caseTrackFrame=requestAnimationFrame(tick);
+  };
+  tick();
 }
-function captureCaseExit(shell){
-  removeCaseExitPreview();
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-  const main=shell.querySelector('.case-main');
-  if(!main)return;
-  const rect=main.getBoundingClientRect();
-  if(!rect.width||!rect.height)return;
-  const preview=document.createElement('div');
-  preview.className='case-shell case-exit-preview';preview.dataset.case=shell.dataset.case;
-  preview.inert=true;preview.setAttribute('aria-hidden','true');
-  Object.assign(preview.style,{left:`${rect.left}px`,top:`${rect.top}px`,width:`${rect.width}px`,height:`${rect.height}px`});
-  const clone=main.cloneNode(true);
-  const originals=[main,...main.querySelectorAll('*')], copies=[clone,...clone.querySelectorAll('*')];
-  originals.forEach((el,index)=>{
-    const style=getComputedStyle(el),copy=copies[index];
-    // Preserve the last rendered visibility and in-flight pose before removing IDs.
-    copy.style.display=style.display;copy.style.visibility=style.visibility;
-    copy.style.opacity=style.opacity;copy.style.transform=style.transform;
-    if(el.parentElement===main||el.matches('button')){copy.style.width=style.width;copy.style.height=style.height;}
-    copy.removeAttribute('id');
-  });
-  clone.querySelectorAll('button,input,select,textarea').forEach(el=>el.tabIndex=-1);
-  Object.assign(clone.style,{width:'100%',height:'100%',overflow:'hidden',margin:'0'});
-  preview.appendChild(clone);document.body.appendChild(preview);
-  caseExitPreview=preview;
-  preview.addEventListener('animationend',()=>{if(caseExitPreview===preview)removeCaseExitPreview()},{once:true});
+function finishCaseMotion(shell,settle){
+  cancelAnimationFrame(caseTrackFrame);caseTrackFrame=0;caseMotionTimer=0;caseTrackLastTop=-1;
+  const topbar=document.getElementById('topbar');if(topbar)topbar.style.transform='';
+  if(settle){
+    // 盖子落到分缝后轻轻回弹一下：先把裁剪让出几像素，回弹结束再收回合拢形态。
+    shell.classList.add('case-settle');trackCaseMotion(shell);
+    caseMotionTimer=setTimeout(()=>{shell.classList.remove('case-settle');finishCaseMotion(shell,false)},380);
+  }else syncWindowShape();
 }
 function animateCaseTransition(shell,next){
-  clearTimeout(caseMotionTimer);shell.classList.remove('case-opening','case-closing');
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches){removeCaseExitPreview();syncWindowShape();return;}
-  shell.classList.add(next==='open'?'case-opening':'case-closing');
-  syncWindowShape();
-  caseMotionTimer=setTimeout(()=>{shell.classList.remove('case-opening','case-closing');removeCaseExitPreview();syncWindowShape()},CASE_MOTION_MS);
+  clearTimeout(caseMotionTimer);shell.classList.remove('case-settle');
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){finishCaseMotion(shell,false);return}
+  trackCaseMotion(shell);
+  caseMotionTimer=setTimeout(()=>finishCaseMotion(shell,next==='closed'),CASE_MOTION_MS);
 }
 function updateCaseShell(){
   const shell=document.getElementById('caseShell');if(!shell)return;
   const t=orbTarget(),active=currentProgress();
   const failure=!!t&&(['link_failed','service_failed','disconnect_failed'].includes(t.audioState)||(progressOutcome?.id===t.id&&progressOutcome?.connected!==undefined&&!/已确认断开|已取消连接/.test(progressOutcome.title)));
   const next=(t?.connected||active||failure||(typeof caseInspect!=='undefined'&&caseInspect&&t))?'open':'closed';
-  if(shell.dataset.case!==next){if(typeof captureCaseExit==='function')captureCaseExit(shell);shell.dataset.case=next;if(typeof animateCaseTransition==='function')animateCaseTransition(shell,next)}
+  if(shell.dataset.case!==next){shell.dataset.case=next;if(typeof animateCaseTransition==='function')animateCaseTransition(shell,next)}
   document.getElementById('caseLed').dataset.status=t?.connected?'on':active?'busy':'off';
 }
 function render(){
@@ -1478,7 +1380,7 @@ function render(){
   if(!devices.length){
     box.innerHTML=`<div class="empty"><img src="assets/face_cheer.png"><p>还没有耳机<br>先在 Windows 配对，或点「添加新耳机」</p></div>`;return;
   }
-  box.innerHTML=devices.map(d=>`<button class="card" type="button" data-select="${esc(d.id)}" aria-pressed="${d.id===t?.id}" title="${esc(d.name)} · ${d.connected?'已连接':'未连接'}"><span class="chip">${art(kindOf(d.name))}</span><span class="info"><span class="name">${esc(d.name)}</span><span class="st ${d.connected?'ok':''}"><span class="dot ${d.connected?'on':''}"></span>${d.connected?'已连接':'未连接'}</span></span></button>`).join('');
+  box.innerHTML=devices.map(d=>`<button class="card" type="button" data-select="${esc(d.id)}" aria-pressed="${d.id===t?.id}" title="${esc(d.name)} · ${d.connected?'已连接':'未连接'}"><span class="chip">${art(kindOf(d.name))}</span><span class="info"><span class="name">${esc(d.name)}</span><span class="st ${isPlaybackWarning(d)?'warn':d.connected?'ok':''}"><span class="dot ${d.connected?'on':''}"></span>${d.connected?'已连接':'未连接'}</span></span></button>`).join('');
   box.querySelectorAll('[data-select]').forEach(b=>b.onclick=()=>{if(currentProgress())return;selectedDeviceId=b.dataset.select;caseInspect=false;progressOutcome=null;render()});
 }
 function renderOrb(){
@@ -1487,11 +1389,11 @@ function renderOrb(){
   const t=orbTarget();
   if(!t){orb.innerHTML='先添加耳机';orb.className='orb busy';orb.onclick=null;hint.textContent='点击左侧添加新耳机';summary.innerHTML='';tools.innerHTML='';updateCaseShell();return}
   const disabled=isDisconnecting(t)||connectRequestBusy(t);
-  orb.className='orb'+(t.connected?' on':'')+(disabled?' busy':'')+(isConnecting(t)||isDisconnecting(t)?' inflight':'');
-  orb.innerHTML=disabled?'<span class="spin" aria-hidden="true"></span>':isConnecting(t)?'取消连接':t.connected?'断开连接':'<svg class="connect-symbol" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3v18l5-5-10-9m5-4 5 5-10 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>连接耳机</span>';
+  orb.className='orb'+(t.connected?(isPlaybackWarning(t)?' on warn':' on'):'')+(disabled?' busy':'')+(isConnecting(t)||isDisconnecting(t)?' inflight':'');
+  orb.innerHTML=disabled?'<span class="spin" aria-hidden="true"></span>':isConnecting(t)?'取消连接':t.connected?'断开连接':'<svg class="connect-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18l5-5-10-9m5-4 5 5-10 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>连接耳机</span>';
   orb.onclick=disabled?null:()=>doAction(null,t.id,deviceAction(t));
   hint.textContent=t.audioState==='call_active'?'':t.connected?'播放状态以 Windows 核实为准':isConnecting(t)?'正在核实连接状态':t.audioState==='link_failed'?'连接未建立，可在诊断中打开系统蓝牙设置':'连接「'+t.name+'」';
-  summary.innerHTML=`<div class="status-line ${t.connected?'linked':''}"><span class="device-art">${art(kindOf(t.name))}</span><div class="status-copy"><strong>${esc(t.name)}</strong><span>${t.connected?'● 已连接':'○ 未连接'}</span></div></div><div class="status-audio">播放状态 · ${t.audioState==='ready'?'请试听':deviceStatus(t)}</div>${t.audioState==='call_active'?`<div class="call-guidance">Classic 通话时 Windows 使用低带宽音频。若要保持立体声，请改用电脑或外接麦克风。<button onclick="rpc('opensound')">打开声音设置</button></div>`:''}`;
+  summary.innerHTML=`<div class="status-line ${t.connected?'linked':''}"><span class="device-art">${art(kindOf(t.name))}</span><span class="status-sep" aria-hidden="true"></span><div class="status-copy"><strong>${t.connected?'已连接':isConnecting(t)?'正在连接':'未连接'}</strong><span title="${esc(t.name)}">${esc(t.name)}</span></div>${micHintHtml(t)}</div><div class="status-audio">播放状态 · ${t.audioState==='ready'?'请试听':deviceStatus(t)}</div>${callGuidanceHtml(t)}`;
   if(canReconnect(t)){
     const button=document.createElement('button');
     button.type='button';button.className='reconnect-action';button.dataset.act='reconnect';button.dataset.name=t.id;
@@ -1500,7 +1402,7 @@ function renderOrb(){
     button.onclick=()=>doAction(button);group.appendChild(button);
   }
   const i=devices.indexOf(t);
-  tools.innerHTML=`${canRetryPlayback(t)?`<button data-act="connect" data-name="${esc(t.id)}">重试播放连接</button>`:''}<button onclick="rpc('opensound')">声音设置</button><button onclick="rpc('add')">蓝牙设置</button><button onclick="openIssue()">问题诊断</button><button onclick="openMic()">通话麦克风</button><button onclick="openAdvanced()">降噪与高级控制</button><button onclick="movePrio(${i},-1)" ${i===0?'disabled':''}>提高优先级</button><button onclick="movePrio(${i},1)" ${i===devices.length-1?'disabled':''}>降低优先级</button><button data-del="${esc(t.id)}">移除设备</button>`;
+  tools.innerHTML=`${canRetryPlayback(t)?`<button data-act="connect" data-name="${esc(t.id)}">重试播放连接</button>`:''}<button onclick="rpc('opensound')">声音设置</button><button onclick="rpc('add')">添加耳机</button><button onclick="openIssue()">问题诊断</button><button onclick="openMic()">通话麦克风</button><button onclick="openAdvanced()">降噪与高级控制</button><button onclick="movePrio(${i},-1)" ${i===0?'disabled':''}>提高优先级</button><button onclick="movePrio(${i},1)" ${i===devices.length-1?'disabled':''}>降低优先级</button><button data-del="${esc(t.id)}">移除设备</button>`;
   tools.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>doAction(b));
   tools.querySelector('[data-del]').onclick=()=>askDel(t.id);
   updateCaseShell();
@@ -1786,34 +1688,68 @@ async function launchAdvanced(){
   catch(e){toast('实验室未打开，请查看日志')}
 }
 const MIC_LABELS={computer:'电脑麦克风（推荐）',airpods:'AirPods 麦克风 · 普通',stereo:'AirPods 麦克风 · 高音质'};
-let micSavedMode='computer',micDraftMode='computer',micService='unknown',micSetupStarted=false,micLoading=false,micReadReady=false,micReadSerial=0;
+let micSavedMode='computer',micDraftMode='computer',micService='unknown',micOs='unknown',micLoading=false,micReadReady=false,micReadSerial=0;
+/* 一键安装向导：页面只显示宿主报告的真实阶段，不替第三方安装程序估算百分比。
+   micOs 回答“这台电脑能不能用高音质通话”，micService 回答“WPods 装没装、跑没跑”。 */
+let micSetupStarted=false;
 function micConnectedTarget(){const t=orbTarget();return t?.connected&&canReconnect(t)&&!currentProgress()?t:null}
+function micSetService(service){
+  const prior=micOs;
+  micService=['unsupported','absent','inactive','running','unknown'].includes(service)?service:'unknown';
+  if(micService!=='unknown')micOs=micService==='unsupported'?'unsupported':'supported';
+  if(prior!==micOs)renderOrb();
+}
+/* 支持的系统在状态卡显示高音质入口：状态卡右侧一枚小标签，不弹窗、不另设按钮。 */
+function micHintHtml(t){
+  if(micOs!=='supported'||!t.connected||isConnecting(t)||isDisconnecting(t)||['stereo_call_active','call_active'].includes(t.audioState))return '';
+  const on=micSavedMode==='stereo';
+  return `<button type="button" class="mic-tag${on?' on':''}" onclick="openMic('stereo')" title="${on?'高音质通话已开启，点这里更改':'查看高音质通话设置'}">${on?'高音质通话 ✓':'高音质通话 ›'}</button>`;
+}
+/* 用普通耳机麦通话时播放会降成电话音质：在用户最在意的那一刻指路。 */
+function callGuidanceHtml(t){
+  if(t.audioState!=='call_active')return '';
+  return `<div class="call-guidance"><span>正在用耳机麦克风通话，播放暂时变成了电话音质。</span><button type="button" onclick="openMic()">${micOs==='unsupported'?'改用电脑麦克风':'查看高音质通话设置'}</button></div>`;
+}
+function renderSetup(){
+  const box=document.getElementById('setupSteps');if(!box)return;
+  box.hidden=micDraftMode!=='stereo'||!micSetupStarted;
+  if(box.hidden)return;
+  const running=micService==='running';
+  const view={
+    env:['done','系统版本符合要求'],
+    download:['done','已打开官方发布页'],
+    install:[running?'done':'current',running?'已检测到 WPods 服务正在运行':'等待你完成安装和 WPods 首次设置'],
+    enable:[running?'current':'pending','服务运行后即可启用']
+  };
+  box.querySelectorAll('.setup-step').forEach(node=>{
+    const [state,text]=view[node.dataset.step];
+    node.className='setup-step '+state;
+    node.querySelector('.setup-note').textContent=text;
+  });
+}
 function renderMicMode(){
   const primary=document.getElementById('micPrimary'),status=document.getElementById('micStatus'),note=document.getElementById('micNote');
-  document.getElementById('micChoiceText').textContent=micLoading?'读取设置中…':MIC_LABELS[micDraftMode];
+  document.getElementById('micChoiceText').textContent=MIC_LABELS[micDraftMode];
   document.getElementById('micSettingsLabel').textContent=MIC_LABELS[micSavedMode];
-  document.querySelectorAll('[data-mic-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.micMode===micDraftMode));b.disabled=micLoading||!micReadReady;});
+  document.querySelectorAll('[data-mic-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.micMode===micDraftMode));b.disabled=micLoading||!micReadReady});
+  renderSetup();
+  primary.className='btn primary mic-primary';
   primary.disabled=micLoading||!micReadReady;
-  const progress=document.getElementById('micSetupProgress');progress.hidden=micDraftMode!=='stereo'||!micSetupStarted;
-  const stage=micService==='running'?(micSavedMode==='stereo'?3:2):1;
-  progress.querySelectorAll('.mic-stage').forEach((node,index)=>{node.classList.toggle('done',index<stage);node.classList.toggle('current',index===stage)});
-  if(micLoading){status.textContent='正在检查环境…';note.textContent='';primary.textContent='请稍候';return;}
-  if(!micReadReady){status.textContent='暂时无法读取设置';note.textContent='请关闭后重新打开';primary.textContent='暂不可用';return;}
+  if(micLoading){status.textContent='正在检查环境…';note.textContent='';primary.textContent='请稍候';return}
+  if(!micReadReady){status.textContent='暂时无法读取设置';note.textContent='请关闭后重新打开';primary.textContent='暂不可用';return}
   if(micDraftMode==='computer'){
-    status.textContent=micSavedMode==='computer'?'当前已选 · 保留系统麦克风':'优先保留立体声播放';note.textContent='保留当前 Windows 麦克风选择';primary.textContent=micSavedMode==='computer'?'完成':'使用电脑麦克风';return;
-  }
+    status.textContent=micSavedMode==='computer'?'当前已选 · 保留系统麦克风':'优先保留立体声播放';note.textContent='保留当前 Windows 麦克风选择';primary.textContent=micSavedMode==='computer'?'完成':'使用电脑麦克风';return}
   if(micDraftMode==='airpods'){
     status.textContent=micSavedMode==='airpods'?'当前已选 · 普通通话':'普通耳机麦克风';note.textContent='通话时可能降低播放音质';
-    primary.textContent=micConnectedTarget()?'应用并重连':micSavedMode==='airpods'?'完成':'启用普通耳机麦';return;
-  }
-  const messages={unsupported:'当前系统 · 需要 Win11',absent:'Win11 · 尚未配置 WPods',inactive:'Win11 · WPods 服务未运行',running:'Win11 · WPods 服务已运行',unknown:'尚未核实 WPods 状态'};
+    primary.textContent=micConnectedTarget()?'应用并重连':micSavedMode==='airpods'?'完成':'启用普通耳机麦';return}
+  const messages={unsupported:'需要 x64 版 Windows 10 2004 或更新版本',absent:'尚未安装 WPods',inactive:'WPods 服务未运行',running:'WPods 服务已运行',unknown:'尚未核实 WPods 状态'};
   status.textContent=messages[micService]||messages.unknown;
-  if(micService==='unsupported'){note.textContent='可以选择电脑麦克风或普通耳机麦';primary.textContent='当前不可用';primary.disabled=true;return;}
+  if(micService==='unsupported'){note.textContent='可以选择电脑麦克风或普通耳机麦';primary.textContent='当前不可用';primary.disabled=true;return}
   if(micService==='running'){
-    note.textContent=micSavedMode==='stereo'?'已选择 · 连接后还需试听确认':'连接后仍需核实耳机麦克风';primary.textContent=micConnectedTarget()?(micSavedMode==='stereo'?'重连以应用':'启用并重连'):micSavedMode==='stereo'?'完成':'一键启用';return;
-  }
-  note.textContent=micService==='absent'?'第三方安装需管理员权限，会改变蓝牙适配器工作方式':'请确认 WPods 已正常运行';
-  primary.textContent=micService==='absent'&&!micSetupStarted?'开始配置':'检测并启用';
+    note.textContent=micSavedMode==='stereo'?'已选择 · 连接后还需试听确认':'连接后仍需核实耳机麦克风';primary.textContent=micConnectedTarget()?(micSavedMode==='stereo'?'重连以应用':'启用并重连'):micSavedMode==='stereo'?'完成':'一键启用';return}
+  if(micService==='absent'){note.textContent=micSetupStarted?'装完后回到这里，小助手会检测 WPods 服务':'打开官方下载页，按 WPods 安装程序的提示操作';primary.textContent=micSetupStarted?'再次打开官方下载页':'打开官方下载页';return}
+  note.textContent=micService==='inactive'?'WPods 已安装，但后台服务没在运行；请先打开一次 WPods 完成首次设置':'请确认 WPods 已正常运行';
+  primary.textContent='检测并启用';
 }
 async function refreshMicMode(resetDraft=false){
   const serial=++micReadSerial;micLoading=true;micReadReady=false;renderMicMode();
@@ -1821,21 +1757,22 @@ async function refreshMicMode(resetDraft=false){
     const [saved,service]=await Promise.all([rpc('getmicmode'),rpc('getwpodsstatus')]);
     if(serial!==micReadSerial)return;
     if(!Object.hasOwn(MIC_LABELS,saved))throw new Error('无法读取麦克风设置');
-    micReadReady=true;micSavedMode=saved;micService=['unsupported','absent','inactive','running','unknown'].includes(service)?service:'unknown';
+    micReadReady=true;micSavedMode=saved;micSetService(service);
     if(resetDraft)micDraftMode=saved;
-  }catch(e){if(serial===micReadSerial){micService='unknown';toast(e.message||'读取设置失败');}}
-  finally{if(serial===micReadSerial){micLoading=false;renderMicMode();}}
+  }catch(e){if(serial===micReadSerial){micService='unknown';toast(e.message||'读取设置失败')}}
+  finally{if(serial===micReadSerial){micLoading=false;renderMicMode()}}
 }
-async function openMic(){
+async function openMic(preferred){
   if(document.getElementById('mSet').classList.contains('open'))closeModal('mSet');
-  micSetupStarted=false;document.getElementById('micPicker').open=false;openModal('mMic');await refreshMicMode(true);
+  document.getElementById('micPicker').open=false;openModal('mMic');await refreshMicMode(true);
+  if(preferred&&micReadReady){micDraftMode=preferred;renderMicMode()}
 }
 function openMicFlow(){closeModal('mMic');openModal('mMicFlow')}
 function backMicFlow(){closeModal('mMicFlow');openModal('mMic');renderMicMode()}
-// Returning from official setup refreshes readiness without changing preferences.
+// Returning from the third-party installer or the WPods first-run screen refreshes readiness; preferences still need a click.
 function refreshMicAfterExternalSetup(){
-  if(!micSetupStarted||micDraftMode!=='stereo'||micLoading||micService==='running')return;
-  if(!document.getElementById('mMic').classList.contains('open'))return;
+  if(micLoading||!document.getElementById('mMic').classList.contains('open'))return;
+  if(micService==='running'||micDraftMode!=='stereo')return;
   refreshMicMode();
 }
 window.addEventListener('focus',refreshMicAfterExternalSetup);
@@ -1843,30 +1780,43 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMic
 document.querySelectorAll('[data-mic-mode]').forEach(b=>b.addEventListener('click',()=>{
   if(micLoading||!micReadReady)return;micDraftMode=b.dataset.micMode;document.getElementById('micPicker').open=false;renderMicMode();
 }));
+async function startSetup(){
+  micLoading=true;renderMicMode();
+  try{
+    if(await rpc('openwpodsdownload')!==true)throw new Error('无法打开官方下载页');
+    micSetupStarted=true;
+  }catch(e){toast(e.message)}
+  finally{micLoading=false;renderMicMode()}
+}
+async function enableStereo(){
+  const target=micConnectedTarget();
+  micLoading=true;renderMicMode();
+  try{
+    if(await rpc('setmicmode','stereo')!==true)throw new Error('配置未应用，请检查 WPods 是否仍在运行');
+    micSavedMode='stereo';micSetupStarted=false;closeModal('mMic');renderOrb();
+    if(target&&micConnectedTarget()?.id===target.id)await doAction(null,target.id,'reconnect');
+    else toast('高音质通话已启用，下次连接生效');
+  }catch(e){toast(e.message)}
+  finally{micLoading=false;renderMicMode()}
+}
 document.getElementById('micPrimary').addEventListener('click',async()=>{
-  if(micLoading||!micReadReady)return;
-  if(micDraftMode==='stereo'&&micService!=='running'){
+  if(micLoading)return;
+  if(micDraftMode==='stereo'){
     if(micService==='unsupported')return;
-    if(micService==='absent'&&!micSetupStarted){
-      micLoading=true;renderMicMode();try{if(await rpc('openwpodsdownload')!==true)throw new Error('无法打开官方下载页');micSetupStarted=true;}catch(e){toast(e.message)}finally{micLoading=false;renderMicMode()}
-    }else{
-      await refreshMicMode();
-      if(micService==='running'&&micDraftMode==='stereo'){
-        micLoading=true;renderMicMode();
-        try{if(await rpc('setmicmode','stereo')!==true)throw new Error('配置未应用');micSavedMode='stereo';toast('已配置高音质通话，下次连接生效')}catch(e){toast(e.message)}finally{micLoading=false;renderMicMode()}
-      }
-    }
+    if(micService==='absent'){startSetup();return}
+    if(micService!=='running')await refreshMicMode();
+    if(micService==='running'){if(micSavedMode==='stereo'&&!micConnectedTarget()){closeModal('mMic');return}await enableStereo()}
     return;
   }
   const chosen=micDraftMode,target=chosen==='computer'?null:micConnectedTarget();
-  if(chosen===micSavedMode&&!target){closeModal('mMic');return;}
+  if(chosen===micSavedMode&&!target){closeModal('mMic');return}
   micLoading=true;renderMicMode();
   try{
     if(chosen!==micSavedMode&&await rpc('setmicmode',chosen)!==true)throw new Error('设置未应用，请检查当前环境后重试');
     micSavedMode=chosen;closeModal('mMic');
-    if(target){const current=micConnectedTarget();if(current?.id===target.id)await doAction(null,target.id,'reconnect');else toast('设置已保存，下次连接生效');}
+    if(target){const current=micConnectedTarget();if(current?.id===target.id)await doAction(null,target.id,'reconnect');else toast('设置已保存，下次连接生效')}
     else toast(chosen==='computer'?'已保留系统麦克风':'设置已保存，下次连接生效');
-  }catch(e){toast(e.message);try{micService=await rpc('getwpodsstatus')}catch(_){micService='unknown'}}
+  }catch(e){toast(e.message);try{micSetService(await rpc('getwpodsstatus'))}catch(_){micService='unknown'}}
   finally{micLoading=false;renderMicMode()}
 });
 async function openSettings(){
@@ -1920,6 +1870,9 @@ function applyPolledDevices(d){
 (async()=>{
   try { rpc('bootok','vp='+innerWidth+'x'+innerHeight+' dpr='+devicePixelRatio); } catch(e) {}
   const v=await rpc('getversion');
+  // The hi-fi call hint on the status card needs the OS answer before the user opens anything.
+  rpc('getwpodsstatus').then(micSetService,()=>{});
+  rpc('getmicmode').then(mode=>{if(Object.hasOwn(MIC_LABELS,mode)){micSavedMode=mode;renderOrb()}},()=>{});
   document.getElementById('ver').textContent='v'+v;
   refreshList();syncWindowShape();
   let pollBusy=false;setInterval(async()=>{if(pollBusy||document.hidden)return;pollBusy=true;try{applyPolledDevices(parseList(await rpc('statuspoll')))}catch(e){document.getElementById('badge').textContent='状态待刷新'}finally{pollBusy=false}},4000);

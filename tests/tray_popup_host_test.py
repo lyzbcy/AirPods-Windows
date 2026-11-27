@@ -7,7 +7,7 @@ def extract(name):
     return source[a:source.index('\n}',a)+2]+'\n'
 main=(root/'airpods_buddy.ahk').read_text(encoding='utf-8-sig')
 for name,ok in {
-    'main_interactive_surface_opaque': 'WinSetTransColor("FDEEFF", myGui)' not in main and 'wvc.DefaultBackgroundColor := 0xFFFFF7E8' in main,
+    'main_interactive_surface_opaque': 'WinSetTransColor("FDEEFF", myGui)' not in main and 'wvc.DefaultBackgroundColor := 0xE8F7FFFF' in main,
     'custom_popup_interactive_surface_opaque': 'WinSetTransColor("FDEEFF", trayPopupGui)' not in source and 'trayPopupGui.BackColor := "FFF7E8"' in source,
     'tray_advanced_opens_explanation_before_external_lab': 'case "advanced": ShowAdvancedExplanation()' in source and 'A_TrayMenu.Add("🎧 降噪/通透实验室", (*) => ShowAdvancedExplanation())' in main,
     'custom_popup_no_second_webview': 'WebView2.create' not in extract('TrayPopupShow') and 'TrayPopupPick.Bind(row[2])' in source,

@@ -5,6 +5,16 @@
 
 ## 目标与边界
 
+### USB/IP 内嵌打包实验
+
+`scripts/bundle-usbip-experiment.py` 可把 [usbip-win2 0.9.8.1 x64 官方原包](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) 与 [BSD 2-Clause 许可原文](https://raw.githubusercontent.com/vadimgrn/usbip-win2/v.0.9.8.1/LICENSE.txt) 内嵌到已构建的小助手 EXE。构建接收这两份本地输入，固定核对 SHA-256，写入资源后再读回核对，并生成独立回执和随包许可文件。
+
+```powershell
+python -I scripts/bundle-usbip-experiment.py --build-dir <带构建清单的目录> --installer <官方x64原包> --license <许可原文> --output-dir <尚未创建的输出目录>
+```
+
+实验产物名为 `AirPodsBuddy-USBIP-experiment.exe`，用于确认单文件能携带驱动包。1.9.58 基础 EXE 为 8.6 MiB，内嵌后为 33.5 MiB。高级功能的安装入口、适配器接管与回退、AAP 模式读回仍需实现并验收。
+
 历史 2026-10-19 beta.1 设计背景：用户提出 Pro 3、多应用麦克风争用、希望支持入耳检测和通透 / 降噪控制。本增量只建立独立 AAP 控制实验室，不改主程序连接 / 切麦后端，不把经典蓝牙 HFP 音质限制与 AAP 控制混为一谈。主程序 APP_VERSION 保留 1.9.23 候选；Beta 自有 csproj 版本 1.10.0-beta.1，独立 exe 与配置目录。
 
 结构：`beta/AirPodsBuddy.Beta/Protocol.cs` 纯协议；`Session.cs` 可注入 IChannel 的会话；`Driver.cs` SetupAPI 只读枚举与异步句柄；`Program.cs` WinForms 与诊断；`beta/tests` 无 NuGet 测试控制台。遵守根 SKILL / AGENTS 的发布、桌面测试和配对红线。

@@ -38,7 +38,10 @@ Check("resolver_requires_running_service", ResolveWPodsStereoCapture(address, fa
 Check("resolver_uses_only_active_capture", ResolveWPodsStereoCapture(address, fake, () => "running", accept) = cap && fake.queries = 1)
 fake.broken := true
 Check("resolver_error_never_routes", ResolveWPodsStereoCapture(address, fake, () => "running", accept) = "")
-Check("guide_win10_does_not_query_service", WPodsGuideStatus("10.0.19045", (*) => 1/0) = "unsupported")
+Check("guide_win10_2004_is_supported", WPodsGuideStatus("10.0.19041", () => "absent", "AMD64") = "absent")
+Check("guide_win10_22h2_queries_wpods_service", WPodsGuideStatus("10.0.19045", () => "running", "AMD64") = "running")
+Check("guide_older_win10_does_not_query_service", WPodsGuideStatus("10.0.18363", (*) => 1/0, "AMD64") = "unsupported")
+Check("guide_non_x64_does_not_query_service", WPodsGuideStatus("10.0.22631", (*) => 1/0, "ARM64") = "unsupported")
 Check("guide_win11_absent_service", WPodsGuideStatus("10.0.22631", (*) => "absent") = "absent")
 Check("guide_win11_inactive_service", WPodsGuideStatus("10.0.22631", (*) => "inactive") = "inactive")
 Check("guide_win11_running_is_not_mic_confirmation", WPodsGuideStatus("10.0.22631", (*) => "running") = "running")
