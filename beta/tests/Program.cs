@@ -119,12 +119,15 @@ fake = new FakeChannel();
 await using (var session = new Session(fake))
 {
     await session.StartAsync(true, TimeSpan.FromSeconds(1));
+    Check(session.ReadNoiseState() == new NoiseState(true, null, null), "open channel does not imply an initial noise state");
     try { await session.ChangeAdaptiveLevelAsync(50, TimeSpan.FromSeconds(1)); Check(false, "adaptive requires observed mode"); }
     catch (InvalidOperationException) { Check(session.IsOpen && fake.Writes.Count == 3, "adaptive requires observed mode; no write"); }
     int seen = 0;
     session.Observed += _ => Interlocked.Increment(ref seen);
     fake.Push(Protocol.SetNoise(NoiseMode.Adaptive)); fake.Push(Protocol.SetAdaptiveLevel(50));
     await Until(() => Volatile.Read(ref seen) >= 2);
+    Check(session.ReadNoiseState() == new NoiseState(true, NoiseMode.Adaptive, 50),
+        "status reads the subscribed adaptive report");
     var request = session.ChangeAdaptiveLevelAsync(50, TimeSpan.FromSeconds(1));
     await Task.Delay(25);
     Check(!request.IsCompleted, "old adaptive readback rejected");
@@ -136,8 +139,19 @@ await using (var session = new Session(fake))
     var mismatch = session.ChangeAdaptiveLevelAsync(75, TimeSpan.FromSeconds(1));
     await Task.Delay(15); fake.Push(Protocol.SetAdaptiveLevel(25));
     Check(await mismatch == 25, "adaptive mismatch returned as evidence");
+    int reportsBeforeModeChange = Volatile.Read(ref seen);
+    fake.Push(Protocol.SetNoise(NoiseMode.Anc));
+    fake.Push(Protocol.SetAdaptiveLevel(80));
+    await Until(() => Volatile.Read(ref seen) >= reportsBeforeModeChange + 2);
+    Check(session.ReadNoiseState() == new NoiseState(true, NoiseMode.Anc, null),
+        "leaving adaptive clears the level and later level reports cannot populate it");
+    fake.Push(Protocol.SetNoise(NoiseMode.Adaptive));
+    await Until(() => session.ReadNoiseState().Mode == NoiseMode.Adaptive);
+    Check(session.ReadNoiseState().AdaptiveLevel is null,
+        "returning to adaptive waits for a new level report");
     try { await session.ChangeAdaptiveLevelAsync(75, TimeSpan.FromMilliseconds(50)); Check(false, "adaptive timeout"); }
     catch (OperationCanceledException) { Check(!session.IsOpen && fake.Disposed, "adaptive timeout closes session"); }
+    Check(session.ReadNoiseState() == default, "closed session suppresses old readback");
 }
 
 Console.WriteLine($"BETA_PASS assertions={checks} hardware=false");

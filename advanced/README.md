@@ -32,8 +32,12 @@ unverified on the physical radio.
 
 `radio-session` uses the same automatic import and accepts sequential commands
 on standard input for the lifetime of one AAP channel and the same 45-second
-export. After the `channel-open` message, send one line at a time and wait for
-the result before sending `anc`, `transparency`, `adaptive`, `off` or
+export. After the `channel-open` message, `status` returns a `radio-state` record
+with the latest subscribed mode and adaptive level without writing to the
+earbuds. The value is null until the earbuds have reported it. Leaving
+Adaptive clears the level until a new report is received in Adaptive mode.
+Send one line at a time and wait for the result before sending
+`anc`, `transparency`, `adaptive`, `off` or
 `level 55`. Values from 0 through 100 are accepted for `level` after the peer
 reports Adaptive mode. Results contain requested and observed values separately,
 including a missing or different readback. Send `quit` or close input to

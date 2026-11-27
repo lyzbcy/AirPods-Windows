@@ -6,6 +6,8 @@ public interface IChannel : IAsyncDisposable
     Task<byte[]> ReadAsync(CancellationToken token);
 }
 
+public readonly record struct NoiseState(bool ChannelOpen, NoiseMode? Mode, byte? AdaptiveLevel);
+
 public sealed class Session : IAsyncDisposable
 {
     readonly IChannel channel;
@@ -16,11 +18,18 @@ public sealed class Session : IAsyncDisposable
     TaskCompletionSource<Report>? pending;
     Type? pendingType;
     NoiseMode? observedMode;
+    byte? observedAdaptiveLevel;
     int closed;
     public bool IsOpen => Volatile.Read(ref closed) == 0 && reader != null && !reader.IsCompleted;
     public event Action<Report>? Observed;
     public event Action<string>? Ended;
     public Session(IChannel channel) => this.channel = channel;
+
+    public NoiseState ReadNoiseState()
+    {
+        lock (gate)
+            return IsOpen ? new(true, observedMode, observedAdaptiveLevel) : default;
+    }
 
     public async Task StartAsync(bool enableH2, TimeSpan timeout, CancellationToken cancellation = default)
     {
@@ -50,8 +59,16 @@ public sealed class Session : IAsyncDisposable
                 {
                     lock (gate)
                     {
-                        if (report is Noise noise) observedMode = noise.Mode;
-                        if (pendingType?.IsInstanceOfType(report) == true) pending?.TrySetResult(report);
+                        if (report is Noise noise)
+                        {
+                            observedMode = noise.Mode;
+                            if (noise.Mode != NoiseMode.Adaptive) observedAdaptiveLevel = null;
+                        }
+                        if (report is AdaptiveNoise adaptive && observedMode == NoiseMode.Adaptive)
+                            observedAdaptiveLevel = adaptive.Level;
+                        if (pendingType?.IsInstanceOfType(report) == true &&
+                            (report is not AdaptiveNoise || observedMode == NoiseMode.Adaptive))
+                            pending?.TrySetResult(report);
                     }
                     Observed?.Invoke(report);
                 }

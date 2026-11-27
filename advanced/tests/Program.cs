@@ -591,6 +591,9 @@ var levelResult = await acceptedLevel;
 Check(!levelResult.Matched && levelResult.RequestedLevel == 55 && levelResult.ObservedLevel == 58 &&
     appUsb.Writes.Last().AsSpan(8).SequenceEqual(AirPodsBuddy.Beta.Protocol.SetAdaptiveLevel(55)),
     "standalone_level_command_writes_only_the_level_and_reports_the_actual_peer_value");
+int writesBeforeStatus = appUsb.Writes.Count;
+Check(bridgeAap.ReadNoiseState() == new AirPodsBuddy.Beta.NoiseState(true, AirPodsBuddy.Beta.NoiseMode.Adaptive, 58) &&
+    appUsb.Writes.Count == writesBeforeStatus, "bridge_status_reports_the_peer_level_without_sending_traffic");
 await bridgeAap.DisposeAsync();
 Check(appUsb.Writes.Last().AsSpan(8).SequenceEqual(disconnectSignal),
     "disposing_aap_session_sends_l2cap_disconnect_on_physical_usb");

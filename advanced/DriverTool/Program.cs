@@ -151,6 +151,16 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe" or "rad
                             if (ready != input || !aap.IsOpen) break;
                             string? line = await input;
                             if (line is null || line == "quit") break;
+                            if (line == "status")
+                            {
+                                var state = aap.ReadNoiseState();
+                                Console.WriteLine(JsonSerializer.Serialize(new
+                                {
+                                    operation = "radio-state", channelOpen = state.ChannelOpen,
+                                    observedMode = state.Mode?.ToString(), observedLevel = state.AdaptiveLevel
+                                }));
+                                continue;
+                            }
                             var words = line.Length <= 24 ? line.Split(' ', 3) : [];
                             RadioNoiseCommand? command = words.Length is 1 or 2
                                 ? RadioNoiseCommand.Parse(words[0], words.Length == 2 ? words[1] : null) : null;
