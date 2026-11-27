@@ -18,7 +18,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\EmbeddedRadioWorker.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.70"
+APP_VERSION   := "1.9.71"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -634,6 +634,48 @@ StopEmbeddedRadioSession(*) {
 EndEmbeddedRadioSession() {
     global trayRadioSession
     return IsSet(trayRadioSession) && trayRadioSession.RequestEnd()
+}
+
+StartRadioRecoveryCheck(id) {
+    static busy := false
+    if busy
+        return Reply(id, JsonStr("busy"))
+    if !EmbeddedRadioWorker.Available() || !A_IsAdmin
+        return Reply(id, JsonStr("administrator-required"))
+    busy := true
+    try {
+        nonce := NewResourceRunId()
+        pid := EmbeddedRadioWorker.Start(nonce, DllCall("GetCurrentProcessId", "uint"), true)
+        pipe := RadioControlPipe(nonce, pid)
+        process := DllCall("OpenProcess", "uint", 0x100000, "int", false, "uint", pid, "ptr")
+        if !process
+            throw OSError()
+    } catch {
+        busy := false
+        return Reply(id, JsonStr("radio-state-unavailable"))
+    }
+    deadline := A_TickCount + 7000
+    SetTimer(Poll, 80)
+
+    Poll() {
+        try {
+            if pipe.TryConnect() && RegExMatch(pipe.Read(),
+                '\A\{"operation":"radio-recovery","state":"(original-driver-started|original-driver-not-healthy|original-driver-not-confirmed|no-journal|winusb-bound|radio-not-present|radio-state-unavailable|device-mismatch|virtual-cleanup-pending|busy)"\}\z',
+                &result)
+                return Finish(result[1])
+            if A_TickCount < deadline && DllCall("WaitForSingleObject", "ptr", process, "uint", 0) = 258
+                return
+        }
+        Finish("radio-state-unavailable")
+    }
+
+    Finish(state) {
+        SetTimer(Poll, 0)
+        pipe.Close()
+        DllCall("CloseHandle", "ptr", process)
+        busy := false
+        Reply(id, JsonStr(state))
+    }
 }
 
 PetApply(state, detail := "") {
@@ -1954,6 +1996,7 @@ WebMessageHandler(core, args) {
         case "radioworker":        Reply(id, EmbeddedRadioWorker.Available() ? "true" : "false")
         case "startembeddedradio": Reply(id, JsonStr(StartEmbeddedRadioSession(arg1)))
         case "stopembeddedradio":  Reply(id, EndEmbeddedRadioSession() ? "true" : "false")
+        case "confirmradiorecovery": StartRadioRecoveryCheck(id)
         case "radiomenu":
             available := RadioMenuAvailable()
             if available
@@ -2810,7 +2853,7 @@ ValidBridgeArgs(cmd, parts) {
     argc := parts.Length - 2
     if (argc = 1 && parts[3] = "")
         argc := 0
-    if cmd = "usbipstatus" || cmd = "radiomenustatus" || cmd = "radiomenu" || cmd = "radioworker" || cmd = "stopembeddedradio"
+    if cmd = "usbipstatus" || cmd = "radiomenustatus" || cmd = "radiomenu" || cmd = "radioworker" || cmd = "stopembeddedradio" || cmd = "confirmradiorecovery"
         return argc = 0
     if cmd = "startembeddedradio"
         return argc = 1 && RegExMatch(parts[3], "\A[0-9A-F]{12}\z") != 0

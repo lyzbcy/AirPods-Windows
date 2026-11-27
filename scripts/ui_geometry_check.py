@@ -298,11 +298,15 @@ with sync_playwright() as pw:
         assert page.locator('#mMic').evaluate("e=>e.classList.contains('open')")
         print("PASS the_optional_flow_explains_the_same_four_steps_in_plain_words")
 
-        page.evaluate("""()=>{closeModal('mMic');window.usbIpFixture={driver:'running',recovery:'record'};window.radioMenuFixture=false;
+        page.evaluate("""()=>{closeModal('mMic');window.usbIpFixture={driver:'running',recovery:'record'};window.radioMenuFixture=false;window.recoveryFixture='winusb-bound';
           const previousRpc=rpc;rpc=async(cmd,...args)=>{
             if(cmd==='usbipstatus')return usbIpFixture;
             if(cmd==='usbipavailable')return true;
             if(cmd==='usbipsetup'){calls.push([cmd]);return 'started'}
+            if(cmd==='confirmradiorecovery'){
+              if(recoveryFixture==='original-driver-started')usbIpFixture.recovery='no-record';
+              return recoveryFixture;
+            }
             if(cmd==='radioworker')return true;
             if(cmd==='startembeddedradio'){calls.push([cmd,...args]);return 'Starting'}
             if(cmd==='stopembeddedradio'){calls.push([cmd]);return true}
@@ -316,6 +320,14 @@ with sync_playwright() as pw:
            '驱动已安装并运行' in driver_status.inner_text() and not page.locator('#radioMenu').is_visible()
            and driver_status.bounding_box()['y'] < page.locator('#mAdvanced .flow').bounding_box()['y']
            and not page.locator('#usbipInstall').is_visible())
+        page.locator('#usbipRecovery').click()
+        page.wait_for_function("()=>document.getElementById('usbipInstallState').textContent.includes('仍绑定 WinUSB')")
+        ok('advanced_recovery_check_keeps_the_action_until_recovery_is_verified',
+           page.locator('#usbipRecovery').is_visible() and '恢复记录仍在' in driver_status.inner_text())
+        page.evaluate("()=>{recoveryFixture='original-driver-started'}")
+        page.locator('#usbipRecovery').click()
+        page.wait_for_function("()=>document.getElementById('usbipRecovery').hidden")
+        ok('advanced_recovery_check_retires_verified_record', '恢复记录已清除' in driver_status.inner_text())
         page.evaluate("()=>{usbIpFixture={driver:'incomplete',recovery:'no-record'};refreshUsbIpStatus()}")
         page.locator('#usbipInstall').click()
         ok('advanced_explicit_install_is_available_for_incomplete_driver',

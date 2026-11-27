@@ -4,6 +4,13 @@
 without changing its driver or deleting the journal. A successful status
 requires the original driver identity and a started, healthy PnP device.
 
+`confirm-recovered` checks whether Windows already restored the exact saved
+driver and started device, for example after the owner reconnects a USB radio.
+It takes the same session lease as the worker and removes the physical recovery
+record only after exact readback, with no pending virtual cleanup. It never
+binds a driver. The advanced panel can run it through a local authenticated
+pipe without an earbud address. Actual recovery and readback remain distinct.
+
 The experimental `radio-export` diagnostic uses the same protected recovery
 journal as `radio-probe`. It requires the exact radio instance and a 12-digit
 hexadecimal Windows Bluetooth address through `AIRPODS_BUDDY_RADIO` and

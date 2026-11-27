@@ -106,13 +106,18 @@ function Get-UsbIpInstallState {
 
 function Get-UsbIpRecoveryRecordState {
     # Check only existence. The protected diagnostic owns the contents and restoration.
-    try {
-        $null = Get-Item -LiteralPath (Join-Path $env:ProgramData 'AirPodsBuddy-DriverRecovery\adapter-recovery.json') -Force -ErrorAction Stop
-        return 'record'
-    } catch {
-        if ($_.CategoryInfo.Category -eq 'ObjectNotFound') { return 'no-record' }
-        return 'unknown'
+    $unknown = $false
+    $directory = Join-Path $env:ProgramData 'AirPodsBuddy-DriverRecovery'
+    foreach ($name in 'adapter-recovery.json','virtual-export.txt','virtual-microphone.txt') {
+        try {
+            $null = Get-Item -LiteralPath (Join-Path $directory $name) -Force -ErrorAction Stop
+            return 'record'
+        } catch {
+            if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { $unknown = $true }
+        }
     }
+    if ($unknown) { return 'unknown' }
+    return 'no-record'
 }
 
 function Invoke-UsbIpSetup {

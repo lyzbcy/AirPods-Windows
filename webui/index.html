@@ -870,6 +870,7 @@
     <div class="adv-status">
       <b>本机 USB/IP 驱动</b><span id="usbipInstallState" role="status"></span>
       <div><button class="btn" id="usbipInstall" hidden onclick="installUsbIp()">安装内置 USB/IP 驱动</button></div>
+      <div><button class="btn" id="usbipRecovery" hidden onclick="confirmRadioRecovery()">复查蓝牙恢复</button></div>
       <span id="radioMenuState" role="status"></span>
       <div><button class="btn" id="radioMenu" hidden onclick="openRadioMenu()">调整降噪与通透</button></div>
       <div><button class="btn" id="radioStart" hidden onclick="startRadioControl()">启动降噪控制</button></div>
@@ -1734,14 +1735,15 @@ async function showUpdate(d){
   openModal('mUpd');
 }
 /* ---------- 设置 ---------- */
-let usbIpStatusRequest=0,usbIpInstalling=false;
+let usbIpStatusRequest=0,usbIpInstalling=false,usbIpRecoveryChecking=false;
 async function refreshUsbIpStatus(installMessage=''){
   const request=++usbIpStatusRequest;
   const button=document.getElementById('usbipInstall'),status=document.getElementById('usbipInstallState');
+  const recoveryButton=document.getElementById('usbipRecovery');
   button.hidden=true;
   status.textContent=installMessage||'正在检查 USB/IP 驱动…';
-  const [available,state]=await Promise.all([
-    rpc('usbipavailable').catch(()=>false),rpc('usbipstatus').catch(()=>null)]);
+  const [available,state,bundled]=await Promise.all([
+    rpc('usbipavailable').catch(()=>false),rpc('usbipstatus').catch(()=>null),rpc('radioworker').catch(()=>false)]);
   if(request!==usbIpStatusRequest||usbIpInstalling)return;
   const driver=state?.driver;
   const labels={running:'USB/IP 驱动已安装并运行',registered:'USB/IP 驱动已安装，部分组件尚未运行',
@@ -1751,6 +1753,27 @@ async function refreshUsbIpStatus(installMessage=''){
   status.textContent=[installMessage,(labels[driver]||'USB/IP 驱动状态未确认')+'。',recovery].filter(Boolean).join('');
   button.hidden=available!==true||!['absent','incomplete'].includes(driver);
   button.disabled=false;
+  recoveryButton.hidden=bundled!==true||state?.recovery!=='record';
+  recoveryButton.disabled=usbIpRecoveryChecking;
+}
+async function confirmRadioRecovery(){
+  if(usbIpRecoveryChecking)return;
+  usbIpRecoveryChecking=true;
+  const button=document.getElementById('usbipRecovery');
+  button.disabled=true;
+  document.getElementById('usbipInstallState').textContent='正在复查原蓝牙驱动…';
+  const result=await rpc('confirmradiorecovery').catch(()=>null);
+  usbIpRecoveryChecking=false;
+  const messages={
+    'original-driver-started':'已确认原蓝牙驱动恢复，恢复记录已清除。',
+    'original-driver-not-healthy':'原蓝牙驱动已绑定，但设备尚未正常启动。',
+    'winusb-bound':'适配器仍绑定 WinUSB。请拔插 USB 蓝牙适配器后再复查。',
+    'radio-not-present':'Windows 尚未检测到原蓝牙适配器。',
+    'no-journal':'当前没有待核对的恢复记录。',
+    'virtual-cleanup-pending':'虚拟设备仍待清理，恢复记录已保留。',
+    'administrator-required':'请以管理员身份打开小助手，再复查恢复。',
+    busy:'高级控制或驱动恢复仍在进行，请稍后复查。'};
+  return refreshUsbIpStatus(messages[result]||'暂未确认原蓝牙驱动恢复，记录已保留。');
 }
 async function installUsbIp(){
   const button=document.getElementById('usbipInstall'),status=document.getElementById('usbipInstallState');

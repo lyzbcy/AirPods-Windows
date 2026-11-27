@@ -78,9 +78,19 @@ public sealed class AdapterBindingTransaction(string directory, IAdapterBindingB
 
     // Status is a read-only snapshot. The atomic journal replacement yields
     // either version of the journal while another process is binding.
-    public RecoveryStatus Inspect()
+    public RecoveryStatus Inspect() => Inspect(ReadJournal());
+
+    public RecoveryStatus ConfirmRestored()
     {
-        var journal = ReadJournal();
+        using var lease = Lock();
+        var status = Inspect(ReadJournal());
+        if (status.State != "original-driver-started") return status;
+        File.Delete(JournalPath);
+        return status with { Pending = false, Phase = null };
+    }
+
+    RecoveryStatus Inspect(Journal? journal)
+    {
         if (journal is null) return new(false, null, "no-journal", null, null, null);
         try
         {

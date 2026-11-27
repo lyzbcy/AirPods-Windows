@@ -436,6 +436,18 @@ try
     // New owner simulates a process restart without disposing the old transaction.
     new AdapterBindingTransaction(journalDirectory, radio).Recover();
     Check(radio.Current == radio.Original && !File.Exists(journalPath), "restart_recovery_restores_exact_driver_and_removes_journal");
+    transaction.TakeOver(radio.Original.Instance);
+    var verifyBindingHook = radio.BeforeMutation;
+    radio.BeforeMutation = () => throw new InvalidOperationException("Confirmation must never bind a driver");
+    Check(transaction.ConfirmRestored() is { State: "winusb-bound", Pending: true } && File.Exists(journalPath),
+        "recovery_confirmation_preserves_the_journal_when_winusb_is_bound");
+    radio.Current = radio.Original with { Started = false, Problem = 31 };
+    Check(transaction.ConfirmRestored() is { State: "original-driver-not-healthy", Pending: true } && File.Exists(journalPath),
+        "recovery_confirmation_requires_the_original_device_to_be_healthy");
+    radio.Current = radio.Original;
+    Check(transaction.ConfirmRestored() is { State: "original-driver-started", Pending: false } && !File.Exists(journalPath),
+        "external_recovery_confirmation_clears_only_a_verified_journal_without_binding");
+    radio.BeforeMutation = verifyBindingHook;
     radio.FailTakeover = true;
     try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Failed binding accepted"); }
     catch (IOException) { Check(radio.Current == radio.Original && !File.Exists(journalPath), "partially_failed_binding_restores_automatically"); }

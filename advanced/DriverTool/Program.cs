@@ -54,6 +54,24 @@ if (args.Length == 1 && args[0] == "recover")
     Console.WriteLine(JsonSerializer.Serialize(new { operation = "recover", recovered = RecoveryOwner.Recover() }));
     return;
 }
+if (args.Length == 1 && args[0] == "confirm-recovered")
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-recovery", state = ConfirmRecoveryState() }));
+    return;
+}
+if (args.Length == 4 && args[0] == "confirm-recovered" && args[1] == "--desktop" &&
+    int.TryParse(args[3], out int recoveryOwnerPid) && recoveryOwnerPid > 0)
+{
+    using var owner = Process.GetProcessById(recoveryOwnerPid);
+    _ = owner.SafeHandle;
+    if (owner.HasExited) return;
+    using var pipe = LocalRadioControl.CreatePipe(args[2]);
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    await LocalRadioControl.AuthenticateDesktopAsync(pipe, (uint)recoveryOwnerPid, timeout.Token);
+    if (!owner.HasExited)
+        await LocalRadioControl.ReportDesktopRecoveryAsync(pipe, ConfirmRecoveryState(), timeout.Token);
+    return;
+}
 if (args.Length == 3 && args[0] is "watch" or "watch-microphone" && int.TryParse(args[1], out int parentId)
     && long.TryParse(args[2], out long startTicks) && parentId > 0)
 {
@@ -274,7 +292,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover-status | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce> | --desktop <nonce> <owner-pid>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> | mic-enumerate-test <vid> <pid> | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover-status | confirm-recovered [--desktop <nonce> <owner-pid>] | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce> | --desktop <nonce> <owner-pid>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> | mic-enumerate-test <vid> <pid> | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);
@@ -306,4 +324,14 @@ static string? ReadRecoveryBlock()
     catch (DirectoryNotFoundException) { }
     catch (UnauthorizedAccessException) { return "RecoveryUnavailable"; }
     return null;
+}
+
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+static string ConfirmRecoveryState()
+{
+    try { return RecoveryOwner.ConfirmRestored(); }
+    catch (IOException error) when ((error.HResult & 0xffff) is 32 or 33) { return "busy"; }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException
+        or InvalidOperationException or ArgumentException or FormatException)
+    { return "radio-state-unavailable"; }
 }

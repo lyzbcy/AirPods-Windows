@@ -66,6 +66,14 @@ static class RecoveryOwner
     public static FileStream AcquireRadioLease() => new(Path.Combine(DirectoryPath, "radio-session.lock"),
         FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
+    public static string ConfirmRestored()
+    {
+        RequireProtectedDirectory();
+        using var lease = AcquireRadioLease();
+        if (HasVirtualJournal) return "virtual-cleanup-pending";
+        return new AdapterBindingTransaction(DirectoryPath, new WindowsAdapterBindingBackend()).ConfirmRestored().State;
+    }
+
     public static bool Recover()
     {
         RequireProtectedDirectory();

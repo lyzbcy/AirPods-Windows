@@ -54,12 +54,19 @@ public static class LocalRadioControl
     }
 
     [SupportedOSPlatform("windows")]
-    public static async Task<string> ReadDesktopSelectionAsync(NamedPipeServerStream pipe, uint ownerPid,
+    public static async Task AuthenticateDesktopAsync(NamedPipeServerStream pipe, uint ownerPid,
         CancellationToken cancellation)
     {
         await pipe.WaitForConnectionAsync(cancellation);
         if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint actualPid) || actualPid != ownerPid)
             throw new UnauthorizedAccessException("The radio pipe client is not the desktop owner");
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static async Task<string> ReadDesktopSelectionAsync(NamedPipeServerStream pipe, uint ownerPid,
+        CancellationToken cancellation)
+    {
+        await AuthenticateDesktopAsync(pipe, ownerPid, cancellation);
         await WriteLineAsync(pipe, "{\"operation\":\"radio-session\",\"state\":\"select-target\"}", cancellation);
         // Fixed-size frame. EOF, a short frame, or any extra token can't be
         // interpreted as the first selection or reach the takeover code.
@@ -77,6 +84,10 @@ public static class LocalRadioControl
     public static Task ReportDesktopStartupFailureAsync(NamedPipeServerStream pipe, string state,
         CancellationToken cancellation) => WriteLineAsync(pipe, JsonSerializer.Serialize(new
         { operation = "radio-startup", state }), cancellation);
+
+    public static Task ReportDesktopRecoveryAsync(NamedPipeServerStream pipe, string state,
+        CancellationToken cancellation) => WriteLineAsync(pipe, JsonSerializer.Serialize(new
+        { operation = "radio-recovery", state }), cancellation);
 
     public static EndState DetermineEndState(bool bindingAttempted, bool restored, bool recoveryPending)
     {

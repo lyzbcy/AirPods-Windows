@@ -111,7 +111,7 @@ class EmbeddedRadioWorker {
         return {path: path, dir: dir}
     }
 
-    static Start(nonce, owner) {
+    static Start(nonce, owner, recoveryCheck := false) {
         if !RegExMatch(nonce, "\A[0-9a-f]{32}\z") || !IsInteger(owner) || owner <= 0
             throw ValueError("Invalid radio worker invitation")
         worker := this.Executable()
@@ -127,7 +127,8 @@ class EmbeddedRadioWorker {
         environment := Buffer(size, 0), offset := 0
         for item in variables
             offset += StrPut(item, environment.Ptr + offset, "UTF-16")
-        text := '"' worker.path '" radio-session --desktop ' nonce ' ' owner
+        operation := recoveryCheck ? "confirm-recovered" : "radio-session"
+        text := '"' worker.path '" ' operation ' --desktop ' nonce ' ' owner
         command := Buffer(StrPut(text, "UTF-16"))
         StrPut(text, command, "UTF-16")
         startup := Buffer(104, 0), process := Buffer(24, 0)
