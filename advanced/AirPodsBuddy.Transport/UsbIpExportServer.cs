@@ -106,7 +106,14 @@ public sealed class UsbIpExportServer
                 }
             }
             catch (Exception e) when (e is IOException or OperationCanceledException or SocketException) { }
-            finally { if (ownsDevice) Volatile.Write(ref imported, 0); }
+            finally
+            {
+                if (ownsDevice)
+                {
+                    if (device is WinUsbRadio radio) radio.InvalidateTargetLink();
+                    Volatile.Write(ref imported, 0);
+                }
+            }
         }
     }
 

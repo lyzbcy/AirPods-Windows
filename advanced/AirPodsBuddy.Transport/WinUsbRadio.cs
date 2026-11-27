@@ -12,6 +12,8 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
     readonly SafeFileHandle file;
     readonly IntPtr usb;
     readonly HashSet<byte> pipes = [];
+    readonly byte? eventPipe;
+    readonly HciTargetLink? targetLink;
     readonly object gate = new();
     readonly CancellationTokenSource lifetime = new();
     int active;
@@ -44,11 +46,12 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
     [DllImport("winusb.dll", SetLastError = true)] static extern bool WinUsb_ControlTransfer(IntPtr usb, Setup setup, IntPtr buffer, uint length, out uint transferred, IntPtr overlapped);
     [DllImport("winusb.dll", SetLastError = true)] static extern bool WinUsb_GetOverlappedResult(IntPtr usb, IntPtr overlapped, out uint transferred, bool wait);
 
-    public WinUsbRadio(string interfacePath)
+    public WinUsbRadio(string interfacePath, HciTargetLink? targetLink = null)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         if (!interfacePath.StartsWith(@"\\?\usb#", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Expected an exact USB device interface path");
+        this.targetLink = targetLink;
         file = CreateFileW(interfacePath, 0xc0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
         if (file.IsInvalid) { file.Dispose(); throw new Win32Exception(); }
         try
@@ -61,10 +64,19 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
             {
                 if (!WinUsb_QueryPipe(usb, 0, i, out var pipe)) throw new Win32Exception();
                 if (pipe.Type is 2 or 3) pipes.Add(pipe.Id);
+                if (targetLink is not null && pipe.Type == 3 && (pipe.Id & 0x80) != 0)
+                {
+                    if (eventPipe is not null) throw new InvalidDataException("Ambiguous Bluetooth event pipe");
+                    eventPipe = pipe.Id;
+                }
             }
+            if (targetLink is not null && eventPipe is null)
+                throw new InvalidDataException("Bluetooth event pipe is missing");
         }
         catch { if (usb != IntPtr.Zero) WinUsb_Free(usb); file.Dispose(); throw; }
     }
+
+    internal void InvalidateTargetLink() => targetLink?.Invalidate();
 
     public (byte[] Device, byte[] Interfaces) ReadExportDescription()
     {
@@ -157,9 +169,19 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
                 success = WinUsb_GetOverlappedResult(usb, overlap, out count, true);
                 error = success ? 0 : Marshal.GetLastWin32Error();
             }
-            cancellation.ThrowIfCancellationRequested();
-            if (!success) return new(error == 121 ? -110 : error == 995 ? -104 : -5, [], 0);
+            if (!success)
+            {
+                // Idle event reads can time out or be unlinked while the
+                // radio link is healthy. Discard the lease on device errors.
+                if (pipe == eventPipe && error is not (121 or 995))
+                    InvalidateTargetLink();
+                cancellation.ThrowIfCancellationRequested();
+                return new(error == 121 ? -110 : error == 995 ? -104 : -5, [], 0);
+            }
             if (count > buffer.Length) throw new InvalidDataException("WinUSB returned an invalid transfer length");
+            if (pipe == eventPipe && count > 0)
+                targetLink?.Observe(buffer.AsSpan(0, (int)count));
+            cancellation.ThrowIfCancellationRequested();
             return new(0, request.Input ? buffer[..(int)count] : [], (int)count);
         }
         finally { Marshal.FreeHGlobal(overlap); pinned.Free(); }
@@ -174,6 +196,7 @@ public sealed class WinUsbRadio : IUsbTransferDevice, IDisposable
             lifetime.Cancel();
             CancelIoEx(file, IntPtr.Zero);
             while (active != 0) Monitor.Wait(gate);
+            InvalidateTargetLink();
             WinUsb_Free(usb);
             file.Dispose();
             lifetime.Dispose();

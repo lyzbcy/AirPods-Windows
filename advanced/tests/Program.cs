@@ -210,6 +210,29 @@ try
     catch (IOException) { Check(radio.Current == radio.Original && !File.Exists(journalPath), "missing_current_driver_does_not_block_original_driver_recovery"); }
 }
 finally { Directory.Delete(journalDirectory, true); }
+var targetLink = new HciTargetLink(Convert.FromHexString("060504030201"));
+targetLink.Observe(Convert.FromHexString("030B0042000F05040302010101"));
+targetLink.Observe(Convert.FromHexString("080400420002"));
+Check(targetLink.Current is null, "another_peers_encryption_does_not_select_a_control_target");
+targetLink.Observe(Convert.FromHexString("030B0042000605040302010100"));
+Check(targetLink.Current is null, "connection_without_encryption_is_not_ready_for_control");
+targetLink.Observe(Convert.FromHexString("59050042000210"));
+var firstLink = targetLink.Current;
+Check(firstLink is { Handle: 0x42 }, "encrypted_target_acl_is_bound_to_the_exact_handle");
+targetLink.Observe(Convert.FromHexString("050401420013"));
+Check(targetLink.Current == firstLink, "failed_disconnect_leaves_the_target_link_alive");
+targetLink.Observe(Convert.FromHexString("080400420000"));
+Check(targetLink.Current is null, "disabling_encryption_withdraws_the_target_lease");
+targetLink.Observe(Convert.FromHexString("080400420002"));
+Check(targetLink.Current is not null && targetLink.Current != firstLink,
+    "reencryption_requires_a_new_control_lease");
+targetLink.Observe(Convert.FromHexString("050400420013"));
+targetLink.Observe(Convert.FromHexString("030B0042000605040302010101"));
+Check(targetLink.Current is not null && targetLink.Current != firstLink,
+    "a_reused_handle_does_not_reuse_the_old_control_lease");
+targetLink.Observe(Convert.FromHexString("0E0401030C00"));
+targetLink.Observe(Convert.FromHexString("080400420002"));
+Check(targetLink.Current is null, "reset_discards_target_until_connection_is_observed_again");
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeBindingBackend : IAdapterBindingBackend
