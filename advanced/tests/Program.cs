@@ -945,6 +945,10 @@ Check(bridgeAap.ReadNoiseState() == new AirPodsBuddy.Beta.NoiseState(true, AirPo
     appUsb.Writes.Count == writesBeforeStatus, "bridge_status_reports_the_peer_level_without_sending_traffic");
 if (OperatingSystem.IsWindows())
 {
+    Check(WindowsPnp.ReadInstallQueue() is WindowsPnp.InstallQueueState.Idle or WindowsPnp.InstallQueueState.Pending,
+        "native_pnp_install_queue_can_be_sampled_without_waiting");
+    Check(WindowsPnp.CountVirtualUsbDevices(0, 0) == 0,
+        "native_usb_presence_returns_no_match_for_reserved_test_identity");
     await AacEldProbe.CheckCombinedControlAsync(Check);
     Check(LocalRadioControl.DetermineEndState(true, true, false) == LocalRadioControl.EndState.Restored &&
         LocalRadioControl.DetermineEndState(true, true, true) == LocalRadioControl.EndState.RecoveryRequired &&

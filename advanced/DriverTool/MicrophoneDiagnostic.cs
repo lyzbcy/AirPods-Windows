@@ -58,6 +58,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         var observed = new EnumerationFixture((IUsbTransferDevice?)microphone ?? control!);
         var description = microphone?.DescribeExport() ?? control!.DescribeExport();
         string operation = vendorControl ? "usb-control-enumeration" : "microphone-enumeration";
+        var baseline = await ObservePnpAsync(vendor, product, lifetime.Token);
         int imports = 0;
         var server = new UsbIpExportServer(description.Device, description.Interfaces, () =>
         {
@@ -77,7 +78,21 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
                 int port = await client.AttachAsync(server.Port, attach.Token, UsbIpExportKind.Microphone);
                 Console.WriteLine(JsonSerializer.Serialize(new { operation, attached = true, virtualPort = port }));
             }
-            await Task.Delay(TimeSpan.FromSeconds(10), lifetime.Token);
+            var snapshots = new List<PnpObservation>();
+            for (int i = 0; i < 10; i++)
+            {
+                snapshots.Add(await ObservePnpAsync(vendor, product, lifetime.Token));
+                await Task.Delay(TimeSpan.FromSeconds(1), lifetime.Token);
+            }
+            int? highestMatchingCount = snapshots.Max(snapshot => snapshot.MatchingVirtualNodes);
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                operation, phase = "pnp-observation", baseline.MatchingVirtualNodes,
+                baselineInstallQueue = baseline.InstallQueue.ToString(), highestMatchingCount,
+                readableNodeSnapshots = snapshots.Count(snapshot => snapshot.MatchingVirtualNodes.HasValue),
+                pendingInstallSnapshots = snapshots.Count(snapshot => snapshot.InstallQueue == WindowsPnp.InstallQueueState.Pending),
+                unreadableInstallSnapshots = snapshots.Count(snapshot => snapshot.InstallQueue == WindowsPnp.InstallQueueState.Unavailable)
+            }));
         }
         finally
         {
@@ -102,6 +117,17 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
             }
         }
     }
+
+    sealed record PnpObservation(int? MatchingVirtualNodes, WindowsPnp.InstallQueueState InstallQueue);
+
+    static Task<PnpObservation> ObservePnpAsync(ushort vendor, ushort product, CancellationToken cancellation) =>
+        Task.Run(() =>
+        {
+            int? matching = null;
+            try { matching = WindowsPnp.CountVirtualUsbDevices(vendor, product); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            return new PnpObservation(matching, WindowsPnp.ReadInstallQueue());
+        }, cancellation).WaitAsync(cancellation);
 
     sealed class EnumerationFixture(IUsbTransferDevice device) : IUsbIsoInputDevice
     {

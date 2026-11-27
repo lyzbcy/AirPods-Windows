@@ -209,6 +209,11 @@ generation cannot enqueue, clear or consume the new stream's samples.
 microphone using explicitly authorized test IDs. It counts imports, control and
 descriptor requests, stalls, and input requests. The receipt includes up to 32
 control setup headers and reply statuses and lengths for this synthetic device.
+It also samples the system-wide PnP install queue and counts present USB nodes
+with the test VID/PID under an installed USB/IP controller, before attachment
+and across ten snapshots afterward. The receipt contains counts only. An
+existing match makes the count ambiguous. A pending installation can belong
+to another device, and an empty queue alone does not prove enumeration.
 It uses no radio or decoder,
 changes no default audio routes, and recovers only the microphone bus entry.
 On the Windows 10 test host, USBHUB3 reported successful descriptor enumeration
