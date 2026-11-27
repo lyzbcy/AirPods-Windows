@@ -306,6 +306,47 @@ Check(channel.Accepts(new L2capFrame(controlLease, 0x0043, [1]))
     "open_channel_routes_payload_in_each_direction");
 try { channel.EncodeData(new byte[49], 64); throw new Exception("Oversize payload accepted"); }
 catch (ArgumentOutOfRangeException) { Check(true, "send_honors_the_peer_mtu"); }
+var transmittedAap = new List<byte[]>();
+int aapCloseCalls = 0;
+var aap = new AapControlChannel(channel, 9, (link, packets, token) =>
+{
+    if (link != controlLease || token.IsCancellationRequested)
+        throw new InvalidOperationException("Wrong dispatch lease or cancellation");
+    L2capFrame? sent = null;
+    foreach (var packet in packets) sent = acl.Receive(packet);
+    if (sent is null || sent.Channel != 0x44)
+        throw new InvalidDataException("AAP send did not reach the peer L2CAP CID");
+    transmittedAap.Add(sent.Payload);
+    return Task.CompletedTask;
+}, () => { aapCloseCalls++; return ValueTask.CompletedTask; });
+await using var controlSession = new AirPodsBuddy.Beta.Session(aap);
+var controlTimeout = TimeSpan.FromSeconds(3);
+await controlSession.StartAsync(false, controlTimeout);
+Check(transmittedAap.Count == 2
+    && transmittedAap[0].SequenceEqual(AirPodsBuddy.Beta.Protocol.Handshake)
+    && transmittedAap[1].SequenceEqual(AirPodsBuddy.Beta.Protocol.Subscribe),
+    "aap_handshake_and_subscription_run_over_negotiated_l2cap");
+bool ReceiveAap(byte[] payload, ushort cid = 0x0043)
+{
+    L2capFrame? incoming = null;
+    foreach (var packet in HciAclFraming.Encode(controlLease, cid, payload, 9))
+        incoming = acl.Receive(packet);
+    return incoming is not null && aap.TryReceive(incoming);
+}
+var ancChange = controlSession.ChangeNoiseAsync(AirPodsBuddy.Beta.NoiseMode.Anc, controlTimeout);
+var ancReport = Convert.FromHexString("0400040009000D02000000");
+Check(!ReceiveAap(ancReport, 0x0045) && !ancChange.IsCompleted && ReceiveAap(ancReport)
+    && await ancChange == AirPodsBuddy.Beta.NoiseMode.Anc && transmittedAap.Last().SequenceEqual(ancReport),
+    "aap_noise_readback_only_comes_from_our_channel");
+var adaptiveChange = controlSession.ChangeNoiseAsync(AirPodsBuddy.Beta.NoiseMode.Adaptive, controlTimeout);
+ReceiveAap(Convert.FromHexString("0400040009000D04000000"));
+await adaptiveChange;
+var levelChange = controlSession.ChangeAdaptiveLevelAsync(55, controlTimeout);
+ReceiveAap(Convert.FromHexString("0400040009002E32000000"));
+Check(await levelChange == 50 && transmittedAap.Last().SequenceEqual(Convert.FromHexString("0400040009002E37000000")),
+    "adaptive_control_returns_the_observed_level_and_not_the_requested_level");
+await controlSession.DisposeAsync();
+Check(aapCloseCalls == 1, "application_and_reader_close_the_routed_channel_only_once");
 Check(channel.Close()!.SequenceEqual(disconnectSignal)
     && !channel.Accepts(new L2capFrame(controlLease, 0x0043, [1])),
     "closing_rejects_application_payload");

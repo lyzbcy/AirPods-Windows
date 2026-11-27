@@ -5,4 +5,8 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../beta/AirPodsBuddy.Beta/Protocol.cs" Link="Aap/Protocol.cs" />
+    <Compile Include="../../beta/AirPodsBuddy.Beta/Session.cs" Link="Aap/Session.cs" />
+  </ItemGroup>
 </Project>

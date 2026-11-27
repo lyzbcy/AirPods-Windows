@@ -18,7 +18,7 @@ public sealed class L2capBasicChannel
     readonly byte connectId;
     readonly byte configureId;
     readonly byte disconnectId;
-    L2capChannelState state;
+    volatile L2capChannelState state;
     ushort peerChannel;
     ushort peerMtu = DefaultMtu;
     bool localConfigured;
@@ -141,9 +141,11 @@ public sealed class L2capBasicChannel
         return true;
     }
 
+    internal HciTargetLink.Lease Link => link;
+    internal bool Owns(L2capFrame frame) => frame.Link == link && frame.Channel == localChannel;
+
     public bool Accepts(L2capFrame frame) =>
-        State == L2capChannelState.Open && frame.Link == link &&
-        frame.Channel == localChannel && frame.Payload.Length <= effectiveReceiveMtu;
+        State == L2capChannelState.Open && Owns(frame) && frame.Payload.Length <= effectiveReceiveMtu;
 
     public IReadOnlyList<byte[]> EncodeData(ReadOnlySpan<byte> payload, int controllerAclCapacity)
     {
