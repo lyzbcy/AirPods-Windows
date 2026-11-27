@@ -12,8 +12,13 @@ public sealed class HciAclFraming(HciTargetLink target, bool includeUnencrypted 
     const int MaxControlPayload = 4096;
     readonly object gate = new();
     HciTargetLink.Lease? lease;
-    readonly byte[] pending = new byte[MaxControlPayload + HeaderLength];
+    readonly byte[] pending = new byte[(includeUnencrypted ? ushort.MaxValue : MaxControlPayload) + HeaderLength];
     int received;
+
+    internal bool HasPendingFrame
+    {
+        get { lock (gate) return received != 0 && lease == ReadLink(); }
+    }
 
     public L2capFrame? Receive(ReadOnlySpan<byte> packet)
     {

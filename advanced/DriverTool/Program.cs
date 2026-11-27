@@ -145,7 +145,7 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
                     var bridge = await firstImport.Task.WaitAsync(duration.Token);
                     await bridge.WaitForControlReadyAsync(duration.Token);
                     // The bridge selects an unused local CID from observed Windows traffic.
-                    await using var aap = await bridge.OpenAapAsync(0x1001, 0, 253, 254, 255,
+                    await using var aap = await bridge.OpenAapAsync(0x1001, 0, 0, 0, 0,
                         TimeSpan.FromSeconds(8), duration.Token);
                     var observed = await aap.ChangeNoiseAsync(mode, TimeSpan.FromSeconds(5));
                     byte? observedLevel = null;

@@ -14,10 +14,20 @@ public sealed class L2capIdentifierRouter
     readonly Dictionary<byte, byte> windowsToWire = [];
     byte lastWireId;
 
-    public L2capIdentifierRouter(L2capBasicChannel control)
+    public L2capIdentifierRouter(L2capBasicChannel control,
+        IReadOnlyDictionary<byte, byte>? outstandingWindows = null)
     {
         this.control = control;
         controlIds = new HashSet<byte>(control.SignalingIdentifiers);
+        if (outstandingWindows is null) return;
+        // Requests forwarded before activation already use Windows' own IDs on the wire.
+        foreach (var (id, response) in outstandingWindows)
+        {
+            if (controlIds.Contains(id))
+                throw new ArgumentException("Control identifier overlaps an outstanding Windows request");
+            windowsToWire.Add(id, id);
+            pending.Add(id, new Request(id, response));
+        }
     }
 
     public byte[] FromWindows(ReadOnlyMemory<byte> payload)
@@ -123,7 +133,7 @@ public sealed class L2capIdentifierRouter
         throw new InvalidOperationException("No L2CAP signaling identifiers are available");
     }
 
-    static byte? ResponseCode(byte code) => code switch
+    internal static byte? ResponseCode(byte code) => code switch
     {
         0x02 or 0x04 or 0x06 or 0x08 or 0x0a or 0x17 or 0x19 => (byte)(code + 1),
         _ => null
@@ -132,7 +142,7 @@ public sealed class L2capIdentifierRouter
     static bool IsResponse(byte code) => code is 0x01 or 0x03 or 0x05 or 0x07 or 0x09 or 0x0b
         or 0x18 or 0x1a;
 
-    static bool Continues(L2capSignal signal)
+    internal static bool Continues(L2capSignal signal)
     {
         var body = signal.Body.Span;
         return signal.Code switch

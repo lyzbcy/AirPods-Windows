@@ -13,7 +13,9 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
     readonly HciUsbEndpoints endpoints;
     readonly HciTargetLink target;
     readonly HciAclFraming passiveWindows;
+    readonly HciAclFraming passivePeer;
     readonly HashSet<ushort> windowsCids = [];
+    readonly Dictionary<byte, byte> outstandingWindows = [];
     HciTargetLink.Lease? observedWindowsLink;
     HciAclCredits? credits;
     HciAclRouter? router;
@@ -44,6 +46,7 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
         this.endpoints = endpoints;
         this.target = target;
         passiveWindows = new HciAclFraming(target, includeUnencrypted: true);
+        passivePeer = new HciAclFraming(target, includeUnencrypted: true);
     }
 
     public bool Faulted { get { lock (gate) return faulted; } }
@@ -126,26 +129,55 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
         catch (OperationCanceledException) { Fault(); }
     }
 
-    // The caller must reserve the CID and IDs before starting this channel.
+    // Zero selects an unused CID or, if all three IDs are zero, unused identifiers.
     public async Task<L2capBasicChannel> BeginControlAsync(ushort psm, ushort localChannel,
         byte connectId, byte configureId, byte disconnectId, CancellationToken cancellation)
     {
         HciTargetLink.Lease lease;
+        HciTargetLink.Lease? activationLink = null;
         L2capBasicChannel channel;
         IReadOnlyList<byte[]> request;
-        lock (gate)
+        while (true)
         {
-            DemandActive();
-            if (router is not null || credits is null || aclPacketLength == 0 ||
-                untrackedWrites || target.Current is not { } observed)
-                throw new InvalidOperationException("Control needs a measured buffer pool and an encrypted target link");
-            lease = observed;
-            ushort selectedCid = localChannel == 0 ? SelectFreeChannel() : localChannel;
-            if (windowsCids.Contains(selectedCid))
-                throw new InvalidOperationException("The requested L2CAP channel is already used by Windows");
-            channel = new L2capBasicChannel(target, lease, selectedCid, connectId, configureId, disconnectId);
-            request = HciAclFraming.Encode(lease, L2capSignaling.Channel, channel.Start(psm), aclPacketLength);
-            router = new HciAclRouter(target, channel, aclPacketLength);
+            Task changed;
+            lock (gate)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                DemandActive();
+                if (router is not null || credits is null || aclPacketLength == 0 ||
+                    untrackedWrites || target.Current is not { } observed)
+                    throw new InvalidOperationException("Control needs a measured buffer pool and an encrypted target link");
+                activationLink ??= observed;
+                if (activationLink != observed)
+                    throw new IOException("Selected Bluetooth connection changed before control activation");
+                ObserveWindowsLink();
+                // A PDU already forwarded in part must finish in pass-through mode.
+                if (!passiveWindows.HasPendingFrame && !passivePeer.HasPendingFrame)
+                {
+                    lease = observed;
+                    ushort selectedCid = localChannel == 0 ? SelectFreeChannel() : localChannel;
+                    if (windowsCids.Contains(selectedCid))
+                        throw new InvalidOperationException("The requested L2CAP channel is already used by Windows");
+                    if (connectId == 0 && configureId == 0 && disconnectId == 0)
+                    {
+                        var ids = Enumerable.Range(1, byte.MaxValue).Reverse().Select(id => (byte)id)
+                            .Where(id => !outstandingWindows.ContainsKey(id)).Take(3).ToArray();
+                        if (ids.Length != 3)
+                            throw new InvalidOperationException("No unused L2CAP signaling identifiers are available");
+                        (connectId, configureId, disconnectId) = (ids[0], ids[1], ids[2]);
+                    }
+                    if (outstandingWindows.ContainsKey(connectId) || outstandingWindows.ContainsKey(configureId) ||
+                        outstandingWindows.ContainsKey(disconnectId))
+                        throw new InvalidOperationException("The requested L2CAP identifier is already used by Windows");
+                    channel = new L2capBasicChannel(target, lease, selectedCid, connectId, configureId, disconnectId);
+                    request = HciAclFraming.Encode(lease, L2capSignaling.Channel, channel.Start(psm), aclPacketLength);
+                    router = new HciAclRouter(target, channel, aclPacketLength, outstandingWindows);
+                    Pulse();
+                    break;
+                }
+                changed = progress.Task;
+            }
+            await changed.WaitAsync(cancellation);
         }
         try { await SendControlAsync(lease, request, cancellation); }
         catch { Fault(); throw; }
@@ -159,17 +191,24 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
         throw new InvalidOperationException("No unused local L2CAP channel is available");
     }
 
-    void ObserveWindowsAllocations(ReadOnlySpan<byte> packet)
+    void ObserveWindowsLink()
     {
         var current = target.Connected;
         if (observedWindowsLink != current)
         {
             windowsCids.Clear();
+            outstandingWindows.Clear();
             observedWindowsLink = current;
         }
+    }
+
+    void ObserveWindowsAllocations(ReadOnlySpan<byte> packet)
+    {
         if (passiveWindows.Receive(packet) is not { Channel: L2capSignaling.Channel } frame) return;
         foreach (var command in L2capSignaling.Decode(frame.Payload))
         {
+            if (router is null && L2capIdentifierRouter.ResponseCode(command.Code) is byte response)
+                outstandingWindows[command.Identifier] = response;
             var cids = L2capIdentifierRouter.WindowsAllocatedCids(command);
             for (int offset = 0; offset + 1 < cids.Length; offset += 2)
             {
@@ -177,6 +216,15 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
                 if (cid >= 0x0040) windowsCids.Add(cid);
             }
         }
+    }
+
+    void ObservePeerResponse(ReadOnlySpan<byte> packet)
+    {
+        if (passivePeer.Receive(packet) is not { Channel: L2capSignaling.Channel } frame) return;
+        foreach (var command in L2capSignaling.Decode(frame.Payload))
+            if (outstandingWindows.TryGetValue(command.Identifier, out byte response) &&
+                (command.Code == response || command.Code == 0x01) && !L2capIdentifierRouter.Continues(command))
+                outstandingWindows.Remove(command.Identifier);
     }
 
     public async Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation)
@@ -202,7 +250,10 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
                             untrackedWrites = true;
                             Pulse();
                         }
+                        bool finishingPassiveFrame = router is null && passiveWindows.HasPendingFrame;
+                        ObserveWindowsLink();
                         ObserveWindowsAllocations(request.Payload);
+                        if (finishingPassiveFrame && !passiveWindows.HasPendingFrame) Pulse();
                         routed = router?.Route(request.Payload, windowsToController: true) ?? new([request.Payload], []);
                     }
                     await SendPacketsAsync(request, routed.Forward, AclSender.Windows, null, cancellation);
@@ -252,11 +303,7 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
     byte[]? FilterEvent(ReadOnlySpan<byte> bytes)
     {
         target.Observe(bytes);
-        if (observedWindowsLink != target.Connected)
-        {
-            windowsCids.Clear();
-            observedWindowsLink = target.Connected;
-        }
+        ObserveWindowsLink();
         if (bytes.Length == 6 && bytes[0] == 0x05 && bytes[1] == 4 && bytes[2] == 0)
         {
             ushort handle = BinaryPrimitives.ReadUInt16LittleEndian(bytes[3..]);
@@ -312,7 +359,14 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
                 {
                     DemandActive();
                     lease = target.Current;
-                    if (router is null) return result;
+                    if (router is null)
+                    {
+                        bool finishingPassiveFrame = passivePeer.HasPendingFrame;
+                        ObserveWindowsLink();
+                        ObservePeerResponse(result.Input.AsSpan(0, result.ActualLength));
+                        if (finishingPassiveFrame && !passivePeer.HasPendingFrame) Pulse();
+                        return result;
+                    }
                     routed = router.Route(result.Input.AsSpan(0, result.ActualLength), windowsToController: false);
                     foreach (byte[] packet in routed.Forward) windowsReads.Enqueue(packet);
                     sendingControlReply = routed.ToController.Count != 0;

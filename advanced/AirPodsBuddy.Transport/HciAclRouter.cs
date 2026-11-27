@@ -17,14 +17,15 @@ public sealed class HciAclRouter
     readonly FragmentBatch fromPeer = new();
     AapControlChannel? aap;
 
-    public HciAclRouter(HciTargetLink target, L2capBasicChannel control, int controllerAclCapacity)
+    public HciAclRouter(HciTargetLink target, L2capBasicChannel control, int controllerAclCapacity,
+        IReadOnlyDictionary<byte, byte>? outstandingWindows = null)
     {
         if (controllerAclCapacity is < HeaderLength or > ushort.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(controllerAclCapacity));
         this.target = target;
         this.control = control;
         this.controllerAclCapacity = controllerAclCapacity;
-        signaling = new L2capIdentifierRouter(control);
+        signaling = new L2capIdentifierRouter(control, outstandingWindows);
     }
 
     public void AttachApplication(AapControlChannel application)

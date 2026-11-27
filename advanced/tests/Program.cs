@@ -631,7 +631,7 @@ observedCidUsb.Reads.Enqueue(Convert.FromHexString("030B0042000605040302010100")
 await observedCidBridge.TransferAsync(usbEvent, usbDeadline.Token);
 await observedCidBridge.TransferAsync(usbEvent, usbDeadline.Token);
 var preEncryptionRequest = HciAclFraming.Encode(new HciTargetLink.Lease(0x42, 0), 1,
-    L2capSignaling.Connect(11, 1, 0xff00), 8);
+    L2capSignaling.Connect(255, 1, 0xff00), 8);
 await observedCidBridge.TransferAsync(usbOut with
 {
     Payload = preEncryptionRequest[0], Length = preEncryptionRequest[0].Length
@@ -651,9 +651,37 @@ catch (InvalidOperationException)
 {
     Check(observedCidUsb.Writes.Count == 2 && !observedCidBridge.Faulted, "preexisting_windows_cid_is_refused_without_interrupting_audio");
 }
-await observedCidBridge.BeginControlAsync(0x1001, 0, 7, 8, 9, usbDeadline.Token);
+try
+{
+    await observedCidBridge.BeginControlAsync(0x1001, 0, 255, 8, 9, usbDeadline.Token);
+    throw new Exception("Outstanding Windows signaling identifier accepted");
+}
+catch (InvalidOperationException)
+{
+    Check(observedCidUsb.Writes.Count == 2 && !observedCidBridge.Faulted,
+        "outstanding_windows_id_is_refused_without_interrupting_audio");
+}
+var passiveReply = HciAclFraming.Encode(observedCidTarget.Current!.Value, 1,
+    Convert.FromHexString("03FF0800000000FF01000000"), 8);
+var observedAclRead = usbEvent with { Endpoint = 2 };
+observedCidUsb.Reads.Enqueue(passiveReply[0]);
+await observedCidBridge.TransferAsync(observedAclRead, usbDeadline.Token);
+var activateControl = observedCidBridge.BeginControlAsync(0x1001, 0, 0, 0, 0, usbDeadline.Token);
+Check(!activateControl.IsCompleted && observedCidUsb.Writes.Count == 2,
+    "control_waits_for_an_inbound_pdu_already_forwarded_in_part");
+observedCidUsb.Reads.Enqueue(passiveReply[1]);
+Check((await observedCidBridge.TransferAsync(observedAclRead, usbDeadline.Token)).Input.SequenceEqual(passiveReply[1]),
+    "the_final_passive_fragment_is_forwarded_unchanged");
+var channelWithOutstandingWindows = await activateControl;
 Check(observedCidUsb.Writes.Last().AsSpan(14).SequenceEqual(Convert.FromHexString("FFFE")),
     "auto_cid_allocation_avoids_windows_signaling_split_across_encryption");
+Check(observedCidUsb.Writes.Last()[9] == 254, "auto_ids_preserve_the_windows_id_after_a_pending_response");
+var finalReply = HciAclFraming.Encode(observedCidTarget.Current!.Value, 1,
+    Convert.FromHexString("03FF0800410000FF00000000"), 27).Single();
+observedCidUsb.Reads.Enqueue(finalReply);
+Check((await observedCidBridge.TransferAsync(observedAclRead, usbDeadline.Token)).Input.SequenceEqual(finalReply) &&
+    channelWithOutstandingWindows.State == L2capChannelState.Connecting,
+    "the_final_windows_response_crosses_activation_without_rewriting_its_id");
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeHciUsb : IUsbTransferDevice, IDisposable
