@@ -6,6 +6,7 @@ class RadioControlPipe {
     handle := 0
     pending := ""
     awaiting := true
+    canSelectTarget := false
     bytes := Buffer(1024)
 
     __New(nonce, workerPid) {
@@ -70,6 +71,7 @@ class RadioControlPipe {
         line := SubStr(this.pending, 1, end - 1)
         this.pending := SubStr(this.pending, end + 1)
         this.awaiting := false
+        this.canSelectTarget := line = '{"operation":"radio-session","state":"select-target"}'
         return line
     }
 
@@ -78,6 +80,19 @@ class RadioControlPipe {
             throw Error("Wait for the current radio response")
         if !RegExMatch(command, "\A(?:status|quit|anc|transparency|adaptive|off|level (?:[0-9]{1,2}|100))\z")
             throw ValueError("Invalid radio control command")
+        this.WriteLine(command)
+    }
+
+    SelectTarget(address) {
+        if !this.handle || this.awaiting || !this.canSelectTarget
+            throw Error("The worker has not requested a selected device")
+        if !RegExMatch(address, "i)\A(?!0{12}\z|f{12}\z)[0-9a-f]{12}\z")
+            throw ValueError("Expected one selected Bluetooth address")
+        this.canSelectTarget := false
+        this.WriteLine("select " StrUpper(address))
+    }
+
+    WriteLine(command) {
         payload := Buffer(StrPut(command "`n", "UTF-8"))
         length := StrPut(command "`n", payload, "UTF-8") - 1
         sent := 0
@@ -95,6 +110,7 @@ class RadioControlPipe {
         }
         this.awaiting := true
         this.pending := ""
+        this.canSelectTarget := false
     }
 
     __Delete() {

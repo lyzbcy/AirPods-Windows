@@ -871,6 +871,18 @@ Check(bridgeAap.ReadNoiseState() == new AirPodsBuddy.Beta.NoiseState(true, AirPo
     appUsb.Writes.Count == writesBeforeStatus, "bridge_status_reports_the_peer_level_without_sending_traffic");
 if (OperatingSystem.IsWindows())
 {
+    string wrongClientNonce = Guid.NewGuid().ToString("N");
+    using var selectionDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+    await using (var selectionPipe = LocalRadioControl.CreatePipe(wrongClientNonce))
+    await using (var wrongClient = new NamedPipeClientStream(".", "AirPodsBuddy-Radio-" + wrongClientNonce,
+        PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification))
+    {
+        var selection = LocalRadioControl.ReadDesktopSelectionAsync(selectionPipe, uint.MaxValue, selectionDeadline.Token);
+        await wrongClient.ConnectAsync(selectionDeadline.Token);
+        try { await selection; throw new InvalidOperationException("Accepted a different desktop process"); }
+        catch (UnauthorizedAccessException) { Check(true, "worker_refuses_an_unexpected_desktop_process_before_reading_a_selection"); }
+    }
+
     string nonce = Guid.NewGuid().ToString("N");
     using var pipeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
     await using var controlPipe = LocalRadioControl.CreatePipe(nonce);
@@ -895,13 +907,13 @@ if (OperatingSystem.IsWindows())
 }
 if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
 {
-    async Task<(int ExitCode, string Output, string Error)> RunDesktopClient(uint expectedPid, bool autoHotkey = false, bool menu = false)
+    async Task<(int ExitCode, string Output, string Error)> RunDesktopClient(uint expectedPid, bool autoHotkey = false,
+        bool menu = false, bool desktopMenu = false)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         string nonce = Guid.NewGuid().ToString("N");
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         await using var pipe = LocalRadioControl.CreatePipe(nonce);
-        var server = LocalRadioControl.ServeAsync(pipe, bridgeAap, limit.Token);
         var start = new ProcessStartInfo(autoHotkey ? args[2] : args[0])
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
@@ -911,8 +923,15 @@ if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
             [args[1], "radio-client"];
         foreach (string argument in prefix.Concat([nonce, expectedPid.ToString(CultureInfo.InvariantCulture)]))
             start.ArgumentList.Add(argument);
-        if (menu) start.ArgumentList.Add("menu");
+        if (menu) start.ArgumentList.Add(desktopMenu ? "desktop-menu" : "menu");
         using var client = Process.Start(start)!;
+        async Task ServeDesktopMenuAsync()
+        {
+            string address = await LocalRadioControl.ReadDesktopSelectionAsync(pipe, (uint)client.Id, limit.Token);
+            Check(address == selectedAddress, "native_desktop_sends_one_selection_on_the_worker_pipe");
+            await LocalRadioControl.ServeAsync(pipe, bridgeAap, limit.Token);
+        }
+        var server = desktopMenu ? ServeDesktopMenuAsync() : LocalRadioControl.ServeAsync(pipe, bridgeAap, limit.Token);
         var output = client.StandardOutput.ReadToEndAsync(limit.Token);
         var error = client.StandardError.ReadToEndAsync(limit.Token);
         try
@@ -951,6 +970,9 @@ if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
             throw new InvalidOperationException($"AutoHotkey menu exit {hostMenu.ExitCode}: {hostMenu.Error}{hostMenu.Output}");
         Check(hostMenu.ExitCode == 0 && hostMenu.Output.Contains("tray menu follows the active worker") &&
             appUsb.Writes.Count == writesBeforeStatus, "autohotkey_tray_menu_uses_peer_state_and_hides_after_stop");
+        var selectedMenu = await RunDesktopClient((uint)Environment.ProcessId, autoHotkey: true, menu: true, desktopMenu: true);
+        Check(selectedMenu.ExitCode == 0 && selectedMenu.Output.Contains("tray menu follows the active worker") &&
+            appUsb.Writes.Count == writesBeforeStatus, "native_desktop_channel_transitions_from_selection_to_noise_readback");
     }
 }
 await bridgeAap.DisposeAsync();

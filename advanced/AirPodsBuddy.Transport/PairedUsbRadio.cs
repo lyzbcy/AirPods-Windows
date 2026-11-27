@@ -23,9 +23,7 @@ public static class PairedUsbRadio
         Func<string, IReadOnlyList<string>> getAncestors, Func<string, AdapterDriverBinding.Snapshot> getRadio,
         Func<string, bool> isVirtualController)
     {
-        if (address.Length != 12 || !address.All(Uri.IsHexDigit) || address.All(digit => digit == '0') ||
-            address.All(digit => digit is 'f' or 'F'))
-            throw new ArgumentException("An exact selected Bluetooth address is required", nameof(address));
+        ValidateAddress(address);
 
         string device = $@"BTHENUM\DEV_{address}\";
         string[] matches = getPresentNodes().Where(id => id.StartsWith(device, StringComparison.OrdinalIgnoreCase))
@@ -43,6 +41,13 @@ public static class PairedUsbRadio
             !current.Started || current.Problem != 0 || string.IsNullOrWhiteSpace(current.Description))
             return new(State.UnsupportedRadio);
         return new(State.Ready, radio);
+    }
+
+    internal static void ValidateAddress(string address)
+    {
+        if (address.Length != 12 || !address.All(Uri.IsHexDigit) || address.All(digit => digit == '0') ||
+            address.All(digit => digit is 'f' or 'F'))
+            throw new ArgumentException("An exact selected Bluetooth address is required", nameof(address));
     }
 
     static string[] PresentBluetoothNodes()

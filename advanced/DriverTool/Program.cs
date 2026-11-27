@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using AirPodsBuddy.Transport;
 
@@ -66,31 +67,57 @@ if (args.Length == 3 && args[0] == "mic-enumerate-test")
 }
 if (args.Length == 1 && args[0] == "radio-preflight")
 {
-    string state = ReadSelectedPreflight();
+    string state = ReadRecoveryBlock() ?? PairedUsbRadio.Resolve(SelectedAddress()).Status.ToString();
     Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-preflight", state }));
     return;
 }
 bool selectedSession = args.Length == 4 && args[0] == "radio-session" && args[1] == "--selected" && args[2] == "--pipe";
 bool selectedMicrophone = args.Length == 4 && args[0] == "radio-mic" && args[1] == "--selected";
-bool selected = selectedSession || selectedMicrophone;
+int desktopPid = 0;
+bool desktopSession = args.Length == 4 && args[0] == "radio-session" && args[1] == "--desktop" &&
+    int.TryParse(args[3], out desktopPid) && desktopPid > 0;
+bool selected = selectedSession || selectedMicrophone || desktopSession;
 bool interactive = args.Length > 0 && args[0] == "radio-session" &&
-    (selectedSession || args.Length == 1 || (args.Length == 3 && args[1] == "--pipe"));
+    (desktopSession || selectedSession || args.Length == 1 || (args.Length == 3 && args[1] == "--pipe"));
 bool captureMicrophone = selectedMicrophone || (args.Length == 3 && args[0] == "radio-mic");
 if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
     (args.Length is >= 1 and <= 3 && args[0] is "radio-export" or "radio-auto"))
 {
+    using var pipe = interactive && args.Length >= 3 ? LocalRadioControl.CreatePipe(desktopSession ? args[2] : args[^1]) : null;
+    using var desktop = desktopSession ? Process.GetProcessById(desktopPid) : null;
+    string? address = null;
+    string? desktopRadio = null;
+    if (desktop is not null && pipe is not null)
+    {
+        _ = desktop.SafeHandle; // Keep the original process object alive while checking the peer PID.
+        if (desktop.HasExited) return;
+        using var invitation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        address = await LocalRadioControl.ReadDesktopSelectionAsync(pipe, (uint)desktopPid, invitation.Token);
+        if (desktop.HasExited) return;
+        string? block = ReadRecoveryBlock();
+        if (block is null)
+        {
+            var route = PairedUsbRadio.Resolve(address);
+            desktopRadio = route.Instance;
+            if (desktopRadio is null) block = route.Status.ToString();
+        }
+        if (block is not null)
+        {
+            await LocalRadioControl.ReportDesktopStartupFailureAsync(pipe, block, invitation.Token);
+            return;
+        }
+    }
     if (selected && RecoveryPending())
         throw new InvalidOperationException("Recover the previous adapter transaction first");
-    string radio = (selected ? PairedUsbRadio.Resolve(SelectedAddress()).Instance
-        : Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO"))
+    string radio = (desktopRadio ?? (selected ? PairedUsbRadio.Resolve(SelectedAddress()).Instance
+        : Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")))
         ?? throw new ArgumentException("A healthy USB Bluetooth radio for the selected device is required");
     AdapterDriverBinding.Validate(radio, "winusb.inf");
     byte[]? target = null;
     RadioNoiseCommand? requestedCommand = null;
-    using var pipe = interactive && args.Length >= 3 ? LocalRadioControl.CreatePipe(args[^1]) : null;
     if (args[0] is "radio-export" or "radio-auto" or "radio-session" or "radio-mic")
     {
-        target = Convert.FromHexString(SelectedAddress());
+        target = Convert.FromHexString(address ?? SelectedAddress());
         Array.Reverse(target); // Windows displays the address in reverse HCI wire order.
         _ = new HciTargetLink(target);
         if (!interactive && !captureMicrophone && args.Length >= 2)
@@ -104,6 +131,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
     using var client = args[0] is "radio-auto" or "radio-session" or "radio-mic" ? InstalledUsbIpClient.Open() : null;
     using var microphone = captureMicrophone ? MicrophoneDiagnostic.Open(args[^2], args[^1]) : null;
     using var watcher = await RecoveryOwner.StartWatcherAsync();
+    if (desktop?.HasExited == true) return;
     var transaction = new AdapterBindingTransaction(RecoveryOwner.DirectoryPath, new WindowsAdapterBindingBackend());
     try
     {
@@ -217,7 +245,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover-status | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> | mic-enumerate-test <vid> <pid> | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover-status | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce> | --desktop <nonce> <owner-pid>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> | mic-enumerate-test <vid> <pid> | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);
@@ -237,7 +265,7 @@ static bool RecoveryPending() =>
     File.Exists(Path.Combine(RecoveryOwner.DirectoryPath, "adapter-recovery.json")) || RecoveryOwner.HasVirtualJournal;
 
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-static string ReadSelectedPreflight()
+static string? ReadRecoveryBlock()
 {
     try
     {
@@ -248,5 +276,5 @@ static string ReadSelectedPreflight()
     catch (FileNotFoundException) { }
     catch (DirectoryNotFoundException) { }
     catch (UnauthorizedAccessException) { return "RecoveryUnavailable"; }
-    return PairedUsbRadio.Resolve(SelectedAddress()).Status.ToString();
+    return null;
 }

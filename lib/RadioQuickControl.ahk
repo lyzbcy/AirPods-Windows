@@ -16,9 +16,10 @@ class RadioQuickControl {
     process := 0
     nextPoll := 0
 
-    __New(parent, nonce, pid, onAvailability := false) {
+    __New(parent, nonce, pid, onAvailability := false, selectedTarget := "") {
         this.parent := parent
         this.onAvailability := onAvailability
+        this.selectedTarget := selectedTarget
         this.pipe := RadioControlPipe(nonce, pid)
         this.process := DllCall("kernel32\OpenProcess", "uint", 0x100000, "int", false, "uint", pid, "ptr")
         if !this.process
@@ -63,6 +64,13 @@ class RadioQuickControl {
                 return
             switch this.stage {
                 case "greeting":
+                    if this.selectedTarget != "" && record = '{"operation":"radio-session","state":"select-target"}' {
+                        this.pipe.SelectTarget(this.selectedTarget)
+                        this.selectedTarget := ""
+                        return
+                    }
+                    if this.selectedTarget != ""
+                        return this.Stop()
                     if record != '{"operation":"radio-session","state":"channel-open"}'
                         return this.Stop()
                     this.Request("status", "status")
@@ -153,6 +161,7 @@ class RadioQuickControl {
             this.DeleteProp("tick")
         }
         this.stage := "closed"
+        this.selectedTarget := ""
         if this.visible
             this.NotifyAvailability(false)
         if !this.displaying

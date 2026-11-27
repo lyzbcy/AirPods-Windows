@@ -2,10 +2,11 @@
 #Include ../lib/RadioQuickControl.ahk
 
 try {
-    if A_Args.Length = 3 && A_Args[3] = "menu" {
+    if A_Args.Length = 3 && (A_Args[3] = "menu" || A_Args[3] = "desktop-menu") {
         tray := Menu()
         availability := []
-        quick := RadioQuickControl(tray, A_Args[1], Integer(A_Args[2]), available => availability.Push(available))
+        selection := A_Args[3] = "desktop-menu" ? "020000000001" : ""
+        quick := RadioQuickControl(tray, A_Args[1], Integer(A_Args[2]), available => availability.Push(available), selection)
         if quick.IsAvailable() || availability.Length
             throw Error("Quick controls were shown before the worker replied")
         deadline := A_TickCount + 3000

@@ -92,6 +92,16 @@ repeat this lookup before the normal recovery-protected takeover. These CLI
 options remove the need to provide a raw radio instance to a future desktop
 launcher. [Windows PnP device relations](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/retrieving-device-relations)
 
+`radio-session --desktop <nonce> <owner-pid>` receives the selected address
+from the desktop over the same private pipe. The worker pins the announced
+desktop process, checks the actual named-pipe client PID, and requests one
+fixed-length selection frame before any driver operation. The desktop checks
+the worker PID before answering. A failed recovery or device preflight returns
+only a fixed startup status and exits. After a successful selection the pipe
+becomes the existing control stream when the AAP channel opens. This protocol
+is exercised by the AutoHotkey menu test. Normal application startup still
+needs a worker launcher, and split-token UAC has yet to be validated.
+
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
 Build and run the transport tests with a .NET 8 SDK.

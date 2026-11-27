@@ -1,16 +1,21 @@
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using AirPodsBuddy.Beta;
+using Microsoft.Win32.SafeHandles;
 
 namespace AirPodsBuddy.Transport;
 
 public static class LocalRadioControl
 {
     const int MaximumCommandLength = 24;
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint clientPid);
 
     [SupportedOSPlatform("windows")]
     public static NamedPipeServerStream CreatePipe(string nonce)
@@ -47,9 +52,34 @@ public static class LocalRadioControl
         finally { session.Ended -= OnEnded; }
     }
 
-    static async Task ServeConnectedAsync(NamedPipeServerStream pipe, Session session, CancellationToken cancellation)
+    [SupportedOSPlatform("windows")]
+    public static async Task<string> ReadDesktopSelectionAsync(NamedPipeServerStream pipe, uint ownerPid,
+        CancellationToken cancellation)
     {
         await pipe.WaitForConnectionAsync(cancellation);
+        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint actualPid) || actualPid != ownerPid)
+            throw new UnauthorizedAccessException("The radio pipe client is not the desktop owner");
+        await WriteLineAsync(pipe, "{\"operation\":\"radio-session\",\"state\":\"select-target\"}", cancellation);
+        // Fixed-size frame. EOF, a short frame, or any extra token can't be
+        // interpreted as the first selection or reach the takeover code.
+        const string prefix = "select ";
+        byte[] frame = new byte[prefix.Length + 12 + 1];
+        await pipe.ReadExactlyAsync(frame, cancellation);
+        string line = Encoding.ASCII.GetString(frame);
+        if (!line.StartsWith(prefix, StringComparison.Ordinal) || line[^1] != '\n')
+            throw new InvalidDataException("Expected one selected Bluetooth device");
+        string address = line[prefix.Length..^1];
+        PairedUsbRadio.ValidateAddress(address);
+        return address;
+    }
+
+    public static Task ReportDesktopStartupFailureAsync(NamedPipeServerStream pipe, string state,
+        CancellationToken cancellation) => WriteLineAsync(pipe, JsonSerializer.Serialize(new
+        { operation = "radio-startup", state }), cancellation);
+
+    static async Task ServeConnectedAsync(NamedPipeServerStream pipe, Session session, CancellationToken cancellation)
+    {
+        if (!pipe.IsConnected) await pipe.WaitForConnectionAsync(cancellation);
         if (!session.IsOpen) return;
         await WriteLineAsync(pipe, "{\"operation\":\"radio-session\",\"state\":\"channel-open\"}", cancellation);
         byte[] line = new byte[MaximumCommandLength + 2];
