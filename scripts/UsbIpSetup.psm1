@@ -2,7 +2,7 @@
 $script:InstallerHash = '38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a'
 $script:InstallerSize = 26083632
 
-function Read-UsbIpResource([string]$Executable) {
+function Read-UsbIpResource([string]$Executable, [string]$Name, [int]$ExpectedSize, [int]$MaxSize) {
     if (-not ('AirPodsBuddy.ResourceReader' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;
@@ -21,17 +21,18 @@ namespace AirPodsBuddy {
         [DllImport("kernel32.dll", SetLastError=true)]
         static extern IntPtr LockResource(IntPtr resource);
         [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
-        public static byte[] Read(string path, string name, int expectedSize) {
+        public static byte[] Read(string path, string name, int expectedSize, int maxSize) {
             var module = LoadLibraryEx(path, IntPtr.Zero, 2);
             if (module == IntPtr.Zero) throw new Win32Exception();
             try {
                 var resource = FindResource(module, name, new IntPtr(10));
                 if (resource == IntPtr.Zero) throw new InvalidOperationException("Resource missing");
-                if (SizeofResource(module, resource) != expectedSize)
+                uint size = SizeofResource(module, resource);
+                if (size == 0 || size > maxSize || (expectedSize > 0 && size != expectedSize))
                     throw new InvalidOperationException("Unexpected resource size");
                 var pointer = LockResource(LoadResource(module, resource));
                 if (pointer == IntPtr.Zero) throw new Win32Exception();
-                var bytes = new byte[expectedSize];
+                var bytes = new byte[size];
                 Marshal.Copy(pointer, bytes, 0, bytes.Length);
                 return bytes;
             } finally { FreeLibrary(module); }
@@ -41,13 +42,13 @@ namespace AirPodsBuddy {
 '@
     }
     # LOAD_LIBRARY_AS_DATAFILE does not execute the supplied image.
-    return ,([AirPodsBuddy.ResourceReader]::Read($Executable, 'AIRPODS_USBIP_0981_X64', $script:InstallerSize))
+    return ,([AirPodsBuddy.ResourceReader]::Read($Executable, $Name, $ExpectedSize, $MaxSize))
 }
 
 function Export-UsbIpInstaller {
     param([Parameter(Mandatory)][string]$Executable,
           [Parameter(Mandatory)][string]$Directory)
-    $bytes = Read-UsbIpResource ([IO.Path]::GetFullPath($Executable))
+    $bytes = Read-UsbIpResource ([IO.Path]::GetFullPath($Executable)) 'AIRPODS_USBIP_0981_X64' $script:InstallerSize $script:InstallerSize
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
@@ -62,6 +63,26 @@ function Export-UsbIpInstaller {
         Remove-Item -LiteralPath $target -Force
         throw 'USB/IP installer signature verification failed'
     }
+    return $target
+}
+
+function Export-UsbIpRadioWorker {
+    param([Parameter(Mandatory)][string]$Executable,
+          [Parameter(Mandatory)][string]$Directory)
+    # The caller already trusts this local package. Any future elevated
+    # launcher must supply an administrator-protected directory.
+    $source = [IO.Path]::GetFullPath($Executable)
+    $expected = [Text.Encoding]::ASCII.GetString((Read-UsbIpResource $source 'AIRPODS_RADIO_WORKER_SHA256' 64 64))
+    if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid embedded radio worker digest' }
+    $bytes = Read-UsbIpResource $source 'AIRPODS_RADIO_WORKER_X64' 0 (50MB)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+    if ($digest -cne $expected) { throw 'Embedded radio worker checksum mismatch' }
+    $target = Join-Path ([IO.Path]::GetFullPath($Directory)) 'DriverTool.exe'
+    $file = [IO.File]::Open($target, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { $file.Write($bytes, 0, $bytes.Length); $file.Flush($true) }
+    finally { $file.Dispose() }
     return $target
 }
 
@@ -133,4 +154,4 @@ function Invoke-UsbIpSetup {
     finally { if ($file) { $file.Dispose() } }
 }
 
-Export-ModuleMember -Function Export-UsbIpInstaller, Get-UsbIpInstallState, Get-UsbIpRecoveryRecordState, Invoke-UsbIpSetup
+Export-ModuleMember -Function Export-UsbIpInstaller, Export-UsbIpRadioWorker, Get-UsbIpInstallState, Get-UsbIpRecoveryRecordState, Invoke-UsbIpSetup

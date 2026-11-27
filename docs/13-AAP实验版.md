@@ -13,6 +13,15 @@
 python -I scripts/bundle-usbip-experiment.py --build-dir <带构建清单的目录> --installer <官方x64原包> --license <许可原文> --output-dir <尚未创建的输出目录>
 ```
 
+本地候选可把同次开发构建的 x64 工作进程一并内置。用 .NET 8 SDK 发布，然后把发布所用 `Microsoft.NETCore.App.Runtime.win-x64` 包中的 `LICENSE.TXT` 和 `THIRD-PARTY-NOTICES.TXT` 原样复制进输出目录，文件名分别用 `dotnet-LICENSE.txt`、`dotnet-THIRD-PARTY-NOTICES.txt`。实际包版本可在 `advanced/DriverTool/obj/project.assets.json` 的 `downloadDependencies` 中核对。
+
+```powershell
+dotnet publish advanced/DriverTool -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o <工作进程输出目录>
+scripts/build-deploy.ps1 -UsbIpInstaller <官方x64原包> -UsbIpLicense <许可原文> -RadioWorkerDirectory <工作进程输出目录>
+```
+
+工作进程与 .NET 许可原文会读回核对哈希。`Export-UsbIpRadioWorker` 可从受信任的候选 EXE 提取并校验，要求目标目录已经存在，且其中没有同名文件。提取器只写文件。后续的提权启动器必须使用管理员保护的目录，并将 .NET 的原生库解包目录放在同一信任边界内。
+
 实验产物名为 `AirPodsBuddy-USBIP-experiment.exe`，用于确认单文件能携带驱动包。1.9.58 基础 EXE 为 8.6 MiB，内嵌后为 33.5 MiB。1.9.61 已接通高级页的内置驱动安装入口，安装后按服务存在性核对。适配器接管与回退、AAP 模式读回及高音质音频服务仍需实现并验收。
 
 历史 2026-10-19 beta.1 设计背景：用户提出 Pro 3、多应用麦克风争用、希望支持入耳检测和通透 / 降噪控制。本增量只建立独立 AAP 控制实验室，不改主程序连接 / 切麦后端，不把经典蓝牙 HFP 音质限制与 AAP 控制混为一谈。主程序 APP_VERSION 保留 1.9.23 候选；Beta 自有 csproj 版本 1.10.0-beta.1，独立 exe 与配置目录。

@@ -1,5 +1,11 @@
 # Third-party notices
 
+## .NET runtime (optional USB/IP radio-worker bundle)
+
+The self-contained Windows x64 radio worker includes Microsoft's .NET runtime.
+The matching runtime pack's licence and third-party notices are embedded in the
+bundle and supplied as `dotnet-LICENSE.txt` and `dotnet-THIRD-PARTY-NOTICES.txt`.
+
 ## BTAudioSysTrayTool
 
 KS topology traversal and COM interop in `scripts/KsBluetooth.cs` adapted from Jeremy Leff, BTAudioSysTrayTool commit 5d423cfb16c3a59011f52c2ad7b3833c1708e622.

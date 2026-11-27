@@ -116,7 +116,7 @@ static class RecoveryOwner
             WindowStyle = ProcessWindowStyle.Hidden
         };
         if (string.Equals(Path.GetFileNameWithoutExtension(Environment.ProcessPath), "dotnet", StringComparison.OrdinalIgnoreCase))
-            start.ArgumentList.Add(System.Reflection.Assembly.GetEntryAssembly()!.Location);
+            start.ArgumentList.Add(Path.GetFullPath(Environment.GetCommandLineArgs()[0]));
         start.ArgumentList.Add(microphoneOnly ? "watch-microphone" : "watch");
         start.ArgumentList.Add(owner.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
         start.ArgumentList.Add(owner.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
