@@ -96,6 +96,22 @@ The server binds only IPv4 loopback and exports exactly the descriptor passed by
 
 `UsbAudioMicrophone` provides a separate, full-speed USB Audio 1.0 capture device on bus ID `1-2`. It describes mono PCM16 at 48 kHz and uses [the USB-IF Audio 1.0 microphone topology](https://www.usb.org/sites/default/files/audio10.pdf). The owner supplies its USB IDs and its audio source. Control transfers select the zero-bandwidth or streaming interface, and source data is accepted only for the active stream generation. Capture waits according to the number of one-millisecond frames in the transfer. `PcmCaptureBuffer` provides a bounded in-memory input queue, drops older PCM on overflow, and is cleared when the USB stream is reconfigured. Missing input is reported per packet. Loopback and deterministic clock tests use synthetic PCM. Windows class-driver binding, actual capture timing with the signed USB/IP client, and the physical earbud audio source are still pending.
 
+`AacEldMatroska` preserves the exact AAC-ELD AudioSpecificConfig and wraps
+access units for a streaming decoder using the [Matroska AAC mapping](https://www.matroska.org/technical/codec_specs.html).
+The optional probe uses already installed FFmpeg and ffprobe and a local
+[FATE AAC-ELD sample](https://fate-suite.ffmpeg.org/aac/er_eld2000np_48_ep0.mp4).
+It requires streamed PCM before input EOF and compares it byte-for-byte with
+direct decoding of the same 32 packets. Run from the repository root:
+
+```powershell
+dotnet run --project advanced/tests -c Release -- --aac-eld-probe <ffmpeg.exe> <ffprobe.exe> <sample.mp4>
+```
+
+FFmpeg 9.0.1 on the development machine returned 16,384 mono samples at 48 kHz
+for the FATE sample. The LATM decoder in that build failed on those same frames.
+The test does not bundle or redistribute FFmpeg or the sample. Actual AirPods
+capture frames and decoder integration with the virtual microphone remain pending.
+
 AdapterDriverBinding reads the exact radio's installed INF, class, description, service, driver version, started status and PnP problem code. SetupAPI binding selects the generic WINUSB section instead of Billboard/ADB models. Restoration matches the original description and version in its existing system INF and requires a started, healthy device. Wildcard instances and arbitrary INF paths are rejected.
 
 AdapterBindingTransaction persists and flushes the original baseline before mutation, prevents a second transaction from overwriting it, restores after partial failure, and retains the journal when recovery fails or requires restart. The host must supply an administrator-only local directory: this library is not an elevation boundary. Journals contain private instance identifiers and must not enter diagnostics or the repository.

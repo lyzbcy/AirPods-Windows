@@ -9,6 +9,12 @@ using System.Text;
 using System.Text.Json;
 using AirPodsBuddy.Transport;
 
+if (args is ["--aac-eld-probe", var ffmpeg, var ffprobe, var aacSample])
+{
+    await AacEldProbe.RunAsync(ffmpeg, ffprobe, aacSample);
+    return;
+}
+
 const uint DeviceId = 0x10001;
 int checks = 0;
 void Check(bool value, string label)
@@ -132,6 +138,17 @@ catch (InvalidDataException) { Check(true, "zero_length_nested_descriptor_is_rej
 using var serverStop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 await CheckUsbMicrophoneAsync();
 await CheckMicrophoneClockAsync();
+var eld = new AacEldMatroska(Convert.FromHexString("F8E64000"));
+Check(eld.Header().AsSpan().IndexOf(Convert.FromHexString("63A284F8E64000")) >= 0,
+    "streaming_aac_header_preserves_the_exact_audio_specific_configuration");
+byte[] eldFrame = eld.Wrap([0xaa, 0xbb]);
+byte[] followingEldFrame = eld.Wrap([0xcc, 0xdd]);
+Check(eldFrame.AsSpan(5, 3).SequenceEqual(Convert.FromHexString("E78100")) &&
+    followingEldFrame.AsSpan(5, 3).SequenceEqual(Convert.FromHexString("E7810A")) &&
+    followingEldFrame.AsSpan(^2).SequenceEqual(Convert.FromHexString("CCDD")),
+    "aac_access_units_are_preserved_with_timestamps_derived_from_samples");
+try { _ = new AacEldMatroska(Convert.FromHexString("119000")); throw new Exception("Non-ELD config accepted"); }
+catch (ArgumentException) { Check(true, "non_eld_audio_is_rejected_before_starting_the_decoder"); }
 var simulatedCaptureExport = new UsbIpExportServer(descriptor, interfaceRecords, new FakeIsoInputDevice());
 var captureServing = simulatedCaptureExport.RunAsync(serverStop.Token);
 using (var captureClient = new TcpClient())
@@ -810,6 +827,7 @@ if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
 {
     async Task<(int ExitCode, string Output, string Error)> RunDesktopClient(uint expectedPid, bool autoHotkey = false, bool menu = false)
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         string nonce = Guid.NewGuid().ToString("N");
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         await using var pipe = LocalRadioControl.CreatePipe(nonce);
