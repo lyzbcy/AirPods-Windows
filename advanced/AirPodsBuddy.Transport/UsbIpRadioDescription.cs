@@ -13,6 +13,10 @@ public static class UsbIpRadioDescription
         ReadOnlySpan<byte> device, ReadOnlySpan<byte> configuration) =>
         Create(device, configuration, 1, "microphone", 2, requireBluetooth: false);
 
+    internal static (byte[] Device, byte[] Interfaces) CreateEnumerationControl(
+        ReadOnlySpan<byte> device, ReadOnlySpan<byte> configuration) =>
+        Create(device, configuration, 1, "enumeration-control", 2, requireBluetooth: false);
+
     static (byte[] Device, byte[] Interfaces) Create(ReadOnlySpan<byte> device,
         ReadOnlySpan<byte> configuration, byte winUsbSpeed, string kind, byte address, bool requireBluetooth)
     {

@@ -38,18 +38,21 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
 
     // An isolated enumeration test. No Bluetooth adapter or audio source is
     // opened, and the crash watcher is restricted to the microphone journal.
-    public static async Task EnumerateTestAsync(string vendorText, string productText)
+    public static async Task EnumerateTestAsync(string vendorText, string productText, bool vendorControl = false)
     {
         var (vendor, product) = ReadIds(vendorText, productText);
         RecoveryOwner.RequireProtectedDirectory();
+        using var lease = RecoveryOwner.AcquireRadioLease();
         if (RecoveryOwner.HasVirtualJournal)
             throw new InvalidOperationException("A previous USB/IP export is awaiting cleanup");
         using var client = InstalledUsbIpClient.Open();
         using var watcher = await RecoveryOwner.StartWatcherAsync(microphoneOnly: true);
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-        using var testDevice = new UsbAudioMicrophone(vendor, product, (_, _) => ValueTask.FromResult(0));
-        var observed = new EnumerationFixture(testDevice);
-        var description = testDevice.DescribeExport();
+        using var microphone = vendorControl ? null : new UsbAudioMicrophone(vendor, product, (_, _) => ValueTask.FromResult(0));
+        var control = vendorControl ? new UsbEnumerationControl(vendor, product) : null;
+        var observed = new EnumerationFixture((IUsbTransferDevice?)microphone ?? control!);
+        var description = microphone?.DescribeExport() ?? control!.DescribeExport();
+        string operation = vendorControl ? "usb-control-enumeration" : "microphone-enumeration";
         int imports = 0;
         var server = new UsbIpExportServer(description.Device, description.Interfaces, () =>
         {
@@ -67,7 +70,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
             {
                 attach.CancelAfter(TimeSpan.FromSeconds(8));
                 int port = await client.AttachAsync(server.Port, attach.Token, UsbIpExportKind.Microphone);
-                Console.WriteLine(JsonSerializer.Serialize(new { operation = "microphone-enumeration", attached = true, virtualPort = port }));
+                Console.WriteLine(JsonSerializer.Serialize(new { operation, attached = true, virtualPort = port }));
             }
             await Task.Delay(TimeSpan.FromSeconds(10), lifetime.Token);
         }
@@ -78,7 +81,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
                 if (recorded)
                 {
                     await RecoveryOwner.RecoverMicrophoneOnlyAsync(client);
-                    Console.WriteLine("{\"operation\":\"microphone-enumeration\",\"detached\":true}");
+                    Console.WriteLine(JsonSerializer.Serialize(new { operation, detached = true }));
                 }
             }
             finally
@@ -87,7 +90,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
                 await serving;
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
-                    operation = "microphone-enumeration",
+                    operation,
                     imports, observed.ControlRequests, observed.DescriptorRequests, observed.Stalls, observed.InputRequests,
                     controls = observed.ControlStages()
                 }));
@@ -95,7 +98,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         }
     }
 
-    sealed class EnumerationFixture(UsbAudioMicrophone device) : IUsbIsoInputDevice
+    sealed class EnumerationFixture(IUsbTransferDevice device) : IUsbIsoInputDevice
     {
         int control, descriptors, stalls, input;
         readonly List<ControlStage> controls = [];
@@ -133,7 +136,8 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         public Task<UsbCompletion> TransferIsoInputAsync(UsbRequest request, CancellationToken cancellation)
         {
             Interlocked.Increment(ref input);
-            return device.TransferIsoInputAsync(request, cancellation);
+            return device is IUsbIsoInputDevice iso ? iso.TransferIsoInputAsync(request, cancellation)
+                : Task.FromResult(new UsbCompletion(-32, [], 0));
         }
     }
 

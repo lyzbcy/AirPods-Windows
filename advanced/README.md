@@ -198,6 +198,15 @@ hub. No matching node appeared in 44 native PnP snapshots or as a capture
 endpoint, and the host did not send `SET_CONFIGURATION`. A high-speed comparison
 observed the same five control requests. The virtual port detached successfully.
 
+`mic-enumerate-test <vid> <pid> --vendor-control` uses the same slot and
+observations with a full-speed control-only test device. It advertises one
+vendor-specific interface with zero data endpoints and opens no headset,
+capture stream, or class-specific driver. Use this comparison before assigning
+failures to the audio class. On the current Win10 host, the control and audio
+fixtures both completed hub enumeration and served five descriptors. Neither
+produced a PnP device node. Only the audio configuration generated a descriptor
+warning. Both virtual ports detached and physical recovery remained pending.
+
 The diagnostic observes the selected headset's SCO and eSCO connection events
 and stops its own capture when a hands-free link is observed. Changes that
 invalidate the selected encrypted ACL also end the capture. It forwards the

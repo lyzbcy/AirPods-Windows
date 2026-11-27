@@ -78,9 +78,9 @@ if (args.Length == 3 && args[0] is "watch" or "watch-microphone" && int.TryParse
     await RecoveryOwner.WatchAsync(parentId, startTicks, microphoneOnly: args[0] == "watch-microphone");
     return;
 }
-if (args.Length == 3 && args[0] == "mic-enumerate-test")
+if ((args.Length == 3 || (args.Length == 4 && args[3] == "--vendor-control")) && args[0] == "mic-enumerate-test")
 {
-    await MicrophoneDiagnostic.EnumerateTestAsync(args[1], args[2]);
+    await MicrophoneDiagnostic.EnumerateTestAsync(args[1], args[2], vendorControl: args.Length == 4);
     return;
 }
 if (args.Length == 1 && args[0] == "radio-preflight")
@@ -292,7 +292,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover-status | confirm-recovered [--desktop <nonce> <owner-pid>] | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce> | --desktop <nonce> <owner-pid>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> | mic-enumerate-test <vid> <pid> | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover-status | confirm-recovered [--desktop <nonce> <owner-pid>] | recover | usbip-client-check | binding-roundtrip | radio-preflight | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | radio-session [[--selected] --pipe <nonce> | --desktop <nonce> <owner-pid>] | radio-client <nonce> <worker-pid> | radio-mic [--selected] <vid> <pid> | mic-enumerate-test <vid> <pid> [--vendor-control] | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);

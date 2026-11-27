@@ -276,6 +276,17 @@ async Task CheckUsbMicrophoneAsync()
         await servingMicrophone;
     }
 }
+var enumerationControl = new UsbEnumerationControl(0x1234, 0x5678);
+var enumerationOffer = enumerationControl.DescribeExport();
+var enumerationRequest = new UsbRequest(1, DeviceId + 1, true, 0, 0, 18, 0, -1, 0,
+    Convert.FromHexString("8006000200001200"), [], []);
+var enumerationConfig = await enumerationControl.TransferAsync(enumerationRequest, default);
+Check(enumerationOffer.Interfaces.SequenceEqual(new byte[] { 0xff, 0, 0, 0 }) &&
+    enumerationConfig is { Status: 0, ActualLength: 18 } && enumerationConfig.Input[13] == 0 && enumerationConfig.Input[14] == 0xff,
+    "vendor_enumeration_fixture_has_one_interface_and_no_data_endpoints");
+Check((await enumerationControl.TransferAsync(enumerationRequest with { Endpoint = 1 }, default)).Status == -32,
+    "vendor_enumeration_fixture_has_no_transfer_path_beyond_control");
+
 async Task CheckMicrophoneClockAsync()
 {
     const int frameBytes = UsbAudioMicrophone.BytesPerFrame;
