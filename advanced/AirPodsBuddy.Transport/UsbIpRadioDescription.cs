@@ -6,7 +6,15 @@ namespace AirPodsBuddy.Transport;
 public static class UsbIpRadioDescription
 {
     public static (byte[] Device, byte[] Interfaces) Create(
-        ReadOnlySpan<byte> device, ReadOnlySpan<byte> configuration, byte winUsbSpeed)
+        ReadOnlySpan<byte> device, ReadOnlySpan<byte> configuration, byte winUsbSpeed) =>
+        Create(device, configuration, winUsbSpeed, "bluetooth", 1, requireBluetooth: true);
+
+    internal static (byte[] Device, byte[] Interfaces) CreateMicrophone(
+        ReadOnlySpan<byte> device, ReadOnlySpan<byte> configuration) =>
+        Create(device, configuration, 1, "microphone", 2, requireBluetooth: false);
+
+    static (byte[] Device, byte[] Interfaces) Create(ReadOnlySpan<byte> device,
+        ReadOnlySpan<byte> configuration, byte winUsbSpeed, string kind, byte address, bool requireBluetooth)
     {
         if (device.Length != 18 || device[0] != 18 || device[1] != 1 || device[17] != 1)
             throw new InvalidDataException("Expected a USB device with one configuration");
@@ -18,7 +26,7 @@ public static class UsbIpRadioDescription
         // WinUSB groups full/low and high/super. Restrict this path to USB 2
         // Bluetooth devices so the USB/IP speed field can be mapped correctly.
         if (U16(device[2..]) > 0x0210 || winUsbSpeed is not (1 or 3))
-            throw new InvalidDataException("Unsupported USB Bluetooth radio speed");
+            throw new InvalidDataException("Unsupported USB device speed");
 
         var interfaces = new SortedDictionary<byte, byte[]>();
         bool hasBluetoothHci = false;
@@ -41,16 +49,16 @@ public static class UsbIpRadioDescription
             }
             offset += length;
         }
-        if (!hasBluetoothHci || interfaces.Count != configuration[4])
-            throw new InvalidDataException("Configuration does not describe the expected Bluetooth interfaces");
+        if ((requireBluetooth && !hasBluetoothHci) || interfaces.Count != configuration[4])
+            throw new InvalidDataException("Configuration does not describe the expected USB interfaces");
 
         byte[] export = new byte[312];
         // These are synthetic, server-local identifiers. Never export the
         // physical Windows instance path, which may contain a serial number.
-        Encoding.ASCII.GetBytes("/local/bluetooth/1-1").CopyTo(export, 0);
-        Encoding.ASCII.GetBytes("1-1").CopyTo(export, 256);
+        Encoding.ASCII.GetBytes($"/local/{kind}/1-{address}").CopyTo(export, 0);
+        Encoding.ASCII.GetBytes($"1-{address}").CopyTo(export, 256);
         BinaryPrimitives.WriteUInt32BigEndian(export.AsSpan(288), 1);
-        BinaryPrimitives.WriteUInt32BigEndian(export.AsSpan(292), 1);
+        BinaryPrimitives.WriteUInt32BigEndian(export.AsSpan(292), address);
         BinaryPrimitives.WriteUInt32BigEndian(export.AsSpan(296), winUsbSpeed == 3 ? 3u : 2u);
         for (int i = 0; i < 3; i++)
             BinaryPrimitives.WriteUInt16BigEndian(export.AsSpan(300 + i * 2), U16(device[(8 + i * 2)..]));

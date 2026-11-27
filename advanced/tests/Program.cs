@@ -130,6 +130,7 @@ invalidConfiguration[9] = 0;
 try { UsbIpRadioDescription.Create(usbDevice, invalidConfiguration, 3); throw new Exception("Malformed descriptor accepted"); }
 catch (InvalidDataException) { Check(true, "zero_length_nested_descriptor_is_rejected"); }
 using var serverStop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+await CheckUsbMicrophoneAsync();
 var simulatedCaptureExport = new UsbIpExportServer(descriptor, interfaceRecords, new FakeIsoInputDevice());
 var captureServing = simulatedCaptureExport.RunAsync(serverStop.Token);
 using (var captureClient = new TcpClient())
@@ -154,6 +155,96 @@ byte[] Op(ushort code) {
     BinaryPrimitives.WriteUInt16BigEndian(packet, 0x0111);
     BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2), code);
     return packet;
+}
+async Task CheckUsbMicrophoneAsync()
+{
+    var pendingPcm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var releasePcm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    int reads = 0;
+    var microphone = new UsbAudioMicrophone(0x1234, 0x5678, async (buffer, token) =>
+    {
+        if (++reads == 2)
+        {
+            pendingPcm.SetResult();
+            await releasePcm.Task.WaitAsync(token);
+        }
+        buffer.Span.Fill(0x36);
+        return buffer.Length;
+    });
+    var description = microphone.DescribeExport();
+    Check(UsbIpWire.U32(description.Device, 292) == 2 &&
+        description.Interfaces.SequenceEqual(new byte[] { 1, 1, 0, 0, 1, 2, 0, 0 }),
+        "virtual_microphone_has_separate_bus_identity_and_audio_class_interfaces");
+    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    var microphoneServer = new UsbIpExportServer(description.Device, description.Interfaces, microphone);
+    var servingMicrophone = microphoneServer.RunAsync(stop.Token);
+    try
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, microphoneServer.Port, stop.Token);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Op(0x8003).Concat(description.Device.AsSpan(256, 32).ToArray()).ToArray(), stop.Token);
+        var imported = new byte[320];
+        await stream.ReadExactlyAsync(imported, stop.Token);
+        if (UsbIpWire.U32(imported, 4) != 0) throw new Exception("Microphone import failed");
+        uint sequence = 1;
+        async Task<(int Status, byte[] Data)> Receive()
+        {
+            var header = new byte[48];
+            await stream.ReadExactlyAsync(header, stop.Token);
+            int length = (int)UsbIpWire.U32(header, 24);
+            int packetCount = Math.Max(0, unchecked((int)UsbIpWire.U32(header, 32)));
+            var data = new byte[length + packetCount * 16];
+            await stream.ReadExactlyAsync(data, stop.Token);
+            return (unchecked((int)UsbIpWire.U32(header, 20)), data);
+        }
+        async Task<(int Status, byte[] Data)> Control(string setupHex)
+        {
+            byte[] setup = Convert.FromHexString(setupHex);
+            byte[] packet = Header(1, sequence++, (setup[0] & 128) != 0, 0, BinaryPrimitives.ReadUInt16LittleEndian(setup.AsSpan(6)));
+            BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(8), DeviceId + 1);
+            setup.CopyTo(packet, 40);
+            await stream.WriteAsync(packet, stop.Token);
+            return await Receive();
+        }
+        async Task RequestSample()
+        {
+            byte[] packet = Header(1, sequence++, true, 1, 96).Concat(new byte[16]).ToArray();
+            BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(8), DeviceId + 1);
+            BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(32), 1);
+            BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(52), 96);
+            await stream.WriteAsync(packet, stop.Token);
+        }
+        var identity = await Control("8006000100000800");
+        var configuration = await Control("800600020000FF00");
+        Check(identity.Status == 0 && identity.Data.Length == 8 && identity.Data[0] == 18 &&
+            configuration.Status == 0 && configuration.Data.Length == BinaryPrimitives.ReadUInt16LittleEndian(configuration.Data.AsSpan(2)) &&
+            Convert.ToHexString(configuration.Data).Contains("0B2402010102100180BB00") &&
+            Convert.ToHexString(configuration.Data).Contains("0905810D6000010000"),
+            "usb_audio_enumeration_reports_full_speed_mono_pcm16_at_48khz");
+        Check((await Control("010B010001000000")).Status == -32 && (await Control("0009010000000000")).Status == 0 &&
+            (await Control("810A000001000100")).Data.SequenceEqual(new byte[] { 0 }),
+            "microphone_starts_at_zero_bandwidth_and_rejects_unconfigured_streaming");
+        await RequestSample();
+        Check((await Receive()).Status == -32 && reads == 0, "inactive_microphone_does_not_read_the_audio_source");
+        Check((await Control("010B010001000000")).Status == 0 &&
+            (await Control("810A000001000100")).Data.SequenceEqual(new byte[] { 1 }),
+            "microphone_streaming_alternate_setting_can_be_selected_and_read_back");
+        await RequestSample();
+        var sample = await Receive();
+        Check(sample.Status == 0 && sample.Data.Length == 112 && sample.Data.AsSpan(0, 96).ToArray().All(b => b == 0x36) &&
+            UsbIpWire.U32(sample.Data, 104) == 96, "configured_microphone_exports_exact_pcm_from_the_supplied_source");
+        await RequestSample();
+        await pendingPcm.Task.WaitAsync(stop.Token);
+        Check((await Control("010B000001000000")).Status == 0, "microphone_can_disable_streaming_while_input_is_pending");
+        releasePcm.SetResult();
+        Check((await Receive()).Status == -32, "late_pcm_is_not_exported_after_switching_to_zero_bandwidth");
+    }
+    finally
+    {
+        stop.Cancel();
+        await servingMicrophone;
+    }
 }
 async Task<TcpClient> Open() {
     var connection = new TcpClient();

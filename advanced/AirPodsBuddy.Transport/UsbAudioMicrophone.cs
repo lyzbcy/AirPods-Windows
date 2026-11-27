@@ -1,0 +1,148 @@
+using System.Buffers.Binary;
+using System.Text;
+
+namespace AirPodsBuddy.Transport;
+
+// Full-speed USB Audio 1.0 input, based on the USB-IF microphone example.
+// The source supplies little-endian mono PCM16 at 48 kHz. No implicit fallback
+// source is opened by this device.
+public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
+{
+    public const int SampleRate = 48_000;
+    const int PacketBytes = SampleRate / 1000 * 2;
+    const int CaptureEndpoint = 1;
+    const int StreamingInterface = 1;
+    const int PipeStall = -32;
+    const int NoData = -61;
+    readonly object gate = new();
+    readonly byte[] device;
+    readonly byte[] configuration;
+    readonly Func<Memory<byte>, CancellationToken, ValueTask<int>> readPcm;
+    bool configured;
+    bool streaming;
+    int generation;
+
+    // The caller supplies its own authorized USB identifiers. No physical
+    // adapter or earbud identifiers are copied to this virtual device.
+    public UsbAudioMicrophone(ushort vendor, ushort product, Func<Memory<byte>, CancellationToken, ValueTask<int>> readPcm)
+    {
+        if (vendor is 0 or ushort.MaxValue) throw new ArgumentOutOfRangeException(nameof(vendor));
+        if (product == 0) throw new ArgumentOutOfRangeException(nameof(product));
+        this.readPcm = readPcm ?? throw new ArgumentNullException(nameof(readPcm));
+        device = [18, 1, 0x00, 0x02, 0, 0, 0, 64, 0, 0, 0, 0, 0x00, 0x01, 0, 1, 0, 1];
+        BinaryPrimitives.WriteUInt16LittleEndian(device.AsSpan(8), vendor);
+        BinaryPrimitives.WriteUInt16LittleEndian(device.AsSpan(10), product);
+        configuration = [
+            9, 0x02, 0, 0, 2, 1, 0, 0x80, 50,
+            9, 0x04, 0, 0, 0, 1, 1, 0, 0,                  // AudioControl
+            9, 0x24, 1, 0x00, 0x01, 30, 0, 1, StreamingInterface,
+            12, 0x24, 2, 1, 0x01, 0x02, 0, 1, 0, 0, 0, 0, // Microphone input terminal
+            9, 0x24, 3, 2, 0x01, 0x01, 0, 1, 0,           // USB streaming output terminal
+            9, 0x04, StreamingInterface, 0, 0, 1, 2, 0, 0,
+            9, 0x04, StreamingInterface, 1, 1, 1, 2, 0, 0,
+            7, 0x24, 1, 2, 1, 1, 0,                        // Type I PCM
+            11, 0x24, 2, 1, 1, 2, 16, 1, (byte)(SampleRate & 0xff), (byte)(SampleRate >> 8), 0,
+            9, 0x05, 0x80 | CaptureEndpoint, 0x0d, PacketBytes, 0, 1, 0, 0,
+            7, 0x25, 1, 0, 0, 0, 0
+        ];
+        BinaryPrimitives.WriteUInt16LittleEndian(configuration.AsSpan(2), (ushort)configuration.Length);
+    }
+
+    public (byte[] Device, byte[] Interfaces) DescribeExport() =>
+        UsbIpRadioDescription.CreateMicrophone(device, configuration);
+
+    public Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        lock (gate)
+            return Task.FromResult(Control(request));
+    }
+
+    UsbCompletion Control(UsbRequest request)
+    {
+        if (request.Endpoint != 0 || request.Packets > 0 || request.Setup.Length != 8)
+            return new(PipeStall, [], 0);
+        var setup = request.Setup.AsSpan();
+        ushort value = BinaryPrimitives.ReadUInt16LittleEndian(setup[2..]);
+        ushort index = BinaryPrimitives.ReadUInt16LittleEndian(setup[4..]);
+        ushort length = BinaryPrimitives.ReadUInt16LittleEndian(setup[6..]);
+        if (request.Input != ((setup[0] & 0x80) != 0) || length != request.Length)
+            return new(PipeStall, [], 0);
+
+        byte[]? response = (setup[0], setup[1]) switch
+        {
+            (0x80, 6) => Descriptor(value, index),
+            (0x80, 0) when value == 0 && index == 0 && length == 2 => [0, 0],
+            (0x81, 0) when configured && value == 0 && index <= StreamingInterface && length == 2 => [0, 0],
+            (0x82, 0) when streaming && value == 0 && index == (0x80 | CaptureEndpoint) && length == 2 => [0, 0],
+            (0x00, 5) when !configured && value <= 127 && index == 0 && length == 0 => [],
+            (0x80, 8) when value == 0 && index == 0 && length == 1 => [configured ? (byte)1 : (byte)0],
+            (0x00, 9) when value <= 1 && index == 0 && length == 0 => SetConfiguration(value),
+            (0x81, 10) when configured && value == 0 && index <= StreamingInterface && length == 1 =>
+                [index == StreamingInterface && streaming ? (byte)1 : (byte)0],
+            (0x01, 11) when configured && index == StreamingInterface && value <= 1 && length == 0 => SetStreaming(value == 1),
+            (0x01, 11) when configured && index == 0 && value == 0 && length == 0 => [],
+            _ => null
+        };
+        if (response is null) return new(PipeStall, [], 0);
+        byte[] bounded = response[..Math.Min(length, response.Length)];
+        return new(0, bounded, bounded.Length);
+    }
+
+    byte[]? Descriptor(ushort value, ushort index) => (value, index) switch
+    {
+        (0x0100, 0) => device,
+        (0x0200, 0) => configuration,
+        (0x0300, 0) => [4, 3, 0x09, 0x04],
+        (0x0301, 0x0409) => StringDescriptor("AirPods Buddy Microphone"),
+        _ => null
+    };
+
+    static byte[] StringDescriptor(string value) =>
+        new byte[] { (byte)(2 + value.Length * 2), 3 }.Concat(Encoding.Unicode.GetBytes(value)).ToArray();
+
+    byte[] SetConfiguration(ushort value)
+    {
+        configured = value == 1;
+        return SetStreaming(false);
+    }
+
+    byte[] SetStreaming(bool enabled)
+    {
+        streaming = enabled;
+        generation++;
+        return [];
+    }
+
+    public async Task<UsbCompletion> TransferIsoInputAsync(UsbRequest request, CancellationToken cancellation)
+    {
+        int lease;
+        lock (gate)
+        {
+            if (!streaming || !request.Input || request.Endpoint != CaptureEndpoint)
+                return new(PipeStall, [], 0);
+            lease = generation;
+        }
+        var pcm = new byte[request.IsoPackets.Count * PacketBytes];
+        var results = new UsbIsoResult[request.IsoPackets.Count];
+        int length = 0;
+        for (int i = 0; i < results.Length; i++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (request.IsoPackets[i].Length < PacketBytes)
+            {
+                results[i] = new(0, -90);
+                continue;
+            }
+            int bytesRead = await readPcm(pcm.AsMemory(length, PacketBytes), cancellation);
+            lock (gate)
+                if (generation != lease) return new(PipeStall, [], 0);
+            if (bytesRead < 0 || bytesRead > PacketBytes || bytesRead % 2 != 0)
+                throw new InvalidDataException("The audio source returned incomplete PCM samples");
+            results[i] = new(bytesRead, bytesRead == 0 ? NoData : 0);
+            length += bytesRead;
+        }
+        lock (gate)
+            return generation == lease ? new(0, pcm[..length], length, results) : new(PipeStall, [], 0);
+    }
+}
