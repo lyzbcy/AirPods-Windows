@@ -160,7 +160,8 @@
   .orb.brand-orb:hover{filter:brightness(1.03);transform:translateY(-1px);
     box-shadow:0 11px 20px rgba(224,168,0,.36),0 2px 4px rgba(180,120,0,.14),inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 6px rgba(224,168,0,.32)}
   .orb.brand-orb:active{transform:translateY(0) scale(.98)}
-  .orb.brand-orb.inflight::after{content:'';position:absolute;inset:5px;border-radius:999px;border:2px solid rgba(255,255,255,.4);border-top-color:#B98A00;
+  .orb.brand-orb.inflight::after{content:'';display:inline-block;position:relative;flex:none;width:16px;height:16px;
+    margin-left:8px;border-radius:50%;border:2px solid rgba(90,58,10,.20);border-top-color:#B98A00;
     animation:loadOrbit 1.2s linear infinite;pointer-events:none}
   .orb.brand-orb.busy{pointer-events:none}
   .orb.brand-orb .spin{border-color:rgba(90,58,10,.3);border-top-color:#7A5208}
@@ -293,7 +294,8 @@
   .orb.brand-orb.on.warn{color:#6B4A12}
   .orb.busy{pointer-events:none}
   .orb:disabled{pointer-events:none;opacity:.7}
-  .orb.inflight::after{content:'';position:absolute;inset:5px;border-radius:999px;border:2px solid rgba(255,255,255,.35);border-top-color:#B98A00;
+  .orb.inflight::after{content:'';display:inline-block;position:relative;flex:none;width:16px;height:16px;
+    margin-left:8px;border-radius:50%;border:2px solid rgba(90,58,10,.20);border-top-color:#B98A00;
     animation:loadOrbit 1.2s linear infinite;pointer-events:none}
   .orb .connect-symbol{width:20px;height:20px;flex:none;pointer-events:none}
   .orb>span{pointer-events:none}

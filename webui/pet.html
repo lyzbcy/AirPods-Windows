@@ -45,7 +45,23 @@
     pointer-events:none}
   @keyframes floatUp{from{transform:translateY(0) scale(.6)}
     to{transform:translateY(-56px) scale(0)}}
+  .chase-scene{position:absolute;inset:0;z-index:2;pointer-events:none;display:none}
+  .flying-headset{position:absolute;left:88px;top:45px;width:35px;height:34px;border:5px solid #87663C;border-bottom:0;
+    border-radius:22px 22px 6px 6px;filter:drop-shadow(0 2px 1px #fff)}
+  .flying-headset i,.flying-headset b{position:absolute;top:13px;width:10px;height:20px;border-radius:5px;background:#FFC940;border:2px solid #795B37}
+  .flying-headset i{left:-7px}.flying-headset b{right:-7px}
+  .stage.in .card[data-performance=connecting] .chase-scene,.stage.in .card[data-performance=ok] .chase-scene{display:block}
+  .stage.in .card[data-performance=connecting] .flying-headset{animation:headsetEscape 1.6s ease-in-out infinite}
+  .stage.in .card[data-performance=connecting] .sprite{animation:headsetReach 1.6s ease-in-out infinite}
+  .stage.in .card[data-performance=ok] .flying-headset{left:57px;top:43px;animation:headsetCatch .7s ease-out both}
+  .stage.in .card[data-performance=ok] .sprite{animation:catchCelebrate .7s ease-out both}
+  @keyframes headsetEscape{0%,100%{transform:translate(-15px,-6px) rotate(-18deg)}50%{transform:translate(18px,-24px) rotate(18deg)}}
+  @keyframes headsetReach{0%,100%{translate:-4px 0;rotate:-3deg}50%{translate:6px -6px;rotate:3deg}}
+  @keyframes headsetCatch{0%{transform:translate(30px,-22px) rotate(20deg)}65%{transform:translate(0,-8px) rotate(-8deg)}100%{transform:none}}
+  @keyframes catchCelebrate{0%,100%{translate:0 0}40%{translate:0 -12px}70%{translate:0 -3px}}
   @media (prefers-reduced-motion: reduce){
+    .chase-scene{display:none!important}
+    .sprite{animation:none!important}
     .card,.stage.out .card,.sprite{transition:none}
     .dots::after{animation:none;content:"…"}
     .heart{display:none;animation:none}
@@ -56,6 +72,7 @@
 <div class="stage" id="stage">
   <div class="card">
     <div class="ground"></div>
+    <div class="chase-scene" aria-hidden="true"><span class="flying-headset"><i></i><b></b></span></div>
     <div class="sprite" id="sprite"></div>
     <div class="bubble" id="bubble" role="status">
       <div class="bubble-title" id="bubbleTitle">…</div>
@@ -156,6 +173,7 @@ window.setState = function (state, detail = '') {
   if (state === 'connecting' || state === 'disconnecting') lastOperation = state;
   else if (state === 'ok' || state === 'off' || state === 'idle') lastOperation = '';
   activeState = state;
+  document.querySelector('.card').setAttribute?.('data-performance',state);
   // Progress updates never restart the animation. Wait and terminal states may
   // share a loop; finish the wearing/taking-off action if it is still playing.
   if (changed || !activeAnim) {
