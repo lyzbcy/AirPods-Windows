@@ -276,6 +276,49 @@ try
     throw new Exception("Truncated signal accepted");
 }
 catch (InvalidDataException) { Check(true, "truncated_frame_does_not_return_partial_signals"); }
+var controlLease = targetLink.Current!.Value;
+var channel = new L2capBasicChannel(targetLink, controlLease, 0x0043, 7, 8, 9);
+bool ReceiveSignal(string hex, out byte[]? reply)
+{
+    byte[] bytes = Convert.FromHexString(hex);
+    L2capFrame? reassembled = null;
+    foreach (byte[] packet in HciAclFraming.Encode(controlLease, L2capSignaling.Channel, bytes, 9))
+        reassembled = acl.Receive(packet);
+    if (reassembled is null) throw new Exception("Signaling fixture did not reassemble");
+    return channel.TryHandle(reassembled, L2capSignaling.Decode(reassembled.Payload).Single(), out reply);
+}
+Check(channel.Start(0x1001).SequenceEqual(connectSignal), "channel_sends_connect_to_selected_psm");
+Check(!ReceiveSignal("030A08004400430000000000", out _)
+    && !ReceiveSignal("030708004400450000000000", out _),
+    "connection_response_must_match_identifier_and_local_channel");
+Check(ReceiveSignal("030708000000430001000200", out var controlReply) && controlReply is null
+    && channel.State == L2capChannelState.Connecting, "pending_connection_does_not_open_channel");
+Check(ReceiveSignal("030708004400430000000000", out controlReply) && controlReply!.SequenceEqual(configSignal)
+    && channel.State == L2capChannelState.Configuring, "accepted_connection_configures_correct_peer_cid");
+Check(ReceiveSignal("05080600430000000000", out controlReply) && controlReply is null
+    && channel.State == L2capChannelState.Configuring, "configuration_must_succeed_in_both_directions");
+Check(ReceiveSignal("042008004300000001023000", out controlReply)
+    && controlReply!.SequenceEqual(Convert.FromHexString("05200600440000000000"))
+    && channel.State == L2capChannelState.Open, "peer_mtu_configuration_opens_channel_and_acknowledges_peer_cid");
+Check(channel.Accepts(new L2capFrame(controlLease, 0x0043, [1]))
+    && !channel.Accepts(new L2capFrame(controlLease, 0x0044, [1]))
+    && channel.EncodeData([1], 32).Single().SequenceEqual(Convert.FromHexString("420005000100440001")),
+    "open_channel_routes_payload_in_each_direction");
+try { channel.EncodeData(new byte[49], 64); throw new Exception("Oversize payload accepted"); }
+catch (ArgumentOutOfRangeException) { Check(true, "send_honors_the_peer_mtu"); }
+Check(channel.Close()!.SequenceEqual(disconnectSignal)
+    && !channel.Accepts(new L2capFrame(controlLease, 0x0043, [1])),
+    "closing_rejects_application_payload");
+Check(ReceiveSignal("0621040043004400", out controlReply)
+    && controlReply!.SequenceEqual(Convert.FromHexString("0721040043004400"))
+    && channel.State == L2capChannelState.Closing
+    && ReceiveSignal("0709040044004300", out _) && channel.State == L2capChannelState.Closed,
+    "simultaneous_disconnect_acknowledges_peer_and_claims_own_response");
+var stale = new L2capBasicChannel(targetLink, controlLease, 0x0043, 7, 8, 9);
+stale.Start(0x1001);
+targetLink.Invalidate();
+Check(stale.State == L2capChannelState.Closed && stale.Close() is null,
+    "lost_link_cannot_send_teardown_to_a_reused_acl_handle");
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeBindingBackend : IAdapterBindingBackend

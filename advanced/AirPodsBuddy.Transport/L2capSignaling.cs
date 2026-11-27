@@ -63,6 +63,21 @@ public static class L2capSignaling
         return command;
     }
 
+    internal static byte[] AcknowledgeConfiguration(byte identifier, ushort peerChannel)
+    {
+        DemandDynamicChannel(peerChannel);
+        byte[] command = Allocate(0x05, identifier, 6);
+        WriteWord(command.AsSpan(4), peerChannel);
+        return command;
+    }
+
+    internal static byte[] AcknowledgeDisconnect(byte identifier, ushort localChannel, ushort peerChannel)
+    {
+        byte[] command = Disconnect(identifier, localChannel, peerChannel);
+        command[0] = 0x07;
+        return command;
+    }
+
     static byte[] Allocate(byte code, byte identifier, ushort bodyLength)
     {
         if (identifier == 0) throw new ArgumentOutOfRangeException(nameof(identifier));
