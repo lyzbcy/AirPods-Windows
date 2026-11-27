@@ -12,6 +12,9 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
     readonly IUsbTransferDevice physical;
     readonly HciUsbEndpoints endpoints;
     readonly HciTargetLink target;
+    readonly HciAclFraming passiveWindows;
+    readonly HashSet<ushort> windowsCids = [];
+    HciTargetLink.Lease? observedWindowsLink;
     HciAclCredits? credits;
     HciAclRouter? router;
     ushort aclPacketLength;
@@ -40,6 +43,7 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
         this.physical = physical;
         this.endpoints = endpoints;
         this.target = target;
+        passiveWindows = new HciAclFraming(target, includeUnencrypted: true);
     }
 
     public bool Faulted { get { lock (gate) return faulted; } }
@@ -136,13 +140,43 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
                 untrackedWrites || target.Current is not { } observed)
                 throw new InvalidOperationException("Control needs a measured buffer pool and an encrypted target link");
             lease = observed;
-            channel = new L2capBasicChannel(target, lease, localChannel, connectId, configureId, disconnectId);
+            ushort selectedCid = localChannel == 0 ? SelectFreeChannel() : localChannel;
+            if (windowsCids.Contains(selectedCid))
+                throw new InvalidOperationException("The requested L2CAP channel is already used by Windows");
+            channel = new L2capBasicChannel(target, lease, selectedCid, connectId, configureId, disconnectId);
             request = HciAclFraming.Encode(lease, L2capSignaling.Channel, channel.Start(psm), aclPacketLength);
             router = new HciAclRouter(target, channel, aclPacketLength);
         }
         try { await SendControlAsync(lease, request, cancellation); }
         catch { Fault(); throw; }
         return channel;
+    }
+
+    ushort SelectFreeChannel()
+    {
+        for (int candidate = 0xff00; candidate >= 0x0040; candidate--)
+            if (!windowsCids.Contains((ushort)candidate)) return (ushort)candidate;
+        throw new InvalidOperationException("No unused local L2CAP channel is available");
+    }
+
+    void ObserveWindowsAllocations(ReadOnlySpan<byte> packet)
+    {
+        var current = target.Connected;
+        if (observedWindowsLink != current)
+        {
+            windowsCids.Clear();
+            observedWindowsLink = current;
+        }
+        if (passiveWindows.Receive(packet) is not { Channel: L2capSignaling.Channel } frame) return;
+        foreach (var command in L2capSignaling.Decode(frame.Payload))
+        {
+            var cids = L2capIdentifierRouter.WindowsAllocatedCids(command);
+            for (int offset = 0; offset + 1 < cids.Length; offset += 2)
+            {
+                ushort cid = BinaryPrimitives.ReadUInt16LittleEndian(cids[offset..]);
+                if (cid >= 0x0040) windowsCids.Add(cid);
+            }
+        }
     }
 
     public async Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation)
@@ -168,6 +202,7 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
                             untrackedWrites = true;
                             Pulse();
                         }
+                        ObserveWindowsAllocations(request.Payload);
                         routed = router?.Route(request.Payload, windowsToController: true) ?? new([request.Payload], []);
                     }
                     await SendPacketsAsync(request, routed.Forward, AclSender.Windows, null, cancellation);
@@ -217,6 +252,11 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
     byte[]? FilterEvent(ReadOnlySpan<byte> bytes)
     {
         target.Observe(bytes);
+        if (observedWindowsLink != target.Connected)
+        {
+            windowsCids.Clear();
+            observedWindowsLink = target.Connected;
+        }
         if (bytes.Length == 6 && bytes[0] == 0x05 && bytes[1] == 4 && bytes[2] == 0)
         {
             ushort handle = BinaryPrimitives.ReadUInt16LittleEndian(bytes[3..]);

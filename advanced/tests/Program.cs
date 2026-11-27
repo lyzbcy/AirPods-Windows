@@ -623,6 +623,37 @@ try
     throw new Exception("Ambiguous virtual cleanup accepted");
 }
 catch (InvalidDataException) { Check(true, "virtual_cleanup_refuses_ambiguous_port_ownership"); }
+var observedCidTarget = new HciTargetLink(Convert.FromHexString("060504030201"));
+var observedCidUsb = new FakeHciUsb();
+using var observedCidBridge = new HciUsbBridge(observedCidUsb, new HciUsbEndpoints(2, 2, 1), observedCidTarget);
+observedCidUsb.Reads.Enqueue(Convert.FromHexString("0E0B010510001B00400A000200"));
+observedCidUsb.Reads.Enqueue(Convert.FromHexString("030B0042000605040302010100"));
+await observedCidBridge.TransferAsync(usbEvent, usbDeadline.Token);
+await observedCidBridge.TransferAsync(usbEvent, usbDeadline.Token);
+var preEncryptionRequest = HciAclFraming.Encode(new HciTargetLink.Lease(0x42, 0), 1,
+    L2capSignaling.Connect(11, 1, 0xff00), 8);
+await observedCidBridge.TransferAsync(usbOut with
+{
+    Payload = preEncryptionRequest[0], Length = preEncryptionRequest[0].Length
+}, usbDeadline.Token);
+observedCidUsb.Reads.Enqueue(Convert.FromHexString("080400420001"));
+await observedCidBridge.TransferAsync(usbEvent, usbDeadline.Token);
+await observedCidBridge.TransferAsync(usbOut with
+{
+    Payload = preEncryptionRequest[1], Length = preEncryptionRequest[1].Length
+}, usbDeadline.Token);
+try
+{
+    await observedCidBridge.BeginControlAsync(0x1001, 0xff00, 7, 8, 9, usbDeadline.Token);
+    throw new Exception("Already allocated channel accepted");
+}
+catch (InvalidOperationException)
+{
+    Check(observedCidUsb.Writes.Count == 2 && !observedCidBridge.Faulted, "preexisting_windows_cid_is_refused_without_interrupting_audio");
+}
+await observedCidBridge.BeginControlAsync(0x1001, 0, 7, 8, 9, usbDeadline.Token);
+Check(observedCidUsb.Writes.Last().AsSpan(14).SequenceEqual(Convert.FromHexString("FFFE")),
+    "auto_cid_allocation_avoids_windows_signaling_split_across_encryption");
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeHciUsb : IUsbTransferDevice, IDisposable

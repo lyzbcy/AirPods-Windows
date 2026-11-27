@@ -6,7 +6,7 @@ public sealed record L2capFrame(HciTargetLink.Lease Link, ushort Channel, byte[]
 
 // Reassembles controller-to-host ACL fragments for one selected link. Each
 // call receives one complete HCI ACL packet, including its four-byte header.
-public sealed class HciAclFraming(HciTargetLink target)
+public sealed class HciAclFraming(HciTargetLink target, bool includeUnencrypted = false)
 {
     const int HeaderLength = 4;
     const int MaxControlPayload = 4096;
@@ -19,7 +19,7 @@ public sealed class HciAclFraming(HciTargetLink target)
     {
         lock (gate)
         {
-            var active = target.Current;
+            var active = ReadLink();
             if (lease != active)
             {
                 lease = active;
@@ -58,9 +58,11 @@ public sealed class HciAclFraming(HciTargetLink target)
             if (received < expected) return null;
 
             received = 0;
-            return target.Current == active ? new L2capFrame(active.Value, channel, pending[HeaderLength..expected]) : null;
+            return ReadLink() == active ? new L2capFrame(active.Value, channel, pending[HeaderLength..expected]) : null;
         }
     }
+
+    HciTargetLink.Lease? ReadLink() => includeUnencrypted ? target.Connected : target.Current;
 
     // A complete L2CAP Basic frame is split at the controller's negotiated ACL
     // capacity. Credit accounting and submission are owned by the caller.

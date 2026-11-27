@@ -94,17 +94,22 @@ public sealed class L2capIdentifierRouter
 
     void VerifyWindowsCid(L2capSignal command)
     {
-        ReadOnlySpan<byte> cids = command.Body.Span;
-        cids = command.Code switch
-        {
-            0x02 when cids.Length >= 4 => cids[^2..],
-            0x03 when cids.Length == 8 => cids[..2],
-            0x17 or 0x18 when cids.Length >= 10 => cids[8..],
-            _ => ReadOnlySpan<byte>.Empty
-        };
+        var cids = WindowsAllocatedCids(command);
         for (int offset = 0; offset + 1 < cids.Length; offset += 2)
             if (BinaryPrimitives.ReadUInt16LittleEndian(cids[offset..]) == control.LocalChannel)
                 throw new InvalidDataException("Windows selected the reserved L2CAP CID");
+    }
+
+    internal static ReadOnlySpan<byte> WindowsAllocatedCids(L2capSignal command)
+    {
+        var body = command.Body.Span;
+        return command.Code switch
+        {
+            0x02 when body.Length >= 4 => body[^2..],
+            0x03 when body.Length == 8 => body[..2],
+            0x17 or 0x18 when body.Length >= 10 => body[8..],
+            _ => ReadOnlySpan<byte>.Empty
+        };
     }
 
     byte AllocateWireId()

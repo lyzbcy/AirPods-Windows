@@ -13,6 +13,7 @@ public sealed class HciTargetLink
     ushort? handle;
     bool encrypted;
     long generation;
+    long connectionGeneration;
 
     // Connection Complete carries BD_ADDR in HCI wire byte order.
     public HciTargetLink(ReadOnlySpan<byte> targetAddress)
@@ -25,6 +26,12 @@ public sealed class HciTargetLink
     public Lease? Current
     {
         get { lock (gate) return encrypted && handle is ushort current ? new Lease(current, generation) : null; }
+    }
+
+    // For passive Windows channel observation only. Control sends still require Current.
+    internal Lease? Connected
+    {
+        get { lock (gate) return handle is ushort current ? new Lease(current, connectionGeneration) : null; }
     }
 
     public void Invalidate()
@@ -61,7 +68,11 @@ public sealed class HciTargetLink
                     if (handle == ReadWord(data[1..]))
                     {
                         bool enabled = data[0] == 0 && data[3] is 1 or 2;
-                        if (encrypted != enabled) SetLink(handle, enabled);
+                        if (encrypted != enabled)
+                        {
+                            encrypted = enabled;
+                            generation++;
+                        }
                     }
                     break;
                 case 0x0e when data.Length == 4 && ReadWord(data[1..]) == 0x0c03:
@@ -77,6 +88,7 @@ public sealed class HciTargetLink
         handle = newHandle;
         encrypted = isEncrypted;
         generation++;
+        connectionGeneration++;
     }
 
     static ushort ReadWord(ReadOnlySpan<byte> data) => BinaryPrimitives.ReadUInt16LittleEndian(data);
