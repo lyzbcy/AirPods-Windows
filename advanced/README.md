@@ -82,6 +82,16 @@ the application's normal single-instance behavior. The tray does not
 start a driver takeover, and the normal launch path does not attach to a
 diagnostic session.
 
+`radio-preflight` checks the protected recovery state and the currently present
+PnP route of the headset selected through `AIRPODS_BUDDY_TARGET`. It outputs
+only the check result and changes no device state. The resolver follows the
+exact `BTHENUM` instance's parents to a started USB radio using `BTHUSB`. It
+rejects ambiguous target nodes and radios beneath the USB/IP controller.
+`radio-session --selected --pipe <nonce>` and `radio-mic --selected <vid> <pid>`
+repeat this lookup before the normal recovery-protected takeover. These CLI
+options remove the need to provide a raw radio instance to a future desktop
+launcher. [Windows PnP device relations](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/retrieving-device-relations)
+
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
 Build and run the transport tests with a .NET 8 SDK.

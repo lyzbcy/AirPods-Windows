@@ -386,6 +386,29 @@ foreach (var pair in new[] {
     try { AdapterDriverBinding.Validate(pair.Item1, pair.Item2); throw new Exception("Invalid binding accepted"); }
     catch (ArgumentException) { Check(true, "driver_binding_rejects_wildcard_or_non_system_targets"); }
 }
+const string selectedAddress = "020000000001";
+const string pairedNode = @"BTHENUM\DEV_020000000001\PAIRED";
+const string physicalRadio = @"USB\VID_1234&PID_ABCD\RADIO";
+const string virtualHost = @"ROOT\USBIP\VIRTUAL";
+var pairedRadio = new AdapterDriverBinding.Snapshot(physicalRadio, "bth.inf",
+    new Guid("e0cbf06c-cd8b-4647-bb8a-263b43f0f974"), "Test radio", "BTHUSB", 1);
+Check(PairedUsbRadio.Resolve(selectedAddress, () => [@"BTHENUM\DEV_020000000002\OTHER", pairedNode],
+    id => id == pairedNode ? [@"BTH\ENUMERATOR", physicalRadio, @"USB\ROOT_HUB30\PHYSICAL"] : throw new InvalidOperationException(),
+    id => id == physicalRadio ? pairedRadio : throw new InvalidOperationException(), _ => false) is
+    { Status: PairedUsbRadio.State.Ready, Instance: physicalRadio }, "radio_resolver_follows_only_the_selected_peer_ancestry");
+Check(PairedUsbRadio.Resolve(selectedAddress, () => [@"BTHENUM\DEV_020000000001F\OTHER"],
+    _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), _ => false).Status == PairedUsbRadio.State.TargetAbsent,
+    "radio_resolver_does_not_fall_back_to_an_unrelated_node");
+Check(PairedUsbRadio.Resolve(selectedAddress, () => [pairedNode, @"BTHENUM\DEV_020000000001\ANOTHER"],
+    _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), _ => false).Status == PairedUsbRadio.State.AmbiguousTarget,
+    "radio_resolver_refuses_ambiguous_peer_routes");
+Check(PairedUsbRadio.Resolve(selectedAddress, () => [pairedNode], _ => [physicalRadio, virtualHost],
+    _ => throw new InvalidOperationException(), id => id == virtualHost).Status == PairedUsbRadio.State.UnsupportedRadio,
+    "radio_resolver_never_selects_a_usbip_virtual_radio");
+Check(PairedUsbRadio.Resolve(selectedAddress, () => [pairedNode], _ => [physicalRadio],
+    _ => pairedRadio with { Started = false }, _ => false).Status == PairedUsbRadio.State.UnsupportedRadio,
+    "radio_resolver_requires_a_started_bluetooth_usb_driver");
+
 string journalDirectory = Path.Combine(Path.GetTempPath(), "apb-binding-test-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(journalDirectory);
 try
