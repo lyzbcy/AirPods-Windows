@@ -88,7 +88,8 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
                     operation = "microphone-enumeration",
-                    imports, observed.ControlRequests, observed.DescriptorRequests, observed.Stalls, observed.InputRequests
+                    imports, observed.ControlRequests, observed.DescriptorRequests, observed.Stalls, observed.InputRequests,
+                    controls = observed.ControlStages()
                 }));
             }
         }
@@ -97,6 +98,14 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
     sealed class EnumerationFixture(UsbAudioMicrophone device) : IUsbIsoInputDevice
     {
         int control, descriptors, stalls, input;
+        readonly List<ControlStage> controls = [];
+        sealed record ControlStage(string Setup, int Requested, int Status, int Returned);
+
+        public object[] ControlStages()
+        {
+            lock (controls) return controls.ToArray();
+        }
+
         public int ControlRequests => Volatile.Read(ref control);
         public int DescriptorRequests => Volatile.Read(ref descriptors);
         public int Stalls => Volatile.Read(ref stalls);
@@ -111,6 +120,12 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
                     Interlocked.Increment(ref descriptors);
             }
             var result = await device.TransferAsync(request, cancellation);
+            if (request.Endpoint == 0 && request.Setup.Length == 8)
+            {
+                lock (controls)
+                    if (controls.Count < 32)
+                        controls.Add(new(Convert.ToHexString(request.Setup), request.Length, result.Status, result.ActualLength));
+            }
             if (result.Status == -32) Interlocked.Increment(ref stalls);
             return result;
         }
