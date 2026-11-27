@@ -9,13 +9,22 @@ namespace AirPodsBuddy.Transport;
 // the original INF/class before calling Install, and use them for recovery.
 public static class AdapterDriverBinding
 {
-    public sealed record Snapshot(string Instance, string Inf, Guid Class, string Description, string Service, ulong Version);
+    public sealed record Snapshot(string Instance, string Inf, Guid Class, string Description, string Service, ulong Version,
+        bool Started = true, uint Problem = 0);
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    static extern uint CM_Locate_DevNodeW(out uint node, string instance, uint flags);
+    [DllImport("cfgmgr32.dll")]
+    static extern uint CM_Get_DevNode_Status(out uint status, out uint problem, uint node, uint flags);
 
     // Read the exact device's currently installed driver, never a display-name match.
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public static Snapshot Read(string instance)
     {
         Validate(instance, "winusb.inf");
+        if (CM_Locate_DevNodeW(out uint node, instance, 0) != 0
+            || CM_Get_DevNode_Status(out uint status, out uint problem, node, 0) != 0)
+            throw new IOException("Exact physical radio is not present in the device tree");
         using var device = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + instance)
             ?? throw new InvalidOperationException("Device instance is missing");
         string Required(RegistryKey key, string name) => key.GetValue(name) as string
@@ -26,7 +35,8 @@ public static class AdapterDriverBinding
         ulong packed = ((ulong)(ushort)version.Major << 48) | ((ulong)(ushort)version.Minor << 32)
             | ((ulong)(ushort)version.Build << 16) | (ushort)version.Revision;
         var snapshot = new Snapshot(instance, Required(driver, "InfPath"), Guid.Parse(Required(device, "ClassGUID")),
-            Required(driver, "DriverDesc"), Required(device, "Service"), packed);
+            Required(driver, "DriverDesc"), Required(device, "Service"), packed,
+            (status & 8) != 0, (status & 0x400) != 0 ? problem : 0);
         Validate(instance, snapshot.Inf);
         return snapshot;
     }

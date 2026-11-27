@@ -1417,14 +1417,14 @@ function render(){
 /* 同一个主操作在页面里有两处：合拢时在品牌区，展开后在详情里；任何时刻只显示其中一处。 */
 function paintOrb(el,t){
   if(!el)return;
-  const disabled=!t||isDisconnecting(t)||connectRequestBusy(t),linking=!!t&&(isConnecting(t)||isDisconnecting(t));
+  const disabled=!!t&&(isDisconnecting(t)||connectRequestBusy(t)),linking=!!t&&(isConnecting(t)||isDisconnecting(t));
   for(const c of ['on','warn','busy','inflight'])el.classList.remove(c);
   if(t?.connected)el.classList.add('on');
   if(t?.connected&&isPlaybackWarning(t))el.classList.add('warn');
   if(disabled)el.classList.add('busy');
   if(linking)el.classList.add('inflight');
   el.innerHTML=!t?'先添加耳机':isDisconnecting(t)||connectRequestBusy(t)?'<span class="spin" aria-hidden="true"></span>':isConnecting(t)?'取消连接':t.connected?'断开连接':'<span>连接耳机</span>';
-  el.onclick=!t||isDisconnecting(t)||connectRequestBusy(t)?null:()=>doAction(el,t.id,deviceAction(t));
+  el.onclick=!t?()=>doAdd():disabled?null:()=>doAction(el,t.id,deviceAction(t));
 }
 function renderOrb(){
   const orb=document.getElementById('orb'),hint=document.getElementById('ohint'),summary=document.getElementById('caseSummary'),tools=document.getElementById('caseTools'),group=document.getElementById('actionGroup');

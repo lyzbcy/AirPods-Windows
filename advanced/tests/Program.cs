@@ -188,6 +188,16 @@ try
     radio.FailRecovery = false;
     transaction.Recover();
     Check(radio.Current == radio.Original && !File.Exists(journalPath), "failed_recovery_can_be_retried");
+    radio.FailTakeover = false;
+    radio.UnhealthyTakeover = true;
+    try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Unhealthy WinUSB accepted"); }
+    catch (InvalidOperationException) { Check(radio.Current == radio.Original && !File.Exists(journalPath), "matching_driver_with_pnp_error_is_rolled_back"); }
+    radio.UnhealthyRecovery = true;
+    try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Unhealthy restoration accepted"); }
+    catch (AggregateException) { Check(File.Exists(journalPath), "matching_original_driver_with_pnp_error_retains_recovery_journal"); }
+    radio.UnhealthyRecovery = false;
+    transaction.Recover();
+    Check(radio.Current == radio.Original && !File.Exists(journalPath), "unhealthy_restoration_can_recover_when_radio_starts");
 }
 finally { Directory.Delete(journalDirectory, true); }
 Console.WriteLine($"RESULT checks={checks}");
@@ -199,6 +209,7 @@ sealed class FakeBindingBackend : IAdapterBindingBackend
     public AdapterDriverBinding.Snapshot Current;
     public Action? BeforeMutation;
     public bool FailTakeover, FailRecovery;
+    public bool UnhealthyTakeover, UnhealthyRecovery;
     public FakeBindingBackend() { Current = Original; }
     public AdapterDriverBinding.Snapshot Read(string instance) => Current;
     public bool Bind(AdapterDriverBinding.Snapshot expected, string inf, Guid targetClass, string? description, ulong? version)
@@ -208,6 +219,7 @@ sealed class FakeBindingBackend : IAdapterBindingBackend
         if (inf == "winusb.inf")
         {
             Current = Original with { Inf = inf, Class = targetClass, Service = "WinUSB" };
+            if (UnhealthyTakeover) Current = Current with { Started = false, Problem = 31 };
             if (FailTakeover) throw new IOException("Synthetic partial mutation");
         }
         else
@@ -215,6 +227,7 @@ sealed class FakeBindingBackend : IAdapterBindingBackend
             if (description != Original.Description || version != Original.Version) throw new Exception("Recovery driver model mismatch");
             if (FailRecovery) throw new IOException("Synthetic recovery failure");
             Current = Original;
+            if (UnhealthyRecovery) Current = Current with { Started = false, Problem = 31 };
         }
         return false;
     }

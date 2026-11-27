@@ -40,6 +40,16 @@ with sync_playwright() as pw:
           selectedDeviceId='A';localAction=null;lastActiveProgress=null;progressOutcome=null;caseInspect=false;render();renderProgress()}}""")
         page.wait_for_timeout(700)
 
+        # The empty-state primary action is an add-device entry, not a disabled orb.
+        page.evaluate("()=>{devices=[];selectedDeviceId='';localAction=null;lastActiveProgress=null;progressOutcome=null;caseInspect=false;calls=[];render();renderProgress()}")
+        page.wait_for_timeout(1100)
+        page.locator('#orbClosed').click()
+        ok('empty_primary_button_opens_the_existing_add_device_flow',
+           page.locator('#mHelp').is_visible() and page.evaluate("calls.some(c=>c[0]==='add')")
+           and page.locator('#orbClosed').text_content().strip()=='先添加耳机')
+        page.evaluate("()=>closeModal('mHelp')")
+        page.wait_for_timeout(350)
+
         # ---------- closed: brand and one primary action, nothing else to decide ----------
         page.evaluate("()=>setFixture(false)")
         page.wait_for_timeout(1100)

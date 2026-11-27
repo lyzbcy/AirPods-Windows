@@ -44,6 +44,7 @@ public sealed class AdapterBindingTransaction(string directory, IAdapterBindingB
         AdapterDriverBinding.Validate(original.Instance, original.Inf);
         if (!string.Equals(original.Instance, instance, StringComparison.OrdinalIgnoreCase)
             || !original.Service.Equals("BTHUSB", StringComparison.OrdinalIgnoreCase)
+            || !original.Started || original.Problem != 0
             || string.IsNullOrWhiteSpace(original.Description))
             throw new InvalidOperationException("Only the exact Bluetooth USB radio can be taken over");
         var journal = new Journal(1, "prepared", original);
@@ -53,6 +54,7 @@ public sealed class AdapterBindingTransaction(string directory, IAdapterBindingB
             bool reboot = backend.Bind(original, "winusb.inf", UsbDeviceClass, null, null);
             var current = backend.Read(instance);
             if (!current.Service.Equals("WinUSB", StringComparison.OrdinalIgnoreCase)
+                || !current.Started || current.Problem != 0
                 || current.Class != UsbDeviceClass || !SameInstance(current, original))
                 throw new InvalidOperationException("WinUSB binding was not confirmed");
             Save(journal with { Phase = reboot ? "restart-required" : "bound" });
@@ -78,6 +80,7 @@ public sealed class AdapterBindingTransaction(string directory, IAdapterBindingB
             throw new InvalidDataException("Recovery journal schema is unsupported");
         AdapterDriverBinding.Validate(journal.Original.Instance, journal.Original.Inf);
         if (!journal.Original.Service.Equals("BTHUSB", StringComparison.OrdinalIgnoreCase)
+            || !journal.Original.Started || journal.Original.Problem != 0
             || string.IsNullOrWhiteSpace(journal.Original.Description))
             throw new InvalidDataException("Recovery baseline is not a Bluetooth USB radio");
         return Restore(journal);
