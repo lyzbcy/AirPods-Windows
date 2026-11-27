@@ -90,8 +90,12 @@ public static class AdapterDriverBinding
     public static bool Install(string instance, string inf, Guid targetClass, Guid originalClass, string? expectedDescription = null, ulong? expectedVersion = null)
     {
         Validate(instance, inf);
-        if (!inf.Equals("winusb.inf", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(expectedDescription))
-            throw new ArgumentException("Restoration requires the snapshotted driver description");
+        if (!inf.Equals("winusb.inf", StringComparison.OrdinalIgnoreCase)
+            && (string.IsNullOrWhiteSpace(expectedDescription) || expectedVersion is null))
+            throw new ArgumentException("Restoration requires the snapshotted driver description and version");
+        if (inf.Equals("winusb.inf", StringComparison.OrdinalIgnoreCase)
+            && targetClass != AdapterBindingTransaction.UsbDeviceClass)
+            throw new ArgumentException("WinUSB requires the USB device setup class");
         if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess) throw new PlatformNotSupportedException();
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", inf);
         if (!File.Exists(path)) throw new FileNotFoundException("Required system INF is missing");
