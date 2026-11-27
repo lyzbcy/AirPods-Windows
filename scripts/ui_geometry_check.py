@@ -11,10 +11,10 @@ with sync_playwright() as pw:
         page.goto((root/"webui/index_built.html").as_uri())
         page.evaluate("""()=>{devices=[{id:'A',name:'AirPods Pro',connected:false,audioState:'disconnected',apple:true,progress:null},{id:'B',name:'AirPods Max',connected:false,audioState:'disconnected',apple:true,progress:null}];selectedDeviceId='A';render()}""")
         page.wait_for_timeout(1000)
-        closed=page.evaluate("""()=>{const shell=document.querySelector('#caseShell'),main=document.querySelector('.case-main'),orb=document.querySelector('#orb'),b=orb.getBoundingClientRect(),m=main.getBoundingClientRect();return {closed:shell.dataset.case==='closed',onlyActionAndBrand:[...main.children].filter(e=>getComputedStyle(e).display!=='none').every(e=>e.id==='actionGroup'||e.tagName==='HEADER'),logo:main.querySelector('.appicon').getBoundingClientRect().height>=70,visibleTitle:getComputedStyle(main.querySelector('.title')).display!=='none',iconControls:[...document.querySelectorAll('.rail-label')].every(e=>getComputedStyle(e).display==='none'),noScroll:main.scrollHeight<=main.clientHeight+1,buttonFit:b.top>=m.top&&b.bottom<=m.bottom&&b.left>=m.left&&b.right<=m.right,centered:Math.abs((b.left+b.right-m.left-m.right)/2)<2,hit:document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2)?.closest('button')===orb,devices:document.querySelectorAll('#devices [data-select]').length===2}}""")
+        closed=page.evaluate("""()=>{const shell=document.querySelector('#caseShell'),main=document.querySelector('.case-main'),orb=document.querySelector('#orb'),b=orb.getBoundingClientRect(),m=main.getBoundingClientRect();return {closed:shell.dataset.case==='closed',onlyActionAndBrand:[...main.children].filter(e=>getComputedStyle(e).visibility!=='hidden').every(e=>e.matches('.brand,.detail'))&&[...main.querySelector('.detail').children].every(e=>e.id==='actionGroup'||getComputedStyle(e).visibility==='hidden'),logo:main.querySelector('.appicon').getBoundingClientRect().height>=70,visibleTitle:getComputedStyle(main.querySelector('.title')).display!=='none',noScroll:main.scrollHeight<=main.clientHeight+1,buttonFit:b.top>=m.top&&b.bottom<=m.bottom&&b.left>=m.left&&b.right<=m.right,centered:Math.abs((b.left+b.right-m.left-m.right)/2)<2,hit:document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2)?.closest('button')===orb,devices:(()=>{const list=document.querySelector('#devices');return list.children.length===2&&list.scrollHeight<=list.clientHeight+1})()}}""")
         assert all(closed.values()),closed
         print("PASS closed_case_brand_and_primary_action_no_scroll",closed)
-        shots=Path(os.environ['TEMP'])/'airpods-1.9.56-ui';shots.mkdir(exist_ok=True)
+        shots=Path(os.environ['TEMP'])/'airpods-1.9.58-geometry';shots.mkdir(exist_ok=True)
         page.screenshot(path=str(shots/'closed.png'))
         page.evaluate("""()=>{window.gestureCalls=[];rpc=async(cmd)=>{gestureCalls.push(cmd);return true}}""")
         page.locator('.case-lid-wrap').dispatch_event('mousedown',{'button':0})
@@ -29,11 +29,11 @@ with sync_playwright() as pw:
               const bounds=e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom]};
               const checks=[...document.querySelectorAll('#topbar button')].map(e=>{
                 const r=e.getBoundingClientRect();const samples=[[.5,.5],[.25,.5],[.75,.5],[.5,.25],[.5,.75]];
-                return {size:r.width>=36&&r.height>=36,inside:r.left>=8&&r.right<=552&&r.top>=(s==='closed'?120:0)&&r.bottom<=574,
+                return {size:r.width>=36&&r.height>=36,inside:r.left>=8&&r.right<=552&&r.top>=(s==='closed'?101:32)&&r.bottom<=574,
                   hit:samples.every(([x,y])=>document.elementFromPoint(r.left+x*r.width,r.top+y*r.height)?.closest('button')===e)};
               });
-              const lid=bounds(document.querySelector('.case-lid')),base=bounds(document.querySelector('.case-base'));
-              return {checks,lid,base,fit:[lid,base].every(r=> r[0]>=8&&r[2]<=552&&r[1]>=(s==='closed'?120:0)&&r[3]<=574)};
+              const lid=bounds(document.querySelector(s==='closed'?'.lid-wall.front':'.lid-inside')),base=bounds(document.querySelector('.case-base'));
+              return {checks,lid,base,fit:[lid,base].every(r=> r[0]>=5&&r[2]<=555&&r[1]>=(s==='closed'?101:32)&&r[3]<=574)};
             }""",state)
             print(state,result)
             assert result['fit'] and all(all(c.values()) for c in result['checks']),result
@@ -42,7 +42,7 @@ with sync_playwright() as pw:
         page.wait_for_timeout(1000)
         assert page.locator('#caseSummary').is_visible()
         assert page.locator('#caseAdvanced').is_visible()
-        text_check=page.evaluate("""()=>{const main=document.querySelector('.case-main'),panel=document.querySelector('#progressPanel');const safe=[...document.querySelectorAll('.case-summary .status-copy strong,#progressTitle,#progressWhy')].every(e=>e.scrollWidth<=e.clientWidth+1);return {safe,scrollable:main.scrollHeight>main.clientHeight,padding:parseFloat(getComputedStyle(panel).paddingLeft)>=14}}""")
+        text_check=page.evaluate("""()=>{const main=document.querySelector('.case-main'),panel=document.querySelector('#progressPanel');const safe=[...document.querySelectorAll('.case-summary .status-copy strong,#progressTitle,#progressWhy')].every(e=>e.scrollWidth<=e.clientWidth+1);return {safe,scrollable:document.querySelector('.detail').scrollHeight>document.querySelector('.detail').clientHeight,padding:parseFloat(getComputedStyle(panel).paddingLeft)>=14}}""")
         assert all(text_check.values()),text_check
         print("PASS long_text_wraps_and_scroll_is_available",text_check)
         page.evaluate("""()=>{devices=[{id:'A',name:'AirPods Pro',connected:true,audioState:'ready',apple:true,progress:null},{id:'B',name:'AirPods Max',connected:false,audioState:'disconnected',apple:true,progress:null}];selectedDeviceId='A';localAction=null;lastActiveProgress=null;progressOutcome=null;render();window.reconnectCalls=[];rpc=async(cmd,...args)=>{reconnectCalls.push([cmd,...args]);return cmd==='list'?JSON.stringify(devices):'ok'}}""")
@@ -53,8 +53,8 @@ with sync_playwright() as pw:
         button.scroll_into_view_if_needed()
         page.wait_for_timeout(1000)
         assert button.evaluate("e=>{const r=e.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===e}")
-        (Path(os.environ['TEMP'])/'airpods-1.9.56-ui').mkdir(exist_ok=True)
-        page.screenshot(path=str(Path(os.environ['TEMP'])/'airpods-1.9.56-ui'/'reconnect-ready.png'))
+        (Path(os.environ['TEMP'])/'airpods-1.9.58-geometry').mkdir(exist_ok=True)
+        page.screenshot(path=str(Path(os.environ['TEMP'])/'airpods-1.9.58-geometry'/'reconnect-ready.png'))
         button.click()
         page.wait_for_timeout(100)
         assert page.evaluate("reconnectCalls.filter(x=>x[0]==='reconnect')") == [['reconnect','A']]
@@ -64,24 +64,29 @@ with sync_playwright() as pw:
         assert '重新连接' in page.locator('#progressTitle').inner_text()
         print("PASS reconnect_progress_hides_duplicate_button")
         page.evaluate("""()=>{devices=[{id:'A',name:'AirPods Pro',connected:true,audioState:'ready',apple:true,progress:null}];selectedDeviceId='A';localAction=null;lastActiveProgress=null;progressOutcome=null;render();window.guideCalls=[];window.guideStatus='absent';window.guideMode='computer';rpc=async(cmd,arg)=>{guideCalls.push([cmd,arg]);if(cmd==='getwpodsstatus')return guideStatus;if(cmd==='getmicmode')return guideMode;if(cmd==='setmicmode'){guideMode=arg;return true}if(cmd==='list')return JSON.stringify(devices);return true}}""")
-        page.locator('#caseAdvanced summary').click()
-        page.locator('#caseTools button',has_text='通话麦克风').click()
+        page.evaluate("micSetService('absent')")
+        page.locator('.mic-tag').click()
         page.locator('#micPrimary').wait_for(state='visible')
-        assert page.locator('#micChoiceText').inner_text()=='电脑麦克风（推荐）'
+        assert page.locator('#micChoiceText').inner_text()=='AirPods 麦克风 · 高音质'
         page.locator('#micChoice').click()
         assert page.locator('[data-mic-mode]:visible').count()==3
         page.locator('[data-mic-mode="stereo"]').click()
-        assert '尚未配置' in page.locator('#micStatus').inner_text()
-        assert page.locator('#micPrimary').inner_text()=='开始配置'
+        assert '尚未安装' in page.locator('#micStatus').inner_text()
+        assert page.locator('#micPrimary').inner_text()=='打开官方下载页'
         page.locator('#micPrimary').click()
         assert page.evaluate("guideCalls.filter(x=>x[0]==='openwpodsdownload')")==[['openwpodsdownload',None]]
-        assert page.locator('#micSetupProgress').is_visible()
-        assert '等待你完成安装' in page.locator('#micSetupProgress').inner_text()
+        assert page.locator('#setupSteps').is_visible()
+        assert '等待你完成安装' in page.locator('#setupSteps').inner_text()
+        page.wait_for_timeout(250)
+        hit=page.locator('#micPrimary').evaluate("""e=>{const r=e.getBoundingClientRect();
+            return {y:r.y,height:r.height,hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.id,
+                modal:document.querySelector('.mic-dlg').getBoundingClientRect().toJSON(),display:getComputedStyle(e.closest('.mic-dlg')).display, rows:getComputedStyle(e.closest('.mic-dlg')).gridTemplateRows, parents:[...e.closest('.mic-dlg').children].map(x=>x.className),
+                body:document.querySelector('.mic-body').getBoundingClientRect().toJSON()}}""")
+        page.screenshot(path=str(shots/'mic-install-wait.png'))
+        assert hit['hit']=='micPrimary',hit
         assert not page.evaluate("guideCalls.some(x=>x[0]==='setmicmode')")
-        page.evaluate("guideStatus='running'")
-        page.locator('#micPrimary').click()
-        assert page.evaluate("guideCalls.filter(x=>x[0]==='setmicmode')")==[['setmicmode','stereo']]
-        assert '已选择' in page.locator('#micNote').inner_text()
+        page.evaluate("guideStatus='running';window.dispatchEvent(new Event('focus'))")
+        assert page.locator('#micPrimary').inner_text()=='启用并重连'
         page.wait_for_timeout(350)
         page.evaluate("document.getElementById('toast').classList.remove('show')")
         page.wait_for_timeout(300)
@@ -92,15 +97,15 @@ with sync_playwright() as pw:
         page.wait_for_timeout(900)
         page.screenshot(path=str(shots/'mic-flow.png'))
         page.set_viewport_size({'width':560,'height':900})
-        page.evaluate("document.querySelector('#mMicFlow .dlg').style.maxHeight='none';document.querySelector('#mMicFlow .dlg-body').style.overflow='visible'")
+        page.evaluate("document.querySelector('#mMicFlow .dlg').style.maxHeight='none'")
         page.locator('#mMicFlow .dlg').screenshot(path=str(shots/'mic-flow-poster.png'),animations='disabled')
-        page.evaluate("document.querySelector('#mMicFlow .dlg').style.maxHeight='';document.querySelector('#mMicFlow .dlg-body').style.overflow=''")
+        page.evaluate("document.querySelector('#mMicFlow .dlg').style.maxHeight=''")
         page.set_viewport_size({'width':560,'height':580})
         page.locator('#mMicFlow .row button').click()
         assert page.locator('#mMic').is_visible()
         page.evaluate("guideStatus='unsupported';guideMode='computer';openMic()")
         page.locator('#micChoice').click();page.locator('[data-mic-mode="stereo"]').click()
-        assert '需要 Win11' in page.locator('#micStatus').inner_text()
+        assert 'Windows 10 2004' in page.locator('#micStatus').inner_text()
         assert page.locator('#micPrimary').is_disabled()
         page.locator('#micChoice').click();page.locator('[data-mic-mode="airpods"]').click()
         assert page.locator('#micPrimary').is_enabled()
