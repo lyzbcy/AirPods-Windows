@@ -82,6 +82,10 @@ try {
             $ks=Invoke-KsBluetooth -Address ([string]$a.address) -Action ([string]$a.action) -Microphone ([bool]$a.mic) -MicRestore ([bool]$a.micRestore) -PreferHfp ([bool]$a.preferHfp)
             foreach($key in $ks.Keys){if($null -ne $ks[$key]){$result[$key]=$ks[$key]}}
         }
+        'usbipsetup' {
+            Import-Module (Join-Path $PSScriptRoot 'UsbIpSetup.psm1') -Force
+            $result=Invoke-UsbIpSetup -Executable ([string]$a.executable) -Directory (Join-Path $env:LOCALAPPDATA 'AirPodsBuddy\usbip')
+        }
         'wpodssetup' {
             # Release, download lines, size and hash are pinned inside the module; the request
             # supplies nothing but this job's private folder for the progress file.

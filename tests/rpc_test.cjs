@@ -285,7 +285,7 @@ const rpc=(...args)=>context.rpc(...args),pending=()=>vm.runInContext('Object.ke
     rpc:async cmd=>{if(cmd==='openadvanced')launchCalls++;return false}});
   vm.runInContext(advancedCode,context);await context.openAdvanced();
   assert.equal(opened,'mAdvanced');assert.equal(labLaunch.disabled,true);assert.match(labStatus.textContent,/未安装/);assert.equal(launchCalls,0);
-  context.rpc=async cmd=>cmd==='advancedstatus'?true:(launchCalls++,true);await context.openAdvanced();
+  context.rpc=async cmd=>{if(cmd==='openadvanced')launchCalls++;return true};await context.openAdvanced();
   assert.equal(labLaunch.disabled,false);assert.match(labStatus.textContent,/先检测兼容驱动/);assert.equal(launchCalls,0);
   await context.launchAdvanced();assert.equal(launchCalls,1);
   console.log('PASS advanced_lab_requires_explicit_launch_and_never_claims_driver');

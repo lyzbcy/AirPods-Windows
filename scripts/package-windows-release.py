@@ -26,7 +26,7 @@ STATIC_INPUTS = (
     'tools/ahk_v2_portable/AutoHotkey64.exe', 'scripts/background-worker.ps1',
     'scripts/KsBluetooth.cs', 'scripts/KsBluetooth.psm1',
     'THIRD_PARTY_NOTICES.md', 'scripts/UpdateCore.psm1',
-    'scripts/update-swap.ps1',
+    'scripts/update-swap.ps1', 'scripts/UsbIpSetup.psm1', 'scripts/WPodsSetup.psm1',
 )
 
 

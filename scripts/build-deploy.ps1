@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$Deploy,[string]$Destination=(Join-Path ([Environment]::GetFolderPath('Desktop')) 'AirPodsBuddy'))
+param([string]$UsbIpInstaller='', [string]$UsbIpLicense='', [switch]$Deploy,[string]$Destination=(Join-Path ([Environment]::GetFolderPath('Desktop')) 'AirPodsBuddy'))
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 Push-Location $root
@@ -8,12 +8,13 @@ try {
     $compiler=Join-Path $root 'tools\ahk2exe_stable\Ahk2Exe.exe'
     $base=Join-Path $root 'tools\ahk_v2_portable\AutoHotkey64.exe'
     if (!(Test-Path $compiler) -or !(Test-Path $base)) {throw 'Build tools missing; installed application untouched'}
+    if ([bool]$UsbIpInstaller -ne [bool]$UsbIpLicense) {throw 'Both USB/IP installer and licence are required'}
     # Snapshot every source/embedded resource/tool consumed by Ahk2Exe after
     # the UI build. Do not deploy an exe assembled from drifting inputs.
     $inputPaths=@('airpods_buddy.ahk','webui\agent.html','webui\agent_built.html','webui\index.html','webui\index_built.html',
         'webui\pet.html','webui\pet_built.html','webui\tray.html','webui\tray_built.html','webui\build_ui.ps1',
         'tools\ahk2exe_stable\Ahk2Exe.exe','tools\ahk_v2_portable\AutoHotkey64.exe',
-        'scripts\background-worker.ps1','scripts\KsBluetooth.cs','scripts\KsBluetooth.psm1','THIRD_PARTY_NOTICES.md','scripts\UpdateCore.psm1','scripts\update-swap.ps1')
+        'scripts\background-worker.ps1','scripts\UsbIpSetup.psm1','scripts\WPodsSetup.psm1','scripts\KsBluetooth.cs','scripts\KsBluetooth.psm1','THIRD_PARTY_NOTICES.md','scripts\UpdateCore.psm1','scripts\update-swap.ps1')
     $inputPaths+=@(Get-ChildItem (Join-Path $root 'lib') -Recurse -File |
         Where-Object {$_.Extension -in '.ahk','.dll'} |
         ForEach-Object {$_.FullName.Substring($root.Length+1)})
@@ -38,6 +39,15 @@ try {
         if ((Get-FileHash -LiteralPath (Join-Path $root $relative) -Algorithm SHA256).Hash -ne $inputs[$relative]) {
             throw "Build input changed during compilation: $relative"
         }
+    }
+    if ($UsbIpInstaller) {
+        $baseHash=(Get-FileHash -LiteralPath $candidate).Hash
+        $version=[regex]::Match((Get-Content airpods_buddy.ahk -Raw),'APP_VERSION\s*:=\s*"([^"]+)"').Groups[1].Value
+        @{version=$version;sha256=$baseHash}|ConvertTo-Json|Set-Content (Join-Path $build 'build-manifest.json') -Encoding UTF8
+        $bundle=Join-Path $build 'bundled'
+        & python -I (Join-Path $PSScriptRoot 'bundle-usbip-experiment.py') --build-dir $build --installer $UsbIpInstaller --license $UsbIpLicense --output-dir $bundle
+        if ($LASTEXITCODE -ne 0) {throw 'USB/IP package verification failed'}
+        Copy-Item -LiteralPath (Join-Path $bundle 'AirPodsBuddy-USBIP-experiment.exe') -Destination $candidate -Force
     }
     $hash=(Get-FileHash -LiteralPath $candidate).Hash
     $version=[regex]::Match((Get-Content airpods_buddy.ahk -Raw),'APP_VERSION\s*:=\s*"([^"]+)"').Groups[1].Value

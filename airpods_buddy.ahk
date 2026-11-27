@@ -16,7 +16,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\TrayPopup.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.60"
+APP_VERSION   := "1.9.61"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -280,6 +280,8 @@ EnsureResources() {
             FileInstall "scripts\UpdateCore.psm1", appRoot "\UpdateCore.psm1", 1
         if !FileExist(appRoot "\update-swap.ps1")
             FileInstall "scripts\update-swap.ps1", appRoot "\update-swap.ps1", 1
+        if !FileExist(appRoot "\UsbIpSetup.psm1")
+            FileInstall "scripts\UsbIpSetup.psm1", appRoot "\UsbIpSetup.psm1", 1
         if !FileExist(appRoot "\WPodsSetup.psm1")
             FileInstall "scripts\WPodsSetup.psm1", appRoot "\WPodsSetup.psm1", 1
         return true
@@ -1484,6 +1486,26 @@ MicModeSet(mode, statusReader?) {
 ; ------------------------- WPods 一键安装 ----------------------------
 ; The page only says "start" or "cancel". Which file, from which download lines, with
 ; which SHA-256, and how the official installer is launched lives in scripts/WPodsSetup.psm1.
+StartUsbIpSetup(id) {
+    static busy := false
+    if busy {
+        Reply(id, JsonStr("busy"))
+        return
+    }
+    if !A_IsCompiled || !DllCall("FindResourceW", "ptr", 0, "str", "AIRPODS_USBIP_0981_X64", "ptr", 10, "ptr") {
+        Reply(id, JsonStr("missing"))
+        return
+    }
+    busy := true
+    done := (result, job) => (busy := false, PushEvent("usbipdone", '{"status":' JsonStr(result["status"]) ',"code":' JsonStr(result.Has("code") ? result["code"] : "worker") '}'))
+    if !StartBackgroundJob("usbipsetup", '{"executable":' JsonStr(A_ScriptFullPath) '}', done, 45*60*1000) {
+        busy := false
+        Reply(id, JsonStr("failed"))
+        return
+    }
+    Reply(id, JsonStr("started"))
+}
+
 StartWPodsSetup(id) {
     global wpodsSetupBusy, wpodsSetupJob, backgroundJobs
     if wpodsSetupBusy {
@@ -1881,6 +1903,8 @@ WebMessageHandler(core, args) {
         case "getwpodsstatus":    Reply(id, JsonStr(WPodsGuideStatus()))
         case "openwpodsdownload": Reply(id, OpenApprovedUrl("https://github.com/FPNDev/wpods/releases/tag/v0.4.4") ? "true" : "false")
         case "openwpodsguide":    Reply(id, OpenApprovedUrl("https://github.com/FPNDev/wpods") ? "true" : "false")
+        case "usbipavailable":    Reply(id, A_IsCompiled && DllCall("FindResourceW", "ptr", 0, "str", "AIRPODS_USBIP_0981_X64", "ptr", 10, "ptr") ? "true" : "false")
+        case "usbipsetup":        StartUsbIpSetup(id)
         case "wpodssetup":        StartWPodsSetup(id)
         case "wpodssetupcancel":  Reply(id, CancelWPodsSetup() ? "true" : "false")
         case "getwpodsstereomic": Reply(id, JsonStr(SettingRead("wpods_stereo_mic", "0")))
@@ -2693,7 +2717,7 @@ DaysSince(stamp) {
 }
 
 ValidBridgeArgs(cmd, parts) {
-    counts := Map("list",0,"statuspoll",0,"getversion",0,"openagent",1,"updateagent",1,"closeagent",0,"connect",1,"disconnect",1,"reconnect",1,"remove",1,"add",0,"opensound",0,"windowshape",1,"advancedstatus",0,"openadvanced",0,"winmin",0,"winclose",0,"openrelease",0,"openrepo",0,"stardone",0,"windrag",0,"winresize",0,"doupdate",0,"getautostart",0,"setautostart",1,"getmicswitch",0,"setmicswitch",1,"getmicmode",0,"setmicmode",1,"getwpodsstatus",0,"openwpodsguide",0,"openwpodsdownload",0,"wpodssetup",0,"wpodssetupcancel",0,"getwpodsstereomic",0,"setwpodsstereomic",1,"getrescue",0,"setrescue",1,"sendfeedback",1,"sendissue",4,"getfblogs",0,"getfbwebhook",0,"openurl",1,"jserror",1)
+    counts := Map("list",0,"statuspoll",0,"getversion",0,"openagent",1,"updateagent",1,"closeagent",0,"connect",1,"disconnect",1,"reconnect",1,"remove",1,"add",0,"opensound",0,"windowshape",1,"advancedstatus",0,"openadvanced",0,"winmin",0,"winclose",0,"openrelease",0,"openrepo",0,"stardone",0,"windrag",0,"winresize",0,"doupdate",0,"getautostart",0,"setautostart",1,"getmicswitch",0,"setmicswitch",1,"getmicmode",0,"setmicmode",1,"getwpodsstatus",0,"openwpodsguide",0,"openwpodsdownload",0,"usbipavailable",0,"usbipsetup",0,"wpodssetup",0,"wpodssetupcancel",0,"getwpodsstereomic",0,"setwpodsstereomic",1,"getrescue",0,"setrescue",1,"sendfeedback",1,"sendissue",4,"getfblogs",0,"getfbwebhook",0,"openurl",1,"jserror",1)
     argc := parts.Length - 2
     if (argc = 1 && parts[3] = "")
         argc := 0
