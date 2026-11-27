@@ -24,7 +24,7 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 - `assets/`：`airpods-brand.png/.ico`（程序、窗口、托盘同源图标）、`brand-tray-*.ico`、`make_brand_tray_icons.py`、`align_pet_sheets.py`。
 - `tests/`：离线套件。`verification/`：本机原始验收证据，不提交，只上传脱敏回执。
 - `docs/`：知识库，先读 `docs/agent.md`。`reference/`：深度资料（`history/`、`maintenance/`、`design/`、`verification/`）。
-- `advanced/`：独立 USB/IP 本机传输组件，源码与验证入口见 advanced/README.md；当前尚缺物理 WinUSB 与 HCI/AAP 后端。
+- `advanced/`：独立 USB/IP 本机传输、WinUSB 与驱动恢复事务组件，源码与验证入口见 advanced/README.md；当前尚缺接管守护与 HCI/AAP 后端，尚未物理接管。
 - `beta/`：独立 AAP 控制实验室。`mac/`：Mac 实验端。`streamdeck-plugin/`：继承自上游，不随主程序验收。
 - `tools/`：本机构建工具（不入库）。`dist/`：临时构建，只保留最新两个 `build-*` 与正式版归档，不入库。
 - 根文件：`AGENTS.md`（协作入口）、`AI_NATIVE.md`、`CHANGELOG.md`、`HANDOFF.md`、`README.md`、`launcher-adapter.json`（软件中心适配描述）、`THIRD_PARTY_NOTICES.md`、`RELEASE_NOTES_*.md`、`AirPods小助手.bat` / `诊断模式.bat`（从源码启动）、`修复耳机无声.bat`（定点修复工具）。

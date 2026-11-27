@@ -151,7 +151,74 @@ foreach (var bad in new[] {
     try { WinUsbRadio.Validate(bad); throw new Exception("Bad native request accepted"); }
     catch (InvalidDataException) { Check(true, "invalid_native_transfer_rejected_before_device_io"); }
 }
+
+AdapterDriverBinding.Validate(@"USB\VID_1234&PID_ABCD\SYNTHETIC", "winusb.inf");
+Check(true, "driver_binding_requires_exact_usb_instance");
+foreach (var pair in new[] {
+    (@"USB\VID_1234&PID_ABCD\*", "../winusb.inf"),
+    (@"USB\VID_1234&PID_ABCD\*", "winusb.inf"),
+    (@"USB\VID_1234&PID_ABCD\ABC?", "winusb.inf"),
+    ("*", "winusb.inf"),
+    (@"BTHENUM\anything", "bth.inf")
+}) {
+    try { AdapterDriverBinding.Validate(pair.Item1, pair.Item2); throw new Exception("Invalid binding accepted"); }
+    catch (ArgumentException) { Check(true, "driver_binding_rejects_wildcard_or_non_system_targets"); }
+}
+string journalDirectory = Path.Combine(Path.GetTempPath(), "apb-binding-test-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(journalDirectory);
+try
+{
+    var radio = new FakeBindingBackend();
+    string journalPath = Path.Combine(journalDirectory, "adapter-recovery.json");
+    radio.BeforeMutation = () => Check(File.Exists(journalPath), "baseline_is_durable_before_driver_mutation");
+    var transaction = new AdapterBindingTransaction(journalDirectory, radio);
+    transaction.TakeOver(radio.Original.Instance);
+    Check(radio.Current.Service == "WinUSB", "exact_adapter_takeover_is_confirmed");
+    try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Existing transaction overwritten"); }
+    catch (InvalidOperationException) { Check(true, "existing_recovery_journal_blocks_another_takeover"); }
+    // New owner simulates a process restart without disposing the old transaction.
+    new AdapterBindingTransaction(journalDirectory, radio).Recover();
+    Check(radio.Current == radio.Original && !File.Exists(journalPath), "restart_recovery_restores_exact_driver_and_removes_journal");
+    radio.FailTakeover = true;
+    try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Failed binding accepted"); }
+    catch (IOException) { Check(radio.Current == radio.Original && !File.Exists(journalPath), "partially_failed_binding_restores_automatically"); }
+    radio.FailRecovery = true;
+    try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Failed recovery accepted"); }
+    catch (AggregateException) { Check(File.Exists(journalPath), "failed_recovery_keeps_original_durable_journal"); }
+    radio.FailRecovery = false;
+    transaction.Recover();
+    Check(radio.Current == radio.Original && !File.Exists(journalPath), "failed_recovery_can_be_retried");
+}
+finally { Directory.Delete(journalDirectory, true); }
 Console.WriteLine($"RESULT checks={checks}");
+
+sealed class FakeBindingBackend : IAdapterBindingBackend
+{
+    public AdapterDriverBinding.Snapshot Original { get; } = new(@"USB\VID_1234&PID_ABCD\SYNTHETIC", "bth.inf",
+        new Guid("e0cbf06c-cd8b-4647-bb8a-263b43f0f974"), "Synthetic Radio", "BTHUSB", 1);
+    public AdapterDriverBinding.Snapshot Current;
+    public Action? BeforeMutation;
+    public bool FailTakeover, FailRecovery;
+    public FakeBindingBackend() { Current = Original; }
+    public AdapterDriverBinding.Snapshot Read(string instance) => Current;
+    public bool Bind(AdapterDriverBinding.Snapshot expected, string inf, Guid targetClass, string? description, ulong? version)
+    {
+        BeforeMutation?.Invoke();
+        if (Current != expected) throw new Exception("Wrong expected driver");
+        if (inf == "winusb.inf")
+        {
+            Current = Original with { Inf = inf, Class = targetClass, Service = "WinUSB" };
+            if (FailTakeover) throw new IOException("Synthetic partial mutation");
+        }
+        else
+        {
+            if (description != Original.Description || version != Original.Version) throw new Exception("Recovery driver model mismatch");
+            if (FailRecovery) throw new IOException("Synthetic recovery failure");
+            Current = Original;
+        }
+        return false;
+    }
+}
 
 sealed class FakeDevice : IUsbTransferDevice
 {
