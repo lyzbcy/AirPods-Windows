@@ -43,6 +43,7 @@ public static class LocalRadioControl
             await serving;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (IOException) when (!pipe.IsConnected) { }
         finally { session.Ended -= OnEnded; }
     }
 

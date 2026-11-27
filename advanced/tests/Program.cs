@@ -624,27 +624,30 @@ if (OperatingSystem.IsWindows())
     await servingControl.WaitAsync(pipeLimit.Token);
     Check(!pipeLimit.IsCancellationRequested, "local_pipe_quit_returns_control_to_the_import_owner");
 }
-if (OperatingSystem.IsWindows() && args.Length == 2)
+if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
 {
-    async Task<(int ExitCode, string Output, string Error)> RunDesktopClient(uint expectedPid)
+    async Task<(int ExitCode, string Output, string Error)> RunDesktopClient(uint expectedPid, bool autoHotkey = false)
     {
         string nonce = Guid.NewGuid().ToString("N");
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         await using var pipe = LocalRadioControl.CreatePipe(nonce);
         var server = LocalRadioControl.ServeAsync(pipe, bridgeAap, limit.Token);
-        var start = new ProcessStartInfo(args[0])
+        var start = new ProcessStartInfo(autoHotkey ? args[2] : args[0])
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        foreach (string argument in new[] { args[1], "radio-client", nonce, expectedPid.ToString(CultureInfo.InvariantCulture) })
+        string[] prefix = autoHotkey ? ["/ErrorStdOut", Path.GetFullPath("tests/radio_control_pipe_test.ahk")] :
+            [args[1], "radio-client"];
+        foreach (string argument in prefix.Concat([nonce, expectedPid.ToString(CultureInfo.InvariantCulture)]))
             start.ArgumentList.Add(argument);
         using var client = Process.Start(start)!;
         var output = client.StandardOutput.ReadToEndAsync(limit.Token);
         var error = client.StandardError.ReadToEndAsync(limit.Token);
         try
         {
-            await client.StandardInput.WriteAsync("status\nquit\n".AsMemory(), limit.Token);
+            if (!autoHotkey)
+                await client.StandardInput.WriteAsync("status\nquit\n".AsMemory(), limit.Token);
             client.StandardInput.Close();
             await client.WaitForExitAsync(limit.Token);
             await server.WaitAsync(limit.Token);
@@ -664,6 +667,15 @@ if (OperatingSystem.IsWindows() && args.Length == 2)
     Check(wrongWorker.ExitCode != 0 && wrongWorker.Output.Length == 0 &&
         wrongWorker.Error.Contains("does not belong") && appUsb.Writes.Count == writesBeforeStatus,
         "standalone_desktop_client_refuses_a_different_server_pid_before_sending");
+    if (args.Length == 3)
+    {
+        var host = await RunDesktopClient((uint)Environment.ProcessId, autoHotkey: true);
+        Check(host.ExitCode == 0 && host.Output.Contains("AutoHotkey control client returned observed state") &&
+            appUsb.Writes.Count == writesBeforeStatus, "autohotkey_can_poll_the_actual_worker_and_enforce_one_pending_request");
+        var wrongHost = await RunDesktopClient(uint.MaxValue, autoHotkey: true);
+        Check(wrongHost.ExitCode != 0 && (wrongHost.Error + wrongHost.Output).Contains("different worker") &&
+            appUsb.Writes.Count == writesBeforeStatus, "autohotkey_refuses_an_unexpected_worker");
+    }
 }
 await bridgeAap.DisposeAsync();
 Check(appUsb.Writes.Last().AsSpan(8).SequenceEqual(disconnectSignal),

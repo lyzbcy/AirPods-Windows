@@ -65,6 +65,13 @@ not start the worker or open a Bluetooth device. To include the separate
 client process in the offline test, build DriverTool and pass the absolute
 dotnet host and DriverTool.dll paths as the two test arguments after `--`.
 
+The AutoHotkey host can use `lib/RadioControlPipe.ahk` directly. It checks
+the server PID, polls without waiting for pipe data, rejects commands with
+embedded line breaks, and allows one outstanding request. To include the
+real AutoHotkey process in the test, run from the repository root and append
+the absolute AutoHotkey64.exe path as a third argument. The current client
+build does not open this session from its tray or pet menus.
+
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
 Build and run the transport tests with a .NET 8 SDK.
