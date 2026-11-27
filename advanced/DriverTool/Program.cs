@@ -126,16 +126,27 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
                 ?? throw new ArgumentException("Expected anc, transparency, adaptive [level] or off");
     }
     RecoveryOwner.RequireProtectedDirectory();
+    using var sessionLease = RecoveryOwner.AcquireRadioLease();
     if (RecoveryPending())
         throw new InvalidOperationException("Recover the previous adapter transaction first");
     using var client = args[0] is "radio-auto" or "radio-session" or "radio-mic" ? InstalledUsbIpClient.Open() : null;
     using var microphone = captureMicrophone ? MicrophoneDiagnostic.Open(args[^2], args[^1]) : null;
     using var watcher = await RecoveryOwner.StartWatcherAsync();
     if (desktop?.HasExited == true) return;
+    using var lifetime = new CancellationTokenSource();
+    using var startup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+    if (desktopSession) startup.CancelAfter(TimeSpan.FromSeconds(45));
+    using var monitorStop = new CancellationTokenSource();
+    Task monitor = desktopSession
+        ? LocalRadioControl.CancelStartupOnPipeLossAsync(pipe!, startup, monitorStop.Token) : Task.CompletedTask;
     var transaction = new AdapterBindingTransaction(RecoveryOwner.DirectoryPath, new WindowsAdapterBindingBackend());
+    bool ownsTransaction = false;
     try
     {
+        startup.Token.ThrowIfCancellationRequested();
         bool restartRequired = transaction.TakeOver(radio);
+        ownsTransaction = true;
+        startup.Token.ThrowIfCancellationRequested();
         Console.WriteLine(JsonSerializer.Serialize(new { operation = "binding-roundtrip", stage = "winusb-confirmed", restartRequired }));
         if (args[0] == "radio-probe")
         {
@@ -170,8 +181,8 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
                 }
                 catch { usb.Dispose(); throw; }
             });
-            using var duration = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-            var serving = export.RunAsync(duration.Token);
+            if (!desktopSession) lifetime.CancelAfter(TimeSpan.FromSeconds(45));
+            var serving = export.RunAsync(lifetime.Token);
             if (serving.IsCompleted) await serving;
             Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-export", port = export.Port, busId = "1-1" }));
             bool virtualCleanupRecorded = false;
@@ -181,39 +192,43 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
                 {
                     RecoveryOwner.RecordVirtualExport(export.Port);
                     virtualCleanupRecorded = true;
-                    using var attachDeadline = CancellationTokenSource.CreateLinkedTokenSource(duration.Token);
+                    using var attachDeadline = CancellationTokenSource.CreateLinkedTokenSource(startup.Token);
                     attachDeadline.CancelAfter(TimeSpan.FromSeconds(10));
                     int virtualPort = await client.AttachAsync(export.Port, attachDeadline.Token);
                     Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-attach", virtualPort }));
                 }
                 if (requestedCommand is not null || interactive || microphone is not null)
                 {
-                    var bridge = await firstImport.Task.WaitAsync(duration.Token);
-                    await bridge.WaitForControlReadyAsync(duration.Token);
+                    var bridge = await firstImport.Task.WaitAsync(startup.Token);
+                    await bridge.WaitForControlReadyAsync(startup.Token);
                     await using var aap = await bridge.OpenAapAsync(0x1001, 0, 0, 0, 0,
-                        TimeSpan.FromSeconds(8), duration.Token, enableH2: microphone is not null);
+                        TimeSpan.FromSeconds(8), startup.Token, enableH2: microphone is not null);
+                    monitorStop.Cancel();
+                    await monitor;
+                    startup.Token.ThrowIfCancellationRequested();
+                    startup.CancelAfter(Timeout.InfiniteTimeSpan);
                     if (microphone is not null)
-                        await microphone.RunAsync(aap, bridge, client!, duration.Token);
+                        await microphone.RunAsync(aap, bridge, client!, lifetime.Token);
                     else if (requestedCommand is not null)
                         Console.WriteLine(LocalRadioControl.FormatResult(await requestedCommand.ApplyAsync(aap, TimeSpan.FromSeconds(5))));
                     else if (pipe is not null)
-                        await LocalRadioControl.ServeAsync(pipe, aap, duration.Token);
+                        await LocalRadioControl.ServeAsync(pipe, aap, lifetime.Token);
                     else
                     {
                         var sessionEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                         aap.Ended += _ => sessionEnded.TrySetResult();
                         Console.WriteLine("{\"operation\":\"radio-session\",\"state\":\"channel-open\"}");
-                        while (aap.IsOpen && !duration.IsCancellationRequested)
+                        while (aap.IsOpen && !lifetime.IsCancellationRequested)
                         {
                             // Console reads can block on Windows even when the USB export expires.
                             var input = Task.Run(Console.ReadLine);
                             Task ready;
-                            try { ready = await Task.WhenAny(input, sessionEnded.Task).WaitAsync(duration.Token); }
-                            catch (OperationCanceledException) when (duration.IsCancellationRequested) { break; }
+                            try { ready = await Task.WhenAny(input, sessionEnded.Task).WaitAsync(lifetime.Token); }
+                            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { break; }
                             if (ready != input || !aap.IsOpen) break;
                             string? line = await input;
                             if (line is null || line == "quit") break;
-                            duration.Token.ThrowIfCancellationRequested();
+                            lifetime.Token.ThrowIfCancellationRequested();
                             Console.WriteLine(await LocalRadioControl.ExecuteAsync(line, aap, TimeSpan.FromSeconds(5)));
                         }
                     }
@@ -231,15 +246,18 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
                 }
                 finally
                 {
-                    duration.Cancel();
+                    lifetime.Cancel();
                     await serving;
                 }
             }
         }
     }
+    catch (OperationCanceledException) when (desktopSession && startup.IsCancellationRequested) { }
     finally
     {
-        bool restored = transaction.Recover();
+        monitorStop.Cancel();
+        await monitor;
+        bool restored = ownsTransaction && transaction.Recover();
         Console.WriteLine(JsonSerializer.Serialize(new { operation = "binding-roundtrip", stage = "recovery-finished", restored }));
     }
     return;

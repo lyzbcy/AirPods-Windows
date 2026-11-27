@@ -871,6 +871,27 @@ Check(bridgeAap.ReadNoiseState() == new AirPodsBuddy.Beta.NoiseState(true, AirPo
     appUsb.Writes.Count == writesBeforeStatus, "bridge_status_reports_the_peer_level_without_sending_traffic");
 if (OperatingSystem.IsWindows())
 {
+    string startupNonce = Guid.NewGuid().ToString("N");
+    await using (var startupPipe = LocalRadioControl.CreatePipe(startupNonce))
+    await using (var startupClient = new NamedPipeClientStream(".", "AirPodsBuddy-Radio-" + startupNonce,
+        PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification))
+    {
+        using var startup = new CancellationTokenSource();
+        using var monitorStop = new CancellationTokenSource();
+        using var startupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var connect = startupPipe.WaitForConnectionAsync(startupDeadline.Token);
+        await startupClient.ConnectAsync(startupDeadline.Token);
+        await connect;
+        var monitor = LocalRadioControl.CancelStartupOnPipeLossAsync(startupPipe, startup, monitorStop.Token);
+        monitorStop.Cancel();
+        await monitor.WaitAsync(startupDeadline.Token);
+        Check(!startup.IsCancellationRequested, "retiring_startup_monitor_does_not_cancel_the_session");
+        monitor = LocalRadioControl.CancelStartupOnPipeLossAsync(startupPipe, startup, startupDeadline.Token);
+        await startupClient.DisposeAsync();
+        await monitor.WaitAsync(startupDeadline.Token);
+        Check(startup.IsCancellationRequested, "desktop_pipe_loss_cancels_pending_radio_startup");
+    }
+
     string wrongClientNonce = Guid.NewGuid().ToString("N");
     using var selectionDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
     await using (var selectionPipe = LocalRadioControl.CreatePipe(wrongClientNonce))

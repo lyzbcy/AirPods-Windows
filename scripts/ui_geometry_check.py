@@ -305,6 +305,7 @@ with sync_playwright() as pw:
             if(cmd==='usbipsetup'){calls.push([cmd]);return 'started'}
             if(cmd==='radioworker')return true;
             if(cmd==='startembeddedradio'){calls.push([cmd,...args]);return 'Starting'}
+            if(cmd==='stopembeddedradio'){calls.push([cmd]);return true}
             if(cmd==='radiomenustatus')return radioMenuFixture;
             if(cmd==='radiomenu'){calls.push([cmd]);return radioMenuFixture}
             return previousRpc(cmd,...args);
@@ -326,6 +327,11 @@ with sync_playwright() as pw:
         page.evaluate("()=>{radioMenuFixture=true;window.__event('radiomenu',true)}")
         page.locator('#radioMenu').click()
         page.wait_for_function("()=>calls.some(c=>c[0]==='radiomenu')")
+        page.locator('#radioStop').click()
+        page.wait_for_function("()=>document.getElementById('radioStop').disabled")
+        ok('stopping_radio_control_waits_for_worker_exit_before_reenabling_start',
+           not page.locator('#radioStart').is_visible() and '正在结束' in page.locator('#radioMenuState').inner_text())
+        page.evaluate("()=>{radioMenuFixture=false;window.__event('radiostopped','Closed')}")
         page.evaluate("()=>{radioMenuFixture=false;window.__event('radiomenu',false)}")
         ok('advanced_menu_opens_for_a_live_session_and_hides_on_close',
            not page.locator('#radioMenu').is_visible() and page.locator('#radioStart').is_visible())

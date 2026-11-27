@@ -43,12 +43,17 @@ class RadioQuickControl {
     Poll() {
         try {
             exited := DllCall("kernel32\WaitForSingleObject", "ptr", this.process, "uint", 0) != 258
+            if this.stage = "stopping" {
+                if exited
+                    this.Stop()
+                return
+            }
             if exited && this.stage != "greeting"
                 return this.Stop()
             if this.stage = "connection" {
                 if !this.pipe.TryConnect() {
                     if A_TickCount >= this.deadline
-                        this.Stop()
+                        this.RequestEnd()
                     return
                 }
                 this.stage := "greeting"
@@ -59,7 +64,7 @@ class RadioQuickControl {
                 return
             }
             if A_TickCount >= this.deadline
-                return this.Stop()
+                return this.RequestEnd()
             record := this.pipe.Read()
             if record = "" {
                 if exited
@@ -117,13 +122,24 @@ class RadioQuickControl {
         finally {
             CoordMode("Menu", coordinates)
             this.displaying := false
-            if this.stage = "closed"
+            if this.stage = "closed" || this.stage = "stopping"
                 this.RemoveMenu()
         }
     }
 
     IsAvailable() {
-        return this.visible && this.stage != "closed"
+        return this.visible && this.stage != "closed" && this.stage != "stopping"
+    }
+
+    RequestEnd() {
+        if this.stage = "closed" || this.stage = "stopping"
+            return false
+        this.stage := "stopping"
+        this.selectedTarget := ""
+        this.pipe.Close()
+        if !this.displaying
+            this.RemoveMenu()
+        return true
     }
 
     UpdateMenu(record) {

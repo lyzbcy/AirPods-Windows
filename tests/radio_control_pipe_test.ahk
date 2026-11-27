@@ -20,8 +20,12 @@ try {
         flags := DllCall("user32\GetMenuState", "ptr", quick.menu.Handle, "uint", 3, "uint", 0x400, "uint")
         if flags = 0xffffffff || !(flags & 8)
             throw Error("The quick menu did not check the reported Adaptive mode")
+        if selection != "" && (!quick.RequestEnd() || quick.IsAvailable() || quick.stage != "stopping" || !quick.process)
+            throw Error("Ending the session did not keep the worker pinned during cleanup")
         quick.Stop()
-        if quick.IsAvailable() || quick.stage != "closed" || availability.Length != 2 || !availability[1] || availability[2]
+        expectedAvailabilityCount := selection = "" ? 2 : 1
+        if quick.IsAvailable() || quick.stage != "closed" || availability.Length != expectedAvailabilityCount
+            || !availability[1] || (selection = "" && availability[2])
             throw Error("Stopping the session left stale quick controls")
         FileAppend("PASS AutoHotkey tray menu follows the active worker`n", "*")
         ExitApp(0)

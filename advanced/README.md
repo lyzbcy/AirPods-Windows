@@ -103,8 +103,13 @@ is exercised by the AutoHotkey menu test. The bundled desktop launcher is
 available through the explicit advanced-panel action in 1.9.68 when the app
 runs as an administrator. It verifies the embedded file and the protected
 Program Files copy, starts it with a dedicated runtime cache and explicit
-environment, and tracks the PID it started. Split-token UAC launch and
-physical Bluetooth recovery have yet to be validated.
+environment, and tracks the PID it started. The desktop command has a bounded
+startup. Once ready it remains open until the owner closes the pipe, sends
+`quit`, or the AAP session ends. The experimental command-line variants retain
+their bounded import. Closing the desktop pipe during startup cancels pending
+import or channel setup. A worker lease serializes the radio takeover and
+ordinary recovery. Split-token UAC launch and physical Bluetooth recovery have
+yet to be validated.
 
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 

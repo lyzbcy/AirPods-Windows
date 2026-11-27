@@ -77,6 +77,20 @@ public static class LocalRadioControl
         CancellationToken cancellation) => WriteLineAsync(pipe, JsonSerializer.Serialize(new
         { operation = "radio-startup", state }), cancellation);
 
+    public static async Task CancelStartupOnPipeLossAsync(Stream pipe, CancellationTokenSource startup,
+        CancellationToken monitor)
+    {
+        try
+        {
+            // The authenticated client must wait for channel-open. EOF or an
+            // out-of-order command both abandon startup before it can go live.
+            await pipe.ReadAsync(new byte[1], monitor);
+        }
+        catch (OperationCanceledException) when (monitor.IsCancellationRequested) { return; }
+        catch (IOException) { }
+        startup.Cancel();
+    }
+
     static async Task ServeConnectedAsync(NamedPipeServerStream pipe, Session session, CancellationToken cancellation)
     {
         if (!pipe.IsConnected) await pipe.WaitForConnectionAsync(cancellation);

@@ -63,9 +63,13 @@ static class RecoveryOwner
         }
     }
 
+    public static FileStream AcquireRadioLease() => new(Path.Combine(DirectoryPath, "radio-session.lock"),
+        FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
     public static bool Recover()
     {
         RequireProtectedDirectory();
+        using var lease = AcquireRadioLease();
         try
         {
             RecoverVirtualAsync(CancellationToken.None).GetAwaiter().GetResult();

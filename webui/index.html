@@ -873,6 +873,7 @@
       <span id="radioMenuState" role="status"></span>
       <div><button class="btn" id="radioMenu" hidden onclick="openRadioMenu()">调整降噪与通透</button></div>
       <div><button class="btn" id="radioStart" hidden onclick="startRadioControl()">启动降噪控制</button></div>
+      <div><button class="btn" id="radioStop" hidden onclick="stopRadioControl()">结束降噪控制</button></div>
     </div>
 
     <ol class="flow" aria-label="降噪与通透的驱动说明">
@@ -1768,16 +1769,18 @@ function finishUsbIp(d){
   usbIpInstalling=false;
   refreshUsbIpStatus(['installed','existing'].includes(d?.code)?'':messages[d?.code]||'安装任务未完成。');
 }
-let radioMenuRevision=0,radioBundleAvailable=false,radioStarting=false;
+let radioMenuRevision=0,radioBundleAvailable=false,radioStarting=false,radioStopping=false;
 function setRadioMenuState(available){
   ++radioMenuRevision;
   document.getElementById('radioMenu').hidden=!available;
   if(available)radioStarting=false;
-  const canStart=radioBundleAvailable&&!available;
+  const canStart=radioBundleAvailable&&!available&&!radioStopping;
   document.getElementById('radioStart').hidden=!canStart;
   document.getElementById('radioStart').disabled=radioStarting;
+  document.getElementById('radioStop').hidden=!available&&!radioStarting&&!radioStopping;
+  document.getElementById('radioStop').disabled=radioStopping;
   document.getElementById('radioMenuState').textContent=available?'耳机控制通道已连接。':
-    radioStarting?'正在等待耳机控制通道…':canStart?'启动时蓝牙可能短暂断开。':'当前没有可用的耳机控制会话。';
+    radioStopping?'正在结束控制会话…':radioStarting?'正在等待耳机控制通道…':canStart?'启动时蓝牙可能短暂断开。':'当前没有可用的耳机控制会话。';
 }
 async function refreshRadioMenu(){
   const revision=++radioMenuRevision;
@@ -1787,6 +1790,7 @@ async function refreshRadioMenu(){
 }
 function setRadioStartState(result){
   radioStarting=result==='Starting'||result==='Busy';
+  radioStopping=result==='Stopping';
   setRadioMenuState(false);
   const messages={AdministratorRequired:'请以管理员身份打开小助手，再启动降噪控制。',
     TargetAbsent:'请先选中并连接 AirPods。',AmbiguousTarget:'无法确认选中耳机使用的蓝牙适配器。',
@@ -1802,6 +1806,14 @@ async function startRadioControl(){
   const revision=radioMenuRevision;
   const result=await rpc('startembeddedradio',t.id).catch(()=> 'LaunchFailed');
   if(revision===radioMenuRevision)setRadioStartState(result);
+}
+async function stopRadioControl(){
+  const revision=radioMenuRevision;
+  const stopped=await rpc('stopembeddedradio').catch(()=>false);
+  if(revision===radioMenuRevision){
+    if(stopped===true)setRadioStartState('Stopping');
+    else refreshRadioMenu();
+  }
 }
 async function openRadioMenu(){
   if(await rpc('radiomenu').catch(()=>false)!==true)refreshRadioMenu();

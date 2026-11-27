@@ -18,7 +18,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\EmbeddedRadioWorker.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.68"
+APP_VERSION   := "1.9.69"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -629,6 +629,11 @@ StopEmbeddedRadioSession(*) {
     global trayRadioSession
     if IsSet(trayRadioSession)
         trayRadioSession.Stop()
+}
+
+EndEmbeddedRadioSession() {
+    global trayRadioSession
+    return IsSet(trayRadioSession) && trayRadioSession.RequestEnd()
 }
 
 PetApply(state, detail := "") {
@@ -1948,6 +1953,7 @@ WebMessageHandler(core, args) {
         case "radiomenustatus":    Reply(id, RadioMenuAvailable() ? "true" : "false")
         case "radioworker":        Reply(id, EmbeddedRadioWorker.Available() ? "true" : "false")
         case "startembeddedradio": Reply(id, JsonStr(StartEmbeddedRadioSession(arg1)))
+        case "stopembeddedradio":  Reply(id, EndEmbeddedRadioSession() ? "true" : "false")
         case "radiomenu":
             available := RadioMenuAvailable()
             if available
@@ -2804,7 +2810,7 @@ ValidBridgeArgs(cmd, parts) {
     argc := parts.Length - 2
     if (argc = 1 && parts[3] = "")
         argc := 0
-    if cmd = "usbipstatus" || cmd = "radiomenustatus" || cmd = "radiomenu" || cmd = "radioworker"
+    if cmd = "usbipstatus" || cmd = "radiomenustatus" || cmd = "radiomenu" || cmd = "radioworker" || cmd = "stopembeddedradio"
         return argc = 0
     if cmd = "startembeddedradio"
         return argc = 1 && RegExMatch(parts[3], "\A[0-9A-F]{12}\z") != 0
