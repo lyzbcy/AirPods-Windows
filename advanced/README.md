@@ -45,6 +45,17 @@ detach and restore the original driver. The opening message only confirms
 the channel is ready to receive requests. The repeated-command test uses a
 synthetic peer, and the command is not part of the installed UI.
 
+`radio-session --pipe <nonce>` exposes the same command interface to one
+Windows named-pipe client. Supply a freshly generated, 32-character GUID in
+N format. The pipe name is `AirPodsBuddy-Radio-` plus the lowercase nonce.
+It allows the process owner's Windows account and explicitly denies network
+access. Connect locally with identification-level impersonation. Send each
+command as a newline-terminated ASCII line of up to 24 bytes, and read JSON
+lines in response. A truncated command on EOF has no effect. A client
+disconnect ends the session and returns control to the normal cleanup path.
+The offline test exercises a real same-account pipe with simulated USB and
+AAP traffic. A UAC split-token client connection still needs verification.
+
 This component implements the local USB/IP export handshake and URB dispatch used by the signed usbip-win2 client. Wire layout follows the [Linux USB/IP protocol](https://docs.kernel.org/usb/usbip_protocol.html). The implementation is independent of WPods source code.
 
 Build and run the transport tests with a .NET 8 SDK.

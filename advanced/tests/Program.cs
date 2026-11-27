@@ -1,6 +1,10 @@
 using System.Buffers.Binary;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
 using AirPodsBuddy.Transport;
 
 const uint DeviceId = 0x10001;
@@ -594,6 +598,30 @@ Check(!levelResult.Matched && levelResult.RequestedLevel == 55 && levelResult.Ob
 int writesBeforeStatus = appUsb.Writes.Count;
 Check(bridgeAap.ReadNoiseState() == new AirPodsBuddy.Beta.NoiseState(true, AirPodsBuddy.Beta.NoiseMode.Adaptive, 58) &&
     appUsb.Writes.Count == writesBeforeStatus, "bridge_status_reports_the_peer_level_without_sending_traffic");
+if (OperatingSystem.IsWindows())
+{
+    string nonce = Guid.NewGuid().ToString("N");
+    using var pipeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+    await using var controlPipe = LocalRadioControl.CreatePipe(nonce);
+    var servingControl = LocalRadioControl.ServeAsync(controlPipe, bridgeAap, pipeLimit.Token);
+    await using var controlClient = new NamedPipeClientStream(".", "AirPodsBuddy-Radio-" + nonce,
+        PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+    await controlClient.ConnectAsync(pipeLimit.Token);
+    using var replies = new StreamReader(controlClient, Encoding.UTF8, leaveOpen: true);
+    using var greeting = JsonDocument.Parse((await replies.ReadLineAsync(pipeLimit.Token))!);
+    Check(greeting.RootElement.GetProperty("state").GetString() == "channel-open", "local_pipe_announces_the_open_aap_session");
+    await controlClient.WriteAsync("status\r\n"u8.ToArray(), pipeLimit.Token);
+    using var status = JsonDocument.Parse((await replies.ReadLineAsync(pipeLimit.Token))!);
+    Check(status.RootElement.GetProperty("observedLevel").GetInt32() == 58 &&
+        appUsb.Writes.Count == writesBeforeStatus, "local_pipe_returns_actual_readback_without_a_bluetooth_write");
+    await controlClient.WriteAsync("radio-probe\n"u8.ToArray(), pipeLimit.Token);
+    using var rejected = JsonDocument.Parse((await replies.ReadLineAsync(pipeLimit.Token))!);
+    Check(rejected.RootElement.GetProperty("state").GetString() == "invalid-command" &&
+        appUsb.Writes.Count == writesBeforeStatus, "local_pipe_rejects_commands_outside_the_control_allowlist");
+    await controlClient.WriteAsync("quit\n"u8.ToArray(), pipeLimit.Token);
+    await servingControl.WaitAsync(pipeLimit.Token);
+    Check(!pipeLimit.IsCancellationRequested, "local_pipe_quit_returns_control_to_the_import_owner");
+}
 await bridgeAap.DisposeAsync();
 Check(appUsb.Writes.Last().AsSpan(8).SequenceEqual(disconnectSignal),
     "disposing_aap_session_sends_l2cap_disconnect_on_physical_usb");
