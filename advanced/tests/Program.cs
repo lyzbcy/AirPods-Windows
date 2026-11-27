@@ -492,6 +492,29 @@ try
     throw new Exception("Failed physical write should retire import");
 }
 catch (IOException) { Check(usbBridge.Faulted && targetLink.Current is null, "ambiguous_usb_write_retires_import_and_revokes_target"); }
+var bootstrapTarget = new HciTargetLink(Convert.FromHexString("060504030201"));
+var bootstrapUsb = new FakeHciUsb();
+var bootstrap = new HciUsbBridge(bootstrapUsb, new HciUsbEndpoints(2, 2, 1), bootstrapTarget);
+try
+{
+    await bootstrap.BeginControlAsync(0x1001, 0x43, 7, 8, 9, usbDeadline.Token);
+    throw new Exception("Control started before prerequisites");
+}
+catch (InvalidOperationException) { Check(bootstrapUsb.Writes.Count == 0, "bridge_can_start_before_windows_enumeration_without_sending_control"); }
+byte[] controllerSize = Convert.FromHexString("0E0B010510001B004003000200");
+bootstrapUsb.Reads.Enqueue(controllerSize);
+bootstrapUsb.Reads.Enqueue(targetConnected);
+Check((await bootstrap.TransferAsync(usbEvent, usbDeadline.Token)).Input.SequenceEqual(controllerSize)
+    && (await bootstrap.TransferAsync(usbEvent, usbDeadline.Token)).Input.SequenceEqual(targetConnected),
+    "windows_receives_original_initialization_events");
+var firstControl = await bootstrap.BeginControlAsync(0x1001, 0x43, 7, 8, 9, usbDeadline.Token);
+Check(firstControl.State == L2capChannelState.Connecting
+    && bootstrapUsb.Writes.Single().SequenceEqual(Convert.FromHexString("42000C00080001000207040001104300")),
+    "bridge_opens_control_using_capacity_and_link_learned_from_controller_events");
+bootstrapUsb.Reads.Enqueue(Convert.FromHexString("050400420013"));
+await bootstrap.TransferAsync(usbEvent, usbDeadline.Token);
+Check(firstControl.State == L2capChannelState.Closed && !bootstrap.Faulted,
+    "disconnect_retires_selected_channel_without_breaking_windows_transport");
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeHciUsb : IUsbTransferDevice

@@ -4,16 +4,18 @@ namespace AirPodsBuddy.Transport;
 
 public sealed record HciUsbEndpoints(byte AclOut, byte AclIn, byte EventIn);
 
-// USB transfer backend for a single import. The owner starts it from an empty
-// controller and supplies the measured capacity for the shared ACL buffer pool.
-// The owner also retires the import if a physical write has an unknown outcome.
+// USB transfer backend for one fresh import. It learns classic buffer capacity
+// from Windows' initialization. Construct the physical USB backend without a
+// second link observer so each HCI event is observed exactly once.
 public sealed class HciUsbBridge : IUsbTransferDevice
 {
     readonly IUsbTransferDevice physical;
     readonly HciUsbEndpoints endpoints;
     readonly HciTargetLink target;
-    readonly HciAclCredits credits;
-    readonly HciAclRouter router;
+    HciAclCredits? credits;
+    HciAclRouter? router;
+    ushort aclPacketLength;
+    bool untrackedWrites;
     readonly SemaphoreSlim writer = new(1, 1);
     readonly object gate = new();
     readonly Queue<byte[]> windowsReads = [];
@@ -22,6 +24,13 @@ public sealed class HciUsbBridge : IUsbTransferDevice
 
     public HciUsbBridge(IUsbTransferDevice physical, HciUsbEndpoints endpoints, HciTargetLink target,
         HciAclRouter router, HciAclCredits credits)
+        : this(physical, endpoints, target)
+    {
+        this.router = router;
+        this.credits = credits;
+    }
+
+    public HciUsbBridge(IUsbTransferDevice physical, HciUsbEndpoints endpoints, HciTargetLink target)
     {
         if (endpoints.AclOut is 0 or > 15 || endpoints.AclIn is 0 or > 15 ||
             endpoints.EventIn is 0 or > 15 || endpoints.EventIn == endpoints.AclIn)
@@ -29,11 +38,32 @@ public sealed class HciUsbBridge : IUsbTransferDevice
         this.physical = physical;
         this.endpoints = endpoints;
         this.target = target;
-        this.router = router;
-        this.credits = credits;
     }
 
     public bool Faulted { get { lock (gate) return faulted; } }
+
+    // The caller must reserve the CID and IDs before starting this channel.
+    public async Task<L2capBasicChannel> BeginControlAsync(ushort psm, ushort localChannel,
+        byte connectId, byte configureId, byte disconnectId, CancellationToken cancellation)
+    {
+        HciTargetLink.Lease lease;
+        L2capBasicChannel channel;
+        IReadOnlyList<byte[]> request;
+        lock (gate)
+        {
+            DemandActive();
+            if (router is not null || credits is null || aclPacketLength == 0 ||
+                untrackedWrites || target.Current is not { } observed)
+                throw new InvalidOperationException("Control needs a measured buffer pool and an encrypted target link");
+            lease = observed;
+            channel = new L2capBasicChannel(target, lease, localChannel, connectId, configureId, disconnectId);
+            request = HciAclFraming.Encode(lease, L2capSignaling.Channel, channel.Start(psm), aclPacketLength);
+            router = new HciAclRouter(target, channel, aclPacketLength);
+        }
+        try { await SendControlAsync(lease, request, cancellation); }
+        catch { Fault(); throw; }
+        return channel;
+    }
 
     public async Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation)
     {
@@ -53,7 +83,8 @@ public sealed class HciUsbBridge : IUsbTransferDevice
                     lock (gate)
                     {
                         DemandActive();
-                        routed = router.Route(request.Payload, windowsToController: true);
+                        if (credits is null) untrackedWrites = true;
+                        routed = router?.Route(request.Payload, windowsToController: true) ?? new([request.Payload], []);
                     }
                     await SendPacketsAsync(request, routed.Forward, AclSender.Windows, null, cancellation);
                 }
@@ -103,8 +134,34 @@ public sealed class HciUsbBridge : IUsbTransferDevice
     {
         target.Observe(bytes);
         if (bytes.Length == 6 && bytes[0] == 0x05 && bytes[1] == 4 && bytes[2] == 0)
-            credits.Disconnect(BinaryPrimitives.ReadUInt16LittleEndian(bytes[3..]));
-        return credits.FilterControllerEvent(bytes);
+        {
+            ushort handle = BinaryPrimitives.ReadUInt16LittleEndian(bytes[3..]);
+            credits?.Disconnect(handle);
+            if (router?.OwnsHandle(handle) == true)
+            {
+                router.End();
+                router = null;
+                windowsReads.Clear();
+            }
+        }
+        if (bytes.Length == 6 && bytes[0] == 0x0e &&
+            BinaryPrimitives.ReadUInt16LittleEndian(bytes[3..]) == 0x0c03 && bytes[5] == 0)
+        {
+            router?.End();
+            router = null;
+            credits = null;
+            aclPacketLength = 0;
+            untrackedWrites = false;
+            windowsReads.Clear();
+        }
+        if (credits is null && !untrackedWrites && bytes.Length == 13 && bytes[0] == 0x0e &&
+            BinaryPrimitives.ReadUInt16LittleEndian(bytes[3..]) == 0x1005 && bytes[5] == 0)
+        {
+            var measured = HciAclCredits.ReadClassicBufferSize(bytes);
+            credits = new HciAclCredits(measured.PacketCount);
+            aclPacketLength = measured.PacketLength;
+        }
+        return credits is null ? bytes.ToArray() : credits.FilterControllerEvent(bytes);
     }
 
     async Task<UsbCompletion> ReadAclAsync(UsbRequest request, CancellationToken cancellation)
@@ -131,6 +188,7 @@ public sealed class HciUsbBridge : IUsbTransferDevice
                 {
                     DemandActive();
                     lease = target.Current;
+                    if (router is null) return result;
                     routed = router.Route(result.Input.AsSpan(0, result.ActualLength), windowsToController: false);
                     foreach (byte[] packet in routed.Forward) windowsReads.Enqueue(packet);
                 }
@@ -156,7 +214,9 @@ public sealed class HciUsbBridge : IUsbTransferDevice
                     DemandActive();
                     if (lease is { } selected && (target.Current != selected || selected.Handle != handle))
                         throw new IOException("Control write lost its selected connection");
-                    if (credits.TryReserve(handle, sender)) break;
+                    if (credits is null && sender == AclSender.Control)
+                        throw new IOException("Controller credit pool is unavailable");
+                    if (credits is null || credits.TryReserve(handle, sender)) break;
                     changed = progress.Task;
                 }
                 await changed.WaitAsync(cancellation);
@@ -178,7 +238,7 @@ public sealed class HciUsbBridge : IUsbTransferDevice
         {
             faulted = true;
             target.Invalidate();
-            router.End();
+            router?.End();
             Pulse();
         }
     }

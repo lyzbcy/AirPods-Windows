@@ -35,6 +35,7 @@ public sealed class HciAclRouter
     }
 
     internal void End() => aap?.End();
+    internal bool OwnsHandle(ushort handle) => control.Link.Handle == handle;
 
     public RoutedAcl Route(ReadOnlySpan<byte> packet, bool windowsToController)
     {
