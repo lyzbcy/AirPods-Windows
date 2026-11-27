@@ -16,7 +16,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\TrayPopup.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.62"
+APP_VERSION   := "1.9.63"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -1483,9 +1483,13 @@ MicModeSet(mode, statusReader?) {
     return MicPreferenceSet("1", "1")
 }
 
-; ------------------------- WPods 一键安装 ----------------------------
-; The page only says "start" or "cancel". Which file, from which download lines, with
-; which SHA-256, and how the official installer is launched lives in scripts/WPodsSetup.psm1.
+; ------------------------- USB/IP 驱动 ------------------------------
+ReplyUsbIpStatus(id, result) {
+    driver := result.Has("driver") ? result["driver"] : "unknown"
+    recovery := result.Has("recovery") ? result["recovery"] : "unknown"
+    Reply(id, '{"driver":' JsonStr(driver) ',"recovery":' JsonStr(recovery) '}')
+}
+
 StartUsbIpSetup(id) {
     static busy := false
     if busy {
@@ -1506,6 +1510,8 @@ StartUsbIpSetup(id) {
     Reply(id, JsonStr("started"))
 }
 
+; ------------------------- WPods 一键安装 ----------------------------
+; The page only says "start" or "cancel". Package details live in scripts/WPodsSetup.psm1.
 StartWPodsSetup(id) {
     global wpodsSetupBusy, wpodsSetupJob, backgroundJobs
     if wpodsSetupBusy {
@@ -1905,6 +1911,9 @@ WebMessageHandler(core, args) {
         case "openwpodsguide":    Reply(id, OpenApprovedUrl("https://github.com/FPNDev/wpods") ? "true" : "false")
         case "usbipavailable":    Reply(id, A_IsCompiled && DllCall("FindResourceW", "ptr", 0, "str", "AIRPODS_USBIP_0981_X64", "ptr", 10, "ptr") ? "true" : "false")
         case "usbipsetup":        StartUsbIpSetup(id)
+        case "usbipstatus":
+            if !StartBackgroundJob("usbipstatus", "{}", (result, job) => ReplyUsbIpStatus(id, result), 5000)
+                ReplyUsbIpStatus(id, Map())
         case "wpodssetup":        StartWPodsSetup(id)
         case "wpodssetupcancel":  Reply(id, CancelWPodsSetup() ? "true" : "false")
         case "getwpodsstereomic": Reply(id, JsonStr(SettingRead("wpods_stereo_mic", "0")))

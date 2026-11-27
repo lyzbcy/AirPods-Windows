@@ -865,7 +865,12 @@
 
     <div class="flow-hero"><img src="assets/face_cheer.png" alt=""><h3><strong>降噪 / 通透</strong><br>为什么现在还用不了？</h3></div>
 
-    <p class="flow-lede">主要卡在<b>驱动签名与兼容性</b>。</p>
+    <p class="flow-lede">查看本机状态，以及<b>驱动签名与兼容性</b>说明。</p>
+
+    <div class="adv-status">
+      <b>本机 USB/IP 驱动</b><span id="usbipInstallState" role="status"></span>
+      <div><button class="btn" id="usbipInstall" hidden onclick="installUsbIp()">安装内置 USB/IP 驱动</button></div>
+    </div>
 
     <ol class="flow" aria-label="降噪与通透切换为什么还用不了">
 
@@ -937,7 +942,6 @@
     </details>
     <div class="adv-status"><b>独立实验室</b><span id="advancedLabStatus">正在检测本机实验室…</span><br>实验室是单独的组件：普通连接不受影响，主程序不会自动安装驱动，也不会发送未核实的控制命令。</div>
 
-    <p id="usbipInstallState" role="status"></p><button class="btn" id="usbipInstall" hidden onclick="installUsbIp()">安装内置 USB/IP 驱动</button>
     <div class="row"><button class="btn ghost" onclick="closeModal('mAdvanced')">关闭</button><button class="btn primary" disabled id="advancedLaunch" onclick="launchAdvanced()">进入独立实验室</button></div>
 
   </div>
@@ -1720,26 +1724,49 @@ async function showUpdate(d){
   openModal('mUpd');
 }
 /* ---------- 设置 ---------- */
+let usbIpStatusRequest=0,usbIpInstalling=false;
+async function refreshUsbIpStatus(installMessage=''){
+  const request=++usbIpStatusRequest;
+  const button=document.getElementById('usbipInstall'),status=document.getElementById('usbipInstallState');
+  button.hidden=true;
+  status.textContent=installMessage||'正在检查 USB/IP 驱动…';
+  const [available,state]=await Promise.all([
+    rpc('usbipavailable').catch(()=>false),rpc('usbipstatus').catch(()=>null)]);
+  if(request!==usbIpStatusRequest||usbIpInstalling)return;
+  const driver=state?.driver;
+  const labels={running:'USB/IP 驱动已安装并运行',registered:'USB/IP 驱动已安装，部分组件尚未运行',
+    incomplete:'USB/IP 驱动组件不完整',absent:'USB/IP 驱动未安装'};
+  const recovery=state?.recovery==='record'?'上次蓝牙驱动恢复记录仍在。':
+    state?.recovery==='unknown'?'恢复状态暂时无法读取。':'';
+  status.textContent=[installMessage,(labels[driver]||'USB/IP 驱动状态未确认')+'。',recovery,
+    '耳机控制通道尚未接入小助手。'].filter(Boolean).join('');
+  button.hidden=available!==true||!['absent','incomplete'].includes(driver);
+  button.disabled=false;
+}
 async function installUsbIp(){
   const button=document.getElementById('usbipInstall'),status=document.getElementById('usbipInstallState');
+  usbIpInstalling=true;
+  ++usbIpStatusRequest;
   button.disabled=true;
   try{
     const result=await rpc('usbipsetup');
+    if(!usbIpInstalling)return;
     if(result==='started'||result==='busy'){status.textContent='请按官方安装程序完成安装，正在等待结果';return}
     status.textContent=result==='missing'?'当前版本未包含驱动包':'安装任务未能启动';
   }catch(e){status.textContent=e.message}
+  usbIpInstalling=false;
   button.disabled=false;
 }
 function finishUsbIp(d){
-  const messages={installed:'USB/IP 驱动已安装，耳机控制服务仍需接通',existing:'USB/IP 驱动已存在',
-    restart:'驱动安装要求重启，请保存工作后自行重启',verification:'驱动包校验未通过，已停止',
-    consent:'安装已取消',installer:'安装程序报告失败',unconfirmed:'尚未确认驱动安装完成',worker:'安装任务未完成'};
-  document.getElementById('usbipInstallState').textContent=messages[d?.code]||'安装任务未完成';
-  document.getElementById('usbipInstall').disabled=false;
+  const messages={restart:'驱动安装要求重启，请保存工作后自行重启。',verification:'驱动包校验未通过。',
+    consent:'安装已取消。',installer:'安装程序报告失败。',unconfirmed:'尚未确认驱动安装完成。',
+    'state-unknown':'无法检查当前驱动，安装尚未启动。',unsupported:'此 Windows 版本不支持该驱动包。',worker:'安装任务未完成。'};
+  usbIpInstalling=false;
+  refreshUsbIpStatus(['installed','existing'].includes(d?.code)?'':messages[d?.code]||'安装任务未完成。');
 }
 async function openAdvanced(){
   openModal('mAdvanced');
-  rpc('usbipavailable').then(available=>{document.getElementById('usbipInstall').hidden=available!==true}).catch(()=>{});
+  if(!usbIpInstalling)refreshUsbIpStatus();
   const el=document.getElementById('advancedLabStatus'),button=document.getElementById('advancedLaunch');
   button.disabled=true;el.textContent='正在检测本机实验室…';
   try{const installed=await rpc('advancedstatus');button.disabled=!installed;el.textContent=installed?'已安装独立实验室；打开后先检测兼容驱动，再明确选择耳机。':'本机未安装独立实验室，普通连接与播放不受影响。'}

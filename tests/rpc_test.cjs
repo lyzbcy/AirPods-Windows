@@ -279,9 +279,11 @@ const rpc=(...args)=>context.rpc(...args),pending=()=>vm.runInContext('Object.ke
   await context.onAudioHeld('A');
   assert.match(heldToasts.at(-1),/播放能力尚未确认/);
   console.log('PASS audioheld_distinguishes_playback_failure');
-  const advancedCode=html.slice(html.indexOf('async function openAdvanced('),html.indexOf('const MIC_LABELS='));
-  const labStatus={textContent:''},labLaunch={disabled:false};let opened='',launchCalls=0;
-  Object.assign(context,{openModal:id=>opened=id,document:{getElementById:id=>id==='advancedLabStatus'?labStatus:labLaunch},
+  const advancedCode=html.slice(html.indexOf('let usbIpStatusRequest='),html.indexOf('const MIC_LABELS='));
+  const labStatus={textContent:''},labLaunch={disabled:false},driverStatus={textContent:''},driverInstall={hidden:true};
+  const advancedNodes={advancedLabStatus:labStatus,advancedLaunch:labLaunch,usbipInstallState:driverStatus,usbipInstall:driverInstall};
+  let opened='',launchCalls=0;
+  Object.assign(context,{openModal:id=>opened=id,document:{getElementById:id=>advancedNodes[id]},
     rpc:async cmd=>{if(cmd==='openadvanced')launchCalls++;return false}});
   vm.runInContext(advancedCode,context);await context.openAdvanced();
   assert.equal(opened,'mAdvanced');assert.equal(labLaunch.disabled,true);assert.match(labStatus.textContent,/未安装/);assert.equal(launchCalls,0);

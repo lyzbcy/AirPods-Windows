@@ -297,6 +297,28 @@ with sync_playwright() as pw:
         page.locator('#mMicFlow .row button').click();page.wait_for_timeout(400)
         assert page.locator('#mMic').evaluate("e=>e.classList.contains('open')")
         print("PASS the_optional_flow_explains_the_same_four_steps_in_plain_words")
+
+        page.evaluate("""()=>{closeModal('mMic');window.usbIpFixture={driver:'running',recovery:'record'};
+          const previousRpc=rpc;rpc=async(cmd,...args)=>{
+            if(cmd==='usbipstatus')return usbIpFixture;
+            if(cmd==='usbipavailable')return true;
+            if(cmd==='usbipsetup'){calls.push([cmd]);return 'started'}
+            return previousRpc(cmd,...args);
+          };openAdvanced()}""")
+        page.wait_for_function("""()=>document.getElementById('usbipInstallState').textContent.includes('恢复记录仍在')""")
+        driver_status=page.locator('#usbipInstallState')
+        ok('advanced_status_keeps_installed_driver_separate_from_available_controls',
+           '驱动已安装并运行' in driver_status.inner_text() and '耳机控制通道尚未接入' in driver_status.inner_text()
+           and driver_status.bounding_box()['y'] < page.locator('#mAdvanced .flow').bounding_box()['y']
+           and not page.locator('#usbipInstall').is_visible())
+        page.evaluate("()=>{usbIpFixture={driver:'incomplete',recovery:'no-record'};refreshUsbIpStatus()}")
+        page.locator('#usbipInstall').click()
+        ok('advanced_explicit_install_is_available_for_incomplete_driver',
+           page.evaluate("calls.filter(c=>c[0]==='usbipsetup').length===1") and page.locator('#usbipInstall').is_disabled())
+        page.evaluate("()=>{usbIpFixture={driver:'registered',recovery:'no-record'};window.__event('usbipdone',{code:'restart'})}")
+        page.wait_for_function("""()=>document.getElementById('usbipInstallState').textContent.includes('部分组件尚未运行')""")
+        ok('advanced_install_result_reports_restart_without_claiming_controls',
+           '要求重启' in driver_status.inner_text() and not page.locator('#usbipInstall').is_visible())
         assert not errors,errors
     finally:
         browser.close()

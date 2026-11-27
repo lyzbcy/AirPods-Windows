@@ -14,7 +14,16 @@ function Check($Name, $Condition) {
 try {
     $exporter = { param($exe, $dir) $fixture }.GetNewClosure()
     $nullLauncher = { throw 'Unexpected launch' }
-    $installed = Invoke-UsbIpSetup ignored $directory -Exporter $nullLauncher -Launcher $nullLauncher -StateReader { 'installed' }
+    $running = Get-UsbIpInstallState -ServiceReader { 'Running' }
+    Check both_usbip_components_running ($running -eq 'running')
+    Check one_registered_component_is_incomplete ((Get-UsbIpInstallState -ServiceReader {
+        param($name) if ($name -eq 'usbip2_ude') { 'Running' } else { 'absent' }
+    }) -eq 'incomplete')
+    Check stopped_components_are_installed_without_running ((Get-UsbIpInstallState -ServiceReader { 'Stopped' }) -eq 'registered')
+    Check unreadable_service_is_not_treated_as_absent ((Get-UsbIpInstallState -ServiceReader { 'unknown' }) -eq 'unknown')
+    $unknown = Invoke-UsbIpSetup ignored $directory -Exporter $nullLauncher -Launcher $nullLauncher -StateReader { 'unknown' }
+    Check unreadable_state_never_launches ($unknown.code -eq 'state-unknown')
+    $installed = Invoke-UsbIpSetup ignored $directory -Exporter $nullLauncher -Launcher $nullLauncher -StateReader { 'registered' }
     Check existing_install_skips_extraction ($installed.code -eq 'existing')
     $invalid = Invoke-UsbIpSetup ignored $directory -Exporter { throw 'corrupt resource' } -Launcher $nullLauncher -StateReader { 'absent' }
     Check verification_failure_never_launches ($invalid.code -eq 'verification')
@@ -24,7 +33,7 @@ try {
     $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { }
     $process | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.disposed = $true }
     $launcher = { param($path) $process }.GetNewClosure()
-    $missing = Invoke-UsbIpSetup ignored $directory -Exporter $exporter -Launcher $launcher -StateReader { 'absent' }
+    $missing = Invoke-UsbIpSetup ignored $directory -Exporter $exporter -Launcher $launcher -StateReader { 'incomplete' }
     Check zero_exit_is_not_install_confirmation ($missing.code -eq 'unconfirmed')
     Check installer_handle_is_disposed $process.disposed
     $process.ExitCode = 3010

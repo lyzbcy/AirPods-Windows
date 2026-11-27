@@ -86,6 +86,12 @@ try {
             Import-Module (Join-Path $PSScriptRoot 'UsbIpSetup.psm1') -Force
             $result=Invoke-UsbIpSetup -Executable ([string]$a.executable) -Directory (Join-Path $env:LOCALAPPDATA 'AirPodsBuddy\usbip')
         }
+        'usbipstatus' {
+            Import-Module (Join-Path $PSScriptRoot 'UsbIpSetup.psm1') -Force
+            $result.driver = Get-UsbIpInstallState
+            $result.recovery = Get-UsbIpRecoveryRecordState
+            $result.status = 'ok'
+        }
         'wpodssetup' {
             # Release, download lines, size and hash are pinned inside the module; the request
             # supplies nothing but this job's private folder for the progress file.

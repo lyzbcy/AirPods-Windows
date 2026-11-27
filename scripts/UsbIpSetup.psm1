@@ -66,9 +66,32 @@ function Export-UsbIpInstaller {
 }
 
 function Get-UsbIpInstallState {
-    # USB/IP's virtual host controller service is independent of our future AAP service.
-    if (Get-Service -Name 'usbip2_ude' -ErrorAction SilentlyContinue) { return 'installed' }
-    return 'absent'
+    param([scriptblock]$ServiceReader = {
+        param($name)
+        try { return (Get-Service -Name $name -ErrorAction Stop).Status.ToString() }
+        catch {
+            if ($_.FullyQualifiedErrorId -like 'NoServiceFoundForGivenName,*') { return 'absent' }
+            return 'unknown'
+        }
+    })
+    $states = @((& $ServiceReader 'usbip2_ude'), (& $ServiceReader 'usbip2_filter'))
+    if ($states -contains 'unknown') { return 'unknown' }
+    $registered = @($states | Where-Object { $_ -ne 'absent' }).Count
+    if ($registered -eq 0) { return 'absent' }
+    if ($registered -eq 1) { return 'incomplete' }
+    if ($states[0] -eq 'Running' -and $states[1] -eq 'Running') { return 'running' }
+    return 'registered'
+}
+
+function Get-UsbIpRecoveryRecordState {
+    # Check only existence. The protected diagnostic owns the contents and restoration.
+    try {
+        $null = Get-Item -LiteralPath (Join-Path $env:ProgramData 'AirPodsBuddy-DriverRecovery\adapter-recovery.json') -Force -ErrorAction Stop
+        return 'record'
+    } catch {
+        if ($_.CategoryInfo.Category -eq 'ObjectNotFound') { return 'no-record' }
+        return 'unknown'
+    }
 }
 
 function Invoke-UsbIpSetup {
@@ -83,7 +106,9 @@ function Invoke-UsbIpSetup {
         $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
         return @{status='fail';code='unsupported'}
     }
-    if ((& $StateReader) -eq 'installed') { return @{status='ok';code='existing'} }
+    $before = & $StateReader
+    if ($before -in 'running','registered') { return @{status='ok';code='existing'} }
+    if ($before -eq 'unknown') { return @{status='fail';code='state-unknown'} }
     try { $installer = & $Exporter $Executable $Directory }
     catch { return @{status='fail';code='verification'} }
     # Keep the verified file locked against writes or replacement while the installer
@@ -102,10 +127,10 @@ function Invoke-UsbIpSetup {
             if ($process.ExitCode -eq 3010) { return @{status='ready';code='restart'} }
             if ($process.ExitCode -ne 0) { return @{status='fail';code='installer'} }
         } finally { $process.Dispose() }
-        if ((& $StateReader) -eq 'installed') { return @{status='ok';code='installed'} }
+        if ((& $StateReader) -in 'running','registered') { return @{status='ok';code='installed'} }
         return @{status='fail';code='unconfirmed'}
     } catch { return @{status='fail';code='worker'} }
     finally { if ($file) { $file.Dispose() } }
 }
 
-Export-ModuleMember -Function Export-UsbIpInstaller, Get-UsbIpInstallState, Invoke-UsbIpSetup
+Export-ModuleMember -Function Export-UsbIpInstaller, Get-UsbIpInstallState, Get-UsbIpRecoveryRecordState, Invoke-UsbIpSetup
