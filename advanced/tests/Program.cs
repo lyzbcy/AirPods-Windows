@@ -422,6 +422,49 @@ try
     throw new Exception("Reserved CID collision accepted");
 }
 catch (InvalidDataException) { Check(true, "reserved_local_channel_collision_is_detected_before_forwarding"); }
+var bridgeChannel = new L2capBasicChannel(targetLink, sharedLease, 0x0043, 7, 8, 9);
+var aclRouter = new HciAclRouter(targetLink, bridgeChannel, 9);
+bridgeChannel.Start(0x1001);
+RoutedAcl RoutePdu(ushort cid, byte[] payload, bool fromHost)
+{
+    var outgoing = new List<byte[]>();
+    var replies = new List<byte[]>();
+    foreach (byte[] packet in HciAclFraming.Encode(sharedLease, cid, payload, 9))
+    {
+        var result = aclRouter.Route(packet, fromHost);
+        outgoing.AddRange(result.Forward);
+        replies.AddRange(result.ToController);
+    }
+    return new(outgoing, replies);
+}
+byte[] Recombine(IReadOnlyList<byte[]> packets)
+{
+    var decoder = new HciAclFraming(targetLink);
+    L2capFrame? decoded = null;
+    foreach (var packet in packets) decoded = decoder.Receive(packet);
+    return decoded?.Payload ?? throw new Exception("Forwarded ACL packets did not recombine");
+}
+byte[] handledHost = Recombine(RoutePdu(1, hostRequest, true).Forward);
+Check(handledHost[1] != 7 && handledHost.AsSpan(2).SequenceEqual(hostRequest.AsSpan(2)),
+    "fragmented_windows_signal_is_rewritten_before_usb_forwarding");
+peerWindows[1] = handledHost[1];
+var mixed = RoutePdu(1, peerControl.Concat(peerWindows).ToArray(), false);
+peerWindows[1] = 7;
+Check(Recombine(mixed.Forward).SequenceEqual(peerWindows)
+    && Recombine(mixed.ToController).SequenceEqual(configSignal),
+    "mixed_radio_reply_is_reframed_for_windows_and_generates_peer_configuration");
+RoutePdu(1, Convert.FromHexString("05080600430000000000"), false);
+RoutePdu(1, Convert.FromHexString("042008004300000001023000"), false);
+var application = new AapControlChannel(bridgeChannel, 9, (_, _, _) => Task.CompletedTask,
+    () => ValueTask.CompletedTask);
+aclRouter.AttachApplication(application);
+Check(RoutePdu(0x43, ancReport, false).Forward.Count == 0
+    && (await application.ReadAsync(CancellationToken.None)).SequenceEqual(ancReport),
+    "owned_acl_report_reaches_aap_without_being_forwarded_to_windows");
+var audioFragments = HciAclFraming.Encode(sharedLease, 0x45, new byte[32], 9);
+Check(audioFragments.All(packet => aclRouter.Route(packet, false).Forward.Single().SequenceEqual(packet)),
+    "ordinary_bluetooth_traffic_is_forwarded_per_fragment_with_original_bytes");
+await application.DisposeAsync();
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeBindingBackend : IAdapterBindingBackend

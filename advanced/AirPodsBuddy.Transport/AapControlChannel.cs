@@ -16,6 +16,8 @@ public sealed class AapControlChannel : IChannel
     int ended;
     int closed;
 
+    internal bool IsFor(L2capBasicChannel channel) => ReferenceEquals(this.channel, channel);
+
     public AapControlChannel(L2capBasicChannel channel, int aclCapacity,
         Func<HciTargetLink.Lease, IReadOnlyList<byte[]>, CancellationToken, Task> send, Func<ValueTask> close)
     {
