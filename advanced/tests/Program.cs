@@ -344,7 +344,9 @@ async Task CheckMicrophoneClockAsync()
     await microphone.TransferAsync(control with { Setup = Convert.FromHexString("0009010000000000") }, default);
     buffer.Write(Enumerable.Repeat((byte)99, frameBytes).ToArray());
     await microphone.TransferAsync(control with { Setup = Convert.FromHexString("010B010001000000") }, default);
-    buffer.Write(Enumerable.Repeat((byte)44, frameBytes).ToArray());
+    int originalCapture = microphone.CaptureState.Generation;
+    Check(microphone.TryWriteCapturePcm(originalCapture, Enumerable.Repeat((byte)44, frameBytes).ToArray()),
+        "current_capture_generation_accepts_decoded_pcm");
     UsbRequest request = new(2, DeviceId + 1, true, 1, 0, frameBytes * 2, 0, 2, 1,
         new byte[8], [], [new(0, frameBytes), new(frameBytes, frameBytes)]);
     var collecting = microphone.TransferIsoInputAsync(request, default);
@@ -361,9 +363,20 @@ async Task CheckMicrophoneClockAsync()
     clock.Advance(1);
     Check(!stopping.IsCompleted, "after_an_idle_gap_capture_does_not_burst_to_catch_up");
     await microphone.TransferAsync(control with { Setup = Convert.FromHexString("010B000001000000") }, default);
+    Check(!microphone.TryWriteCapturePcm(originalCapture, data), "inactive_usb_capture_rejects_late_decoder_output");
+    await microphone.TransferAsync(control with { Setup = Convert.FromHexString("010B010001000000") }, default);
+    int reopenedCapture = microphone.CaptureState.Generation;
+    byte[] nextPcm = Enumerable.Repeat((byte)55, frameBytes).ToArray();
+    Check(!microphone.TryWriteCapturePcm(originalCapture, data) && microphone.TryWriteCapturePcm(reopenedCapture, nextPcm),
+        "reopened_usb_capture_rejects_the_previous_decoder_and_accepts_its_own");
+    microphone.ClearCapturePcm(originalCapture);
     clock.Advance(1);
     Check((await stopping.WaitAsync(TimeSpan.FromSeconds(1))).Status == -32,
         "closing_during_the_frame_wait_does_not_return_stale_capture");
+    var reopened = microphone.TransferIsoInputAsync(request, default);
+    clock.Advance(2);
+    var reopenedResult = await reopened.WaitAsync(TimeSpan.FromSeconds(1));
+    Check(reopenedResult.Input.SequenceEqual(nextPcm), "old_request_and_decoder_cleanup_leave_reopened_pcm_available");
 }
 async Task<TcpClient> Open() {
     var connection = new TcpClient();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -145,7 +146,15 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         }
     }
 
-    public async Task RunAsync(Session session, HciUsbBridge bridge, InstalledUsbIpClient client, CancellationToken cancellation)
+    public Task RunAsync(Session session, HciUsbBridge bridge, InstalledUsbIpClient client,
+        NamedPipeServerStream? controls, CancellationToken cancellation) =>
+        controls is null
+            ? RunCaptureDiagnosticAsync(session, bridge, client, cancellation)
+            : LocalRadioControl.ServeDuringMicrophoneAsync(controls, session,
+                stop => RunCaptureDiagnosticAsync(session, bridge, client, stop), cancellation);
+
+    async Task RunCaptureDiagnosticAsync(Session session, HciUsbBridge bridge, InstalledUsbIpClient client,
+        CancellationToken cancellation)
     {
         using var guard = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         Task<HciTargetLink.MicrophoneConflict> conflict = bridge.WaitForMicrophoneConflictAsync(guard.Token);
@@ -196,7 +205,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
             if (state.Streaming)
             {
                 Console.WriteLine("{\"operation\":\"microphone-usb\",\"streamingInterfaceSelected\":true}");
-                await RunCaptureAsync(session, microphone, state.Generation, buffer, conflict, cancellation);
+                await RunCaptureAsync(session, microphone, state.Generation, conflict, cancellation);
             }
         }
         finally
@@ -208,11 +217,12 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
     }
 
     async Task RunCaptureAsync(Session session, UsbAudioMicrophone microphone, int generation,
-        PcmCaptureBuffer buffer, Task<HciTargetLink.MicrophoneConflict> conflict, CancellationToken cancellation)
+        Task<HciTargetLink.MicrophoneConflict> conflict, CancellationToken cancellation)
     {
         using var active = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         await using var decoder = await FfmpegAacEldDecoder.StartAsync(executable,
-            AapMicrophoneProtocol.AudioSpecificConfig, buffer, active.Token);
+            AapMicrophoneProtocol.AudioSpecificConfig, pcm => microphone.TryWriteCapturePcm(generation, pcm.Span),
+            () => microphone.ClearCapturePcm(generation), active.Token);
         if (conflict.IsCompleted)
         {
             ReportConflict(await conflict);

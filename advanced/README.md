@@ -198,6 +198,11 @@ attached twice. Quitting the controls stops capture. If capture ends first,
 the control pipe closes and the same recovery path runs. This is a bounded
 diagnostic, and real earbuds and call audio still need hardware validation.
 
+Decoded PCM is accepted only while the USB stream generation that started the
+decoder remains active. If Windows closes and reopens the stream while the
+diagnostic is winding down, late writes, cleanup and USB requests from the old
+generation cannot enqueue, clear or consume the new stream's samples.
+
 `mic-enumerate-test <vid> <pid>` briefly attaches an isolated synthetic USB
 microphone using explicitly authorized test IDs. It counts imports, control and
 descriptor requests, stalls, and input requests. The receipt includes up to 32

@@ -2,13 +2,14 @@ using System.Diagnostics;
 
 namespace AirPodsBuddy.Transport;
 
-// Owns one external decoder and sends its PCM to the current capture buffer.
+// Owns one external decoder and sends its PCM to the caller's capture sink.
 // The caller is responsible for selecting a trusted local FFmpeg build.
 public sealed class FfmpegAacEldDecoder : IAsyncDisposable
 {
     readonly Process process;
     readonly AacEldMatroska framing;
-    readonly PcmCaptureBuffer output;
+    readonly Func<ReadOnlyMemory<byte>, bool> output;
+    readonly Action clearOutput;
     readonly SemaphoreSlim input = new(1, 1);
     readonly CancellationTokenSource stopped = new();
     readonly TaskCompletionSource firstPcm = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -18,20 +19,23 @@ public sealed class FfmpegAacEldDecoder : IAsyncDisposable
     int stopping;
     int disposed;
 
-    FfmpegAacEldDecoder(Process process, AacEldMatroska framing, PcmCaptureBuffer output)
+    FfmpegAacEldDecoder(Process process, AacEldMatroska framing, Func<ReadOnlyMemory<byte>, bool> output,
+        Action clearOutput)
     {
         this.process = process;
         this.framing = framing;
         this.output = output;
+        this.clearOutput = clearOutput;
         pcmReader = ReadPcmAsync(stopped.Token);
         errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, stopped.Token);
     }
 
     public static async Task<FfmpegAacEldDecoder> StartAsync(string executable, ReadOnlyMemory<byte> configuration,
-        PcmCaptureBuffer output, CancellationToken cancellation)
+        Func<ReadOnlyMemory<byte>, bool> output, Action clearOutput, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(clearOutput);
         if (!Path.IsPathFullyQualified(executable) || executable.StartsWith(@"\\", StringComparison.Ordinal))
             throw new ArgumentException("A local absolute decoder path is required", nameof(executable));
         var framing = new AacEldMatroska(configuration.Span);
@@ -47,7 +51,7 @@ public sealed class FfmpegAacEldDecoder : IAsyncDisposable
             "-f", "s16le", "-flush_packets", "1", "pipe:1"];
         foreach (string argument in arguments) start.ArgumentList.Add(argument);
         var process = Process.Start(start) ?? throw new IOException("Could not start the AAC-ELD decoder");
-        var decoder = new FfmpegAacEldDecoder(process, framing, output);
+        var decoder = new FfmpegAacEldDecoder(process, framing, output, clearOutput);
         try
         {
             await process.StandardInput.BaseStream.WriteAsync(framing.Header(), cancellation);
@@ -121,11 +125,8 @@ public sealed class FfmpegAacEldDecoder : IAsyncDisposable
             }
             int total = count + carry;
             int complete = total & ~1;
-            if (complete > 0)
-            {
-                output.Write(bytes.AsSpan(0, complete));
+            if (complete > 0 && output(bytes.AsMemory(0, complete)))
                 firstPcm.TrySetResult();
-            }
             carry = total - complete;
             if (carry != 0) bytes[0] = bytes[complete];
         }
@@ -147,9 +148,9 @@ public sealed class FfmpegAacEldDecoder : IAsyncDisposable
         catch (Exception problem) when (problem is OperationCanceledException or IOException) { }
         finally
         {
-            output.Clear();
             process.Dispose();
             stopped.Dispose();
+            clearOutput();
         }
     }
 }

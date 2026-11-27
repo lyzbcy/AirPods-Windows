@@ -113,6 +113,23 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
         }
     }
 
+    public bool TryWriteCapturePcm(int captureGeneration, ReadOnlySpan<byte> pcm)
+    {
+        lock (gate)
+        {
+            if (!streaming || generation != captureGeneration || pcmBuffer is null) return false;
+            pcmBuffer.Write(pcm);
+            return true;
+        }
+    }
+
+    public void ClearCapturePcm(int captureGeneration)
+    {
+        lock (gate)
+            if (generation == captureGeneration)
+                pcmBuffer?.Clear();
+    }
+
     public Task<UsbCompletion> TransferAsync(UsbRequest request, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -233,7 +250,19 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
                 results[i] = new(0, -90);
                 continue;
             }
-            int bytesRead = await readPcm(pcm.AsMemory(length, BytesPerFrame), cancellation);
+            var target = pcm.AsMemory(length, BytesPerFrame);
+            ValueTask<int> reading;
+            if (pcmBuffer is not null)
+            {
+                lock (gate)
+                {
+                    if (generation != lease) return new(PipeStall, [], 0);
+                    reading = pcmBuffer.ReadAsync(target, cancellation);
+                }
+            }
+            else
+                reading = readPcm(target, cancellation);
+            int bytesRead = await reading;
             lock (gate)
                 if (generation != lease) return new(PipeStall, [], 0);
             if (bytesRead < 0 || bytesRead > BytesPerFrame || bytesRead % 2 != 0)

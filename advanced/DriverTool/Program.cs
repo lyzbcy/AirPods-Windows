@@ -246,12 +246,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
                     startup.Token.ThrowIfCancellationRequested();
                     startup.CancelAfter(Timeout.InfiniteTimeSpan);
                     if (microphone is not null)
-                    {
-                        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-                        Task Capture(CancellationToken stop) => microphone.RunAsync(aap, bridge, client!, stop);
-                        if (pipe is null) await Capture(lifetime.Token);
-                        else await LocalRadioControl.ServeDuringMicrophoneAsync(pipe, aap, Capture, lifetime.Token);
-                    }
+                        await microphone.RunAsync(aap, bridge, client!, pipe, lifetime.Token);
                     else if (requestedCommand is not null)
                         Console.WriteLine(LocalRadioControl.FormatResult(await requestedCommand.ApplyAsync(aap, TimeSpan.FromSeconds(5))));
                     else if (pipe is not null)

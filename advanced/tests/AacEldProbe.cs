@@ -67,7 +67,9 @@ static class AacEldProbe
         UsbRequest control = new(1, 0x10002, false, 0, 0, 0, 0, -1, 0, [], [], []);
         await capture.TransferAsync(control with { Setup = Convert.FromHexString("0009010000000000") }, limit.Token);
         await capture.TransferAsync(control with { Setup = Convert.FromHexString("010B010001000000") }, limit.Token);
-        await using var decoder = await FfmpegAacEldDecoder.StartAsync(ffmpeg, config, pcmBuffer, limit.Token);
+        int generation = capture.CaptureState.Generation;
+        await using var decoder = await FfmpegAacEldDecoder.StartAsync(ffmpeg, config,
+            pcm => capture.TryWriteCapturePcm(generation, pcm.Span), () => capture.ClearCapturePcm(generation), limit.Token);
         var wire = new CaptureProbeChannel();
         await using var aap = new Session(wire);
         await aap.StartAsync(true, TimeSpan.FromSeconds(2), limit.Token);
