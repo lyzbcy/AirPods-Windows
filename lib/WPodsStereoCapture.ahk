@@ -58,7 +58,7 @@ WPodsStereoServiceState() {
 
 
 ResolveWPodsStereoCapture(address, backend?, serviceReader?, ancestryReader?) {
-    if !IsSet(serviceReader) && VerCompare(A_OSVersion, "10.0.22000") < 0
+    if !IsSet(serviceReader) && !WPodsHostSupported(A_OSVersion)
         return ""
     try {
         serviceState := IsSet(serviceReader) ? serviceReader.Call() : WPodsStereoServiceState()
@@ -74,10 +74,16 @@ ResolveWPodsStereoCapture(address, backend?, serviceReader?, ancestryReader?) {
 
 ; User-facing readiness is deliberately limited to OS and service presence.
 ; A running service does not prove the selected AirPods can provide an A2DP mic.
-WPodsGuideStatus(osVersion?, serviceReader?) {
+WPodsHostSupported(osVersion, architecture?) {
+    if !IsSet(architecture)
+        architecture := EnvGet("PROCESSOR_ARCHITECTURE")
+    return architecture = "AMD64" && VerCompare(osVersion, "10.0.19041") >= 0
+}
+
+WPodsGuideStatus(osVersion?, serviceReader?, architecture?) {
     if !IsSet(osVersion)
         osVersion := A_OSVersion
-    if VerCompare(osVersion, "10.0.22000") < 0
+    if !WPodsHostSupported(osVersion, architecture?)
         return "unsupported"
     try {
         state := IsSet(serviceReader) ? serviceReader.Call() : WPodsStereoServiceState()

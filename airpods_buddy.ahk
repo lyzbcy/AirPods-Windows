@@ -16,7 +16,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\TrayPopup.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.56"
+APP_VERSION   := "1.9.58"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -478,10 +478,10 @@ SetCaseWindowShape(mode) {
         sx := w / 560, sy := h / 580
         ; Conservative physical envelope: never clip the animated lid or buttons.
         x := Round((mode = "modal" ? 0 : 8)*sx)
-        y := Round((mode = "closed" ? 120 : 0)*sy)
+        y := Round((mode = "closed" ? 101 : mode = "open" ? 32 : InStr(mode, "lid") = 1 ? Integer(SubStr(mode, 4)) : 0)*sy)
         right := w-x, bottom := h-Round((mode = "modal" ? 0 : 6)*sy)
         rgn := DllCall("gdi32\CreateRoundRectRgn","int",x,"int",y,"int",right,"int",bottom,
-            "int",Round(80*sx),"int",Round(80*sy),"ptr")
+            "int",Round((mode = "modal" ? 28 : 40)*sx),"int",Round((mode = "modal" ? 28 : 40)*sy),"ptr")
         if !rgn
             return false
         if !DllCall("user32\SetWindowRgn","ptr",myGui.Hwnd,"ptr",rgn,"int",true,"int") {
@@ -993,7 +993,7 @@ loop 3 {
 }
 wv := wvc.CoreWebView2
 try {
-    wvc.DefaultBackgroundColor := 0xFFFFF7E8  ; opaque interactive surface, no color-key hit-through
+    wvc.DefaultBackgroundColor := 0xE8F7FFFF  ; opaque interactive surface, no color-key hit-through
 } catch as e {
     LogMsg("case background fallback: " e.Message, "WARN")
 }
@@ -2642,6 +2642,7 @@ ValidBridgeArgs(cmd, parts) {
         return false
     if cmd = "windowshape"
         return parts[3] = "closed" || parts[3] = "open" || parts[3] = "modal"
+            || RegExMatch(parts[3], "^lid(?:0|[1-9][0-9]?|10[0-8])$")
     if cmd = "setmicmode"
         return parts[3] = "computer" || parts[3] = "airpods" || parts[3] = "stereo"
     if (cmd = "setautostart" || cmd = "setmicswitch" || cmd = "setwpodsstereomic" || cmd = "setrescue")
