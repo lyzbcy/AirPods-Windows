@@ -11,7 +11,7 @@ static class RecoveryOwner
     public static string DirectoryPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AirPodsBuddy-DriverRecovery");
 
-    public static void RequireProtectedDirectory()
+    public static void RequireProtectedDirectory(bool create = true)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -28,7 +28,11 @@ static class RecoveryOwner
         var directory = new DirectoryInfo(DirectoryPath);
         if (directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0)
             throw new UnauthorizedAccessException("Recovery directory cannot be a reparse point");
-        if (!directory.Exists) directory.Create(security);
+        if (!directory.Exists)
+        {
+            if (!create) throw new DirectoryNotFoundException("Recovery directory is unavailable");
+            directory.Create(security);
+        }
         directory.Refresh();
         if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
             throw new UnauthorizedAccessException("Recovery directory cannot be a reparse point");

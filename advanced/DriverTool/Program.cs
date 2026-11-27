@@ -14,6 +14,22 @@ if (args.Length == 1 && args[0] == "usbip-client-check")
     Console.WriteLine(JsonSerializer.Serialize(new { operation = "usbip-client-check", version = "0.9.8.1", ready = true }));
     return;
 }
+if (args.Length == 1 && args[0] == "recover-status")
+{
+    if (!Directory.Exists(RecoveryOwner.DirectoryPath))
+    {
+        Console.WriteLine("{\"operation\":\"recover-status\",\"pending\":false,\"state\":\"no-journal\"}");
+        return;
+    }
+    RecoveryOwner.RequireProtectedDirectory(create: false);
+    var status = new AdapterBindingTransaction(RecoveryOwner.DirectoryPath, new WindowsAdapterBindingBackend()).Inspect();
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        operation = "recover-status", status.Pending, status.Phase, status.State,
+        status.Service, status.Started, status.Problem, virtualCleanupPending = RecoveryOwner.HasVirtualJournal
+    }));
+    return;
+}
 // Hardware-free watchdog acceptance mode. It deliberately does no driver work;
 // the harness terminates this process to test the independently running watcher.
 if (args.Length == 1 && args[0] == "watch-test-owner")
@@ -171,7 +187,7 @@ if ((args.Length == 1 && args[0] is "binding-roundtrip" or "radio-probe") ||
     return;
 }
 if (args.Length != 1 || args[0] != "inspect")
-    throw new ArgumentException("Usage: DriverTool inspect | recover | usbip-client-check | binding-roundtrip | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | watch <owner-pid> <owner-start-ticks>");
+    throw new ArgumentException("Usage: DriverTool inspect | recover-status | recover | usbip-client-check | binding-roundtrip | radio-probe | radio-export [mode [level]] | radio-auto [mode [level]] | watch <owner-pid> <owner-start-ticks>");
 string instance = Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")
     ?? throw new ArgumentException("An exact owner-selected USB radio is required");
 var snapshot = AdapterDriverBinding.Read(instance);

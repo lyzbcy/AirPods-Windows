@@ -1,5 +1,9 @@
 # Advanced Bluetooth transport
 
+`recover-status` reads the protected journal and checks the exact device
+without changing its driver or deleting the journal. A successful status
+requires the original driver identity and a started, healthy PnP device.
+
 The experimental `radio-export` diagnostic uses the same protected recovery
 journal as `radio-probe`. It requires the exact radio instance and a 12-digit
 hexadecimal Windows Bluetooth address through `AIRPODS_BUDDY_RADIO` and

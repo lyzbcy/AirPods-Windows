@@ -177,8 +177,20 @@ try
     string journalPath = Path.Combine(journalDirectory, "adapter-recovery.json");
     radio.BeforeMutation = () => Check(File.Exists(journalPath), "baseline_is_durable_before_driver_mutation");
     var transaction = new AdapterBindingTransaction(journalDirectory, radio);
+    Check(transaction.Inspect() is { Pending: false, State: "no-journal" } && !File.Exists(journalPath),
+        "recovery_status_does_not_create_a_journal");
     transaction.TakeOver(radio.Original.Instance);
     Check(radio.Current.Service == "WinUSB", "exact_adapter_takeover_is_confirmed");
+    Check(transaction.Inspect() is { Pending: true, State: "winusb-bound", Started: true },
+        "healthy_pnp_status_does_not_imply_the_original_driver_was_restored");
+    var winUsbSnapshot = radio.Current;
+    radio.Current = radio.Original with { Started = false, Problem = 31 };
+    Check(transaction.Inspect() is { State: "original-driver-not-healthy", Problem: 31 },
+        "original_driver_identity_without_device_start_is_not_recovery_success");
+    radio.Current = radio.Original;
+    Check(transaction.Inspect() is { State: "original-driver-started", Started: true } && File.Exists(journalPath),
+        "status_can_confirm_the_original_driver_without_removing_the_journal");
+    radio.Current = winUsbSnapshot;
     try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Existing transaction overwritten"); }
     catch (InvalidOperationException) { Check(true, "existing_recovery_journal_blocks_another_takeover"); }
     // New owner simulates a process restart without disposing the old transaction.

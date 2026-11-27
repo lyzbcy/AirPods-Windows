@@ -15,6 +15,8 @@ public sealed class AdapterBindingTransaction(string directory, IAdapterBindingB
 {
     public static readonly Guid UsbDeviceClass = new("88bae032-5a81-49f0-bc3d-a4ff138216d6");
     public sealed record Journal(int Schema, string Phase, AdapterDriverBinding.Snapshot Original);
+    public sealed record RecoveryStatus(bool Pending, string? Phase, string State, string? Service,
+        bool? Started, uint? Problem);
     string JournalPath => Path.Combine(directory, "adapter-recovery.json");
 
     FileStream Lock()
@@ -71,9 +73,43 @@ public sealed class AdapterBindingTransaction(string directory, IAdapterBindingB
     public bool Recover()
     {
         using var lease = Lock();
-        if (!File.Exists(JournalPath)) return false;
-        if (new FileInfo(JournalPath).Length > 16384) throw new InvalidDataException("Recovery journal is too large");
-        var journal = JsonSerializer.Deserialize<Journal>(File.ReadAllText(JournalPath))
+        return ReadJournal() is { } journal && Restore(journal);
+    }
+
+    // Status is a read-only snapshot. The atomic journal replacement yields
+    // either version of the journal while another process is binding.
+    public RecoveryStatus Inspect()
+    {
+        var journal = ReadJournal();
+        if (journal is null) return new(false, null, "no-journal", null, null, null);
+        try
+        {
+            var current = backend.Read(journal.Original.Instance);
+            if (!SameInstance(current, journal.Original))
+                return new(true, journal.Phase, "device-mismatch", null, null, null);
+            string state = current == journal.Original ? "original-driver-started"
+                : (current with { Started = journal.Original.Started, Problem = journal.Original.Problem }) == journal.Original
+                    ? "original-driver-not-healthy"
+                : current.Service.Equals("WinUSB", StringComparison.OrdinalIgnoreCase) ? "winusb-bound"
+                : "original-driver-not-confirmed";
+            return new(true, journal.Phase, state, current.Service, current.Started, current.Problem);
+        }
+        catch (AdapterDriverBinding.RadioNotPresentException)
+        {
+            return new(true, journal.Phase, "radio-not-present", null, null, null);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or FormatException)
+        {
+            return new(true, journal.Phase, "radio-state-unavailable", null, null, null);
+        }
+    }
+
+    Journal? ReadJournal()
+    {
+        using var file = OpenJournal();
+        if (file is null) return null;
+        if (file.Length > 16384) throw new InvalidDataException("Recovery journal is too large");
+        var journal = JsonSerializer.Deserialize<Journal>(file)
             ?? throw new InvalidDataException("Recovery journal is empty");
         if (journal.Schema != 1 || journal.Original is null
             || journal.Phase is not ("prepared" or "bound" or "restart-required" or "restoring"))
@@ -83,7 +119,14 @@ public sealed class AdapterBindingTransaction(string directory, IAdapterBindingB
             || !journal.Original.Started || journal.Original.Problem != 0
             || string.IsNullOrWhiteSpace(journal.Original.Description))
             throw new InvalidDataException("Recovery baseline is not a Bluetooth USB radio");
-        return Restore(journal);
+        return journal;
+    }
+
+    FileStream? OpenJournal()
+    {
+        try { return new FileStream(JournalPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
     }
 
     bool Restore(Journal journal)

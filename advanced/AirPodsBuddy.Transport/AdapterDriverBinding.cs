@@ -11,6 +11,7 @@ public static class AdapterDriverBinding
 {
     public sealed record Snapshot(string Instance, string Inf, Guid Class, string Description, string Service, ulong Version,
         bool Started = true, uint Problem = 0);
+    public sealed class RadioNotPresentException() : IOException("Exact physical radio is not present in the device tree");
 
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
     static extern uint CM_Locate_DevNodeW(out uint node, string instance, uint flags);
@@ -22,9 +23,10 @@ public static class AdapterDriverBinding
     public static Snapshot Read(string instance)
     {
         Validate(instance, "winusb.inf");
-        if (CM_Locate_DevNodeW(out uint node, instance, 0) != 0
-            || CM_Get_DevNode_Status(out uint status, out uint problem, node, 0) != 0)
-            throw new IOException("Exact physical radio is not present in the device tree");
+        uint located = CM_Locate_DevNodeW(out uint node, instance, 0);
+        if (located == 0x0d) throw new RadioNotPresentException(); // CR_NO_SUCH_DEVNODE
+        if (located != 0 || CM_Get_DevNode_Status(out uint status, out uint problem, node, 0) != 0)
+            throw new IOException("Failed to read the exact radio's PnP status");
         using var device = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + instance)
             ?? throw new InvalidOperationException("Device instance is missing");
         string Required(RegistryKey key, string name) => key.GetValue(name) as string
