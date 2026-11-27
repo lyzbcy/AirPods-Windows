@@ -38,7 +38,9 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
 
     // An isolated enumeration test. No Bluetooth adapter or audio source is
     // opened, and the crash watcher is restricted to the microphone journal.
-    public static async Task EnumerateTestAsync(string vendorText, string productText, bool vendorControl = false)
+    public enum EnumerationProfile { Audio1, Audio2, VendorControl }
+
+    public static async Task EnumerateTestAsync(string vendorText, string productText, EnumerationProfile profile)
     {
         var (vendor, product) = ReadIds(vendorText, productText);
         RecoveryOwner.RequireProtectedDirectory();
@@ -48,7 +50,9 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         using var client = InstalledUsbIpClient.Open();
         using var watcher = await RecoveryOwner.StartWatcherAsync(microphoneOnly: true);
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-        using var microphone = vendorControl ? null : new UsbAudioMicrophone(vendor, product, (_, _) => ValueTask.FromResult(0));
+        bool vendorControl = profile == EnumerationProfile.VendorControl;
+        using var microphone = vendorControl ? null : new UsbAudioMicrophone(vendor, product, (_, _) => ValueTask.FromResult(0),
+            class2: profile == EnumerationProfile.Audio2);
         var control = vendorControl ? new UsbEnumerationControl(vendor, product) : null;
         var observed = new EnumerationFixture((IUsbTransferDevice?)microphone ?? control!);
         var description = microphone?.DescribeExport() ?? control!.DescribeExport();
@@ -90,7 +94,7 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
                 await serving;
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
-                    operation,
+                    operation, profile = profile.ToString(),
                     imports, observed.ControlRequests, observed.DescriptorRequests, observed.Stalls, observed.InputRequests,
                     controls = observed.ControlStages()
                 }));

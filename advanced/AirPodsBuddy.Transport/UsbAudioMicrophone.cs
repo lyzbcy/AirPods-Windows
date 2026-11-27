@@ -3,7 +3,7 @@ using System.Text;
 
 namespace AirPodsBuddy.Transport;
 
-// Full-speed USB Audio 1.0 input, based on the USB-IF microphone example.
+// USB audio input. The default is the USB-IF full-speed Audio 1.0 example.
 // The source supplies little-endian mono PCM16 at 48 kHz. No implicit fallback
 // source is opened by this device.
 public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
@@ -12,11 +12,13 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
     public const int BytesPerFrame = SampleRate / 1000 * 2;
     const int CaptureEndpoint = 1;
     const int StreamingInterface = 1;
+    const int ClockSource = 0x10;
     const int PipeStall = -32;
     const int NoData = -61;
     readonly object gate = new();
     readonly byte[] device;
     readonly byte[] configuration;
+    readonly bool class2;
     readonly Func<Memory<byte>, CancellationToken, ValueTask<int>> readPcm;
     readonly PcmCaptureBuffer? pcmBuffer;
     readonly TimeProvider time;
@@ -28,8 +30,8 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
     long streamStarted;
     TimeSpan? captureDue;
 
-    public UsbAudioMicrophone(ushort vendor, ushort product, PcmCaptureBuffer source, TimeProvider? time = null)
-        : this(vendor, product, (source ?? throw new ArgumentNullException(nameof(source))).ReadAsync, time)
+    public UsbAudioMicrophone(ushort vendor, ushort product, PcmCaptureBuffer source, TimeProvider? time = null, bool class2 = false)
+        : this(vendor, product, (source ?? throw new ArgumentNullException(nameof(source))).ReadAsync, time, class2)
     {
         pcmBuffer = source;
     }
@@ -37,16 +39,18 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
     // The caller supplies its own authorized USB identifiers. No physical
     // adapter or earbud identifiers are copied to this virtual device.
     public UsbAudioMicrophone(ushort vendor, ushort product, Func<Memory<byte>, CancellationToken, ValueTask<int>> readPcm,
-        TimeProvider? time = null)
+        TimeProvider? time = null, bool class2 = false)
     {
         if (vendor is 0 or ushort.MaxValue) throw new ArgumentOutOfRangeException(nameof(vendor));
         if (product == 0) throw new ArgumentOutOfRangeException(nameof(product));
         this.readPcm = readPcm ?? throw new ArgumentNullException(nameof(readPcm));
         this.time = time ?? TimeProvider.System;
-        device = [18, 1, 0x00, 0x02, 0, 0, 0, 64, 0, 0, 0, 0, 0x00, 0x01, 0, 1, 0, 1];
+        this.class2 = class2;
+        device = class2 ? [18, 1, 0, 2, 0xef, 2, 1, 64, 0, 0, 0, 0, 0, 2, 0, 1, 0, 1]
+            : [18, 1, 0, 2, 0, 0, 0, 64, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1];
         BinaryPrimitives.WriteUInt16LittleEndian(device.AsSpan(8), vendor);
         BinaryPrimitives.WriteUInt16LittleEndian(device.AsSpan(10), product);
-        configuration = [
+        configuration = class2 ? Class2Configuration() : [
             9, 0x02, 0, 0, 2, 1, 0, 0x80, 50,
             9, 0x04, 0, 0, 0, 1, 1, 0, 0,                  // AudioControl
             9, 0x24, 1, 0x00, 0x01, 30, 0, 1, StreamingInterface,
@@ -63,7 +67,24 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
     }
 
     public (byte[] Device, byte[] Interfaces) DescribeExport() =>
-        UsbIpRadioDescription.CreateMicrophone(device, configuration);
+        UsbIpRadioDescription.CreateMicrophone(device, configuration, highSpeed: class2);
+
+    static byte[] Class2Configuration(bool otherSpeed = false) =>
+    [
+        9, otherSpeed ? (byte)7 : (byte)2, 0, 0, 2, 1, 0, 0x80, 50,
+        8, 11, 0, 2, 1, 0, 0x20, 0,                   // Interface association
+        9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+        9, 0x24, 1, 0, 2, 3, 46, 0, 0,                 // AudioControl, microphone category
+        8, 0x24, 0x0a, ClockSource, 5, 5, 0, 0,         // Fixed SOF clock, read-only frequency and validity
+        17, 0x24, 2, 1, 1, 2, 0, ClockSource, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+        12, 0x24, 3, 2, 1, 1, 0, 1, ClockSource, 0, 0, 0,
+        9, 4, StreamingInterface, 0, 0, 1, 2, 0x20, 0,
+        9, 4, StreamingInterface, 1, 1, 1, 2, 0x20, 0,
+        16, 0x24, 1, 2, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, // Type I mono PCM
+        6, 0x24, 2, 1, 2, 16,
+        7, 5, 0x80 | CaptureEndpoint, 0x0d, BytesPerFrame, 0, otherSpeed ? (byte)1 : (byte)4,
+        8, 0x25, 1, 0, 0, 0, 0, 0
+    ];
 
     public (int Generation, bool Streaming) CaptureState
     {
@@ -113,6 +134,7 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
         byte[]? response = (setup[0], setup[1]) switch
         {
             (0x80, 6) => Descriptor(value, index),
+            (0xa1, 1 or 2) when class2 && index == ClockSource << 8 => ReadClock(setup[1], value),
             (0x80, 0) when value == 0 && index == 0 && length == 2 => [0, 0],
             (0x81, 0) when configured && value == 0 && index <= StreamingInterface && length == 2 => [0, 0],
             (0x82, 0) when streaming && value == 0 && index == (0x80 | CaptureEndpoint) && length == 2 => [0, 0],
@@ -130,14 +152,32 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
         return new(0, bounded, bounded.Length);
     }
 
+    static byte[]? ReadClock(byte request, ushort selector) => (request, selector) switch
+    {
+        (1, 0x0100) => [(byte)(SampleRate & 0xff), (byte)(SampleRate >> 8), 0, 0],
+        (1, 0x0200) => [1],
+        (2, 0x0100) => [1, 0, (byte)(SampleRate & 0xff), (byte)(SampleRate >> 8), 0, 0,
+            (byte)(SampleRate & 0xff), (byte)(SampleRate >> 8), 0, 0, 0, 0, 0, 0],
+        _ => null
+    };
+
     byte[]? Descriptor(ushort value, ushort index) => (value, index) switch
     {
         (0x0100, 0) => device,
         (0x0200, 0) => configuration,
         (0x0300, 0) => [4, 3, 0x09, 0x04],
         (0x0301, 0x0409) => StringDescriptor("AirPods Buddy Microphone"),
+        (0x0600, 0) when class2 => [10, 6, 0, 2, 0xef, 2, 1, 64, 1, 0],
+        (0x0700, 0) when class2 => OtherSpeedConfiguration(),
         _ => null
     };
+
+    static byte[] OtherSpeedConfiguration()
+    {
+        var descriptor = Class2Configuration(otherSpeed: true);
+        BinaryPrimitives.WriteUInt16LittleEndian(descriptor.AsSpan(2), (ushort)descriptor.Length);
+        return descriptor;
+    }
 
     static byte[] StringDescriptor(string value) =>
         new byte[] { (byte)(2 + value.Length * 2), 3 }.Concat(Encoding.Unicode.GetBytes(value)).ToArray();

@@ -287,6 +287,35 @@ Check(enumerationOffer.Interfaces.SequenceEqual(new byte[] { 0xff, 0, 0, 0 }) &&
 Check((await enumerationControl.TransferAsync(enumerationRequest with { Endpoint = 1 }, default)).Status == -32,
     "vendor_enumeration_fixture_has_no_transfer_path_beyond_control");
 
+using (var class2 = new UsbAudioMicrophone(0x1234, 0x5678, (_, _) => ValueTask.FromResult(0), class2: true))
+{
+    Task<UsbCompletion> Class2Control(string setupHex)
+    {
+        byte[] packet = Convert.FromHexString(setupHex);
+        return class2.TransferAsync(enumerationRequest with
+        {
+            Input = (packet[0] & 0x80) != 0,
+            Length = packet[6] | packet[7] << 8,
+            Setup = packet
+        }, default);
+    }
+    var (offer, interfaces) = class2.DescribeExport();
+    var class2Config = await Class2Control("800600020000FF00");
+    Check(UsbIpWire.U32(offer, 296) == 3 && interfaces.SequenceEqual(new byte[] { 1, 1, 0x20, 0, 1, 2, 0x20, 0 }) &&
+        class2Config.ActualLength == 127 && class2Config.Input.AsSpan(class2Config.Input.Length - 15, 7).SequenceEqual(new byte[] { 7, 5, 0x81, 0x0d, 96, 0, 4 }),
+        "usb_audio_class2_uses_a_standard_high_speed_one_millisecond_endpoint");
+    Check((await Class2Control("8006000600000A00")).ActualLength == 10 &&
+        (await Class2Control("800600070000FF00")).Input[^9] == 1,
+        "usb_audio_class2_supplies_qualifier_and_full_speed_descriptors");
+    Check((await Class2Control("A101000100100400")).Input.SequenceEqual(Convert.FromHexString("80BB0000")) &&
+        (await Class2Control("A102000100100E00")).Input.SequenceEqual(Convert.FromHexString("010080BB000080BB000000000000")) &&
+        (await Class2Control("A101000200100100")).Input.SequenceEqual(new byte[] { 1 }),
+        "usb_audio_class2_reports_a_single_read_only_valid_48khz_clock");
+    Check((await Class2Control("0009010000000000")).Status == 0 &&
+        (await Class2Control("010B010001000000")).Status == 0 && class2.CaptureState.Streaming,
+        "usb_audio_class2_reuses_the_existing_capture_activation");
+}
+
 async Task CheckMicrophoneClockAsync()
 {
     const int frameBytes = UsbAudioMicrophone.BytesPerFrame;

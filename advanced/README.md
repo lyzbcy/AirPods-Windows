@@ -207,6 +207,19 @@ fixtures both completed hub enumeration and served five descriptors. Neither
 produced a PnP device node. Only the audio configuration generated a descriptor
 warning. Both virtual ports detached and physical recovery remained pending.
 
+`--audio-class2` advertises a high-speed USB Audio 2.0 input with one fixed
+48 kHz clock and a standard seven-byte isochronous endpoint descriptor. It
+also supplies the device qualifier and the full-speed counterpart. The default
+Audio 1.0 path retains its valid nine-byte endpoint. Shortening only that
+descriptor in a disposable comparison removed the USB hub warning, which
+isolated the warning to the endpoint descriptor length in this test setup.
+The complete Audio 2.0 profile also produced no hub warnings, but the host
+still created no PnP node in 55 snapshots and never selected configuration or
+read PCM. Its stall for the optional Microsoft OS string index is expected.
+[USB Audio 1.0 descriptor](https://www.usb.org/sites/default/files/audio10.pdf)
+[Windows USB Audio 2.0 driver requirements](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/usb-2-0-audio-drivers)
+[Microsoft OS string probe](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/microsoft-defined-usb-descriptors)
+
 The diagnostic observes the selected headset's SCO and eSCO connection events
 and stops its own capture when a hands-free link is observed. Changes that
 invalidate the selected encrypted ACL also end the capture. It forwards the
