@@ -9,7 +9,7 @@ namespace AirPodsBuddy.Transport;
 public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
 {
     public const int SampleRate = 48_000;
-    const int PacketBytes = SampleRate / 1000 * 2;
+    public const int BytesPerFrame = SampleRate / 1000 * 2;
     const int CaptureEndpoint = 1;
     const int StreamingInterface = 1;
     const int PipeStall = -32;
@@ -18,17 +18,29 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
     readonly byte[] device;
     readonly byte[] configuration;
     readonly Func<Memory<byte>, CancellationToken, ValueTask<int>> readPcm;
+    readonly PcmCaptureBuffer? pcmBuffer;
+    readonly TimeProvider time;
     bool configured;
     bool streaming;
     int generation;
+    long streamStarted;
+    TimeSpan? captureDue;
+
+    public UsbAudioMicrophone(ushort vendor, ushort product, PcmCaptureBuffer source, TimeProvider? time = null)
+        : this(vendor, product, (source ?? throw new ArgumentNullException(nameof(source))).ReadAsync, time)
+    {
+        pcmBuffer = source;
+    }
 
     // The caller supplies its own authorized USB identifiers. No physical
     // adapter or earbud identifiers are copied to this virtual device.
-    public UsbAudioMicrophone(ushort vendor, ushort product, Func<Memory<byte>, CancellationToken, ValueTask<int>> readPcm)
+    public UsbAudioMicrophone(ushort vendor, ushort product, Func<Memory<byte>, CancellationToken, ValueTask<int>> readPcm,
+        TimeProvider? time = null)
     {
         if (vendor is 0 or ushort.MaxValue) throw new ArgumentOutOfRangeException(nameof(vendor));
         if (product == 0) throw new ArgumentOutOfRangeException(nameof(product));
         this.readPcm = readPcm ?? throw new ArgumentNullException(nameof(readPcm));
+        this.time = time ?? TimeProvider.System;
         device = [18, 1, 0x00, 0x02, 0, 0, 0, 64, 0, 0, 0, 0, 0x00, 0x01, 0, 1, 0, 1];
         BinaryPrimitives.WriteUInt16LittleEndian(device.AsSpan(8), vendor);
         BinaryPrimitives.WriteUInt16LittleEndian(device.AsSpan(10), product);
@@ -42,7 +54,7 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
             9, 0x04, StreamingInterface, 1, 1, 1, 2, 0, 0,
             7, 0x24, 1, 2, 1, 1, 0,                        // Type I PCM
             11, 0x24, 2, 1, 1, 2, 16, 1, (byte)(SampleRate & 0xff), (byte)(SampleRate >> 8), 0,
-            9, 0x05, 0x80 | CaptureEndpoint, 0x0d, PacketBytes, 0, 1, 0, 0,
+            9, 0x05, 0x80 | CaptureEndpoint, 0x0d, BytesPerFrame, 0, 1, 0, 0,
             7, 0x25, 1, 0, 0, 0, 0
         ];
         BinaryPrimitives.WriteUInt16LittleEndian(configuration.AsSpan(2), (ushort)configuration.Length);
@@ -111,33 +123,48 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice
     {
         streaming = enabled;
         generation++;
+        streamStarted = time.GetTimestamp();
+        captureDue = null;
+        pcmBuffer?.Clear();
         return [];
     }
 
     public async Task<UsbCompletion> TransferIsoInputAsync(UsbRequest request, CancellationToken cancellation)
     {
         int lease;
+        TimeSpan wait;
         lock (gate)
         {
-            if (!streaming || !request.Input || request.Endpoint != CaptureEndpoint)
+            if (!streaming || !request.Input || request.Endpoint != CaptureEndpoint || request.IsoPackets.Count == 0)
                 return new(PipeStall, [], 0);
             lease = generation;
+            var now = time.GetElapsedTime(streamStarted);
+            var previous = captureDue ?? now;
+            // Preserve cadence across ordinary wake-up jitter. After a long
+            // idle period start anew instead of draining old PCM in a burst.
+            if (now - previous > TimeSpan.FromMilliseconds(2)) previous = now;
+            captureDue = previous + TimeSpan.FromMilliseconds(request.IsoPackets.Count);
+            wait = captureDue.Value - now;
         }
-        var pcm = new byte[request.IsoPackets.Count * PacketBytes];
+        if (wait > TimeSpan.Zero)
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait.TotalMilliseconds)), time, cancellation);
+        lock (gate)
+            if (generation != lease) return new(PipeStall, [], 0);
+        var pcm = new byte[request.IsoPackets.Count * BytesPerFrame];
         var results = new UsbIsoResult[request.IsoPackets.Count];
         int length = 0;
         for (int i = 0; i < results.Length; i++)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (request.IsoPackets[i].Length < PacketBytes)
+            if (request.IsoPackets[i].Length < BytesPerFrame)
             {
                 results[i] = new(0, -90);
                 continue;
             }
-            int bytesRead = await readPcm(pcm.AsMemory(length, PacketBytes), cancellation);
+            int bytesRead = await readPcm(pcm.AsMemory(length, BytesPerFrame), cancellation);
             lock (gate)
                 if (generation != lease) return new(PipeStall, [], 0);
-            if (bytesRead < 0 || bytesRead > PacketBytes || bytesRead % 2 != 0)
+            if (bytesRead < 0 || bytesRead > BytesPerFrame || bytesRead % 2 != 0)
                 throw new InvalidDataException("The audio source returned incomplete PCM samples");
             results[i] = new(bytesRead, bytesRead == 0 ? NoData : 0);
             length += bytesRead;

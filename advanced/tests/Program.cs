@@ -131,6 +131,7 @@ try { UsbIpRadioDescription.Create(usbDevice, invalidConfiguration, 3); throw ne
 catch (InvalidDataException) { Check(true, "zero_length_nested_descriptor_is_rejected"); }
 using var serverStop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 await CheckUsbMicrophoneAsync();
+await CheckMicrophoneClockAsync();
 var simulatedCaptureExport = new UsbIpExportServer(descriptor, interfaceRecords, new FakeIsoInputDevice());
 var captureServing = simulatedCaptureExport.RunAsync(serverStop.Token);
 using (var captureClient = new TcpClient())
@@ -245,6 +246,46 @@ async Task CheckUsbMicrophoneAsync()
         stop.Cancel();
         await servingMicrophone;
     }
+}
+async Task CheckMicrophoneClockAsync()
+{
+    const int frameBytes = UsbAudioMicrophone.BytesPerFrame;
+    var buffer = new PcmCaptureBuffer(2);
+    var data = new byte[frameBytes];
+    buffer.Write(Enumerable.Repeat((byte)11, frameBytes).ToArray());
+    buffer.Write(Enumerable.Repeat((byte)22, frameBytes).ToArray());
+    buffer.Write(Enumerable.Repeat((byte)33, frameBytes).ToArray());
+    bool retained = await buffer.ReadAsync(data, default) == frameBytes && data.All(b => b == 22) &&
+        await buffer.ReadAsync(data, default) == frameBytes && data.All(b => b == 33);
+    Check(retained && await buffer.ReadAsync(data, default) == 0,
+        "pcm_buffer_overflow_keeps_only_newest_complete_frames");
+
+    var clock = new CaptureTestClock();
+    var microphone = new UsbAudioMicrophone(0x1234, 0x5678, buffer, clock);
+    UsbRequest control = new(1, DeviceId + 1, false, 0, 0, 0, 0, -1, 0, [], [], []);
+    await microphone.TransferAsync(control with { Setup = Convert.FromHexString("0009010000000000") }, default);
+    buffer.Write(Enumerable.Repeat((byte)99, frameBytes).ToArray());
+    await microphone.TransferAsync(control with { Setup = Convert.FromHexString("010B010001000000") }, default);
+    buffer.Write(Enumerable.Repeat((byte)44, frameBytes).ToArray());
+    UsbRequest request = new(2, DeviceId + 1, true, 1, 0, frameBytes * 2, 0, 2, 1,
+        new byte[8], [], [new(0, frameBytes), new(frameBytes, frameBytes)]);
+    var collecting = microphone.TransferIsoInputAsync(request, default);
+    clock.Advance(1);
+    Check(!collecting.IsCompleted, "capture_waits_for_the_duration_represented_by_the_urb_packets");
+    clock.Advance(1);
+    var result = await collecting.WaitAsync(TimeSpan.FromSeconds(1));
+    Check(result.ActualLength == frameBytes && result.Input.All(b => b == 44) &&
+        result.IsoPackets!.SequenceEqual(new UsbIsoResult[] { new(frameBytes, 0), new(0, -61) }),
+        "capture_clears_past_audio_on_activation_and_reports_missing_pcm_without_inventing_it");
+
+    clock.Advance(50);
+    var stopping = microphone.TransferIsoInputAsync(request, default);
+    clock.Advance(1);
+    Check(!stopping.IsCompleted, "after_an_idle_gap_capture_does_not_burst_to_catch_up");
+    await microphone.TransferAsync(control with { Setup = Convert.FromHexString("010B000001000000") }, default);
+    clock.Advance(1);
+    Check((await stopping.WaitAsync(TimeSpan.FromSeconds(1))).Status == -32,
+        "closing_during_the_frame_wait_does_not_return_stale_capture");
 }
 async Task<TcpClient> Open() {
     var connection = new TcpClient();
@@ -998,6 +1039,42 @@ sealed class FakeBindingBackend : IAdapterBindingBackend
             if (UnhealthyRecovery) Current = Current with { Started = false, Problem = 31 };
         }
         return false;
+    }
+}
+
+sealed class CaptureTestClock : TimeProvider
+{
+    long ticks;
+    CaptureTimer? timer;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => ticks;
+
+    public void Advance(int milliseconds)
+    {
+        ticks += milliseconds * TimeSpan.TicksPerMillisecond;
+        timer?.FireIfDue(ticks);
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        if (period != Timeout.InfiniteTimeSpan)
+            throw new NotSupportedException("The capture test clock accepts one-shot timers");
+        timer = new CaptureTimer(ticks + dueTime.Ticks, callback, state);
+        return timer;
+    }
+
+    sealed class CaptureTimer(long due, TimerCallback callback, object? state) : ITimer
+    {
+        bool active = true;
+        public void FireIfDue(long now)
+        {
+            if (!active || now < due) return;
+            active = false;
+            callback(state);
+        }
+        public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
+        public void Dispose() => active = false;
+        public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
     }
 }
 
