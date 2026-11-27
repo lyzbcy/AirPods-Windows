@@ -150,7 +150,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
                     await using var aap = await bridge.OpenAapAsync(0x1001, 0, 0, 0, 0,
                         TimeSpan.FromSeconds(8), duration.Token, enableH2: microphone is not null);
                     if (microphone is not null)
-                        await microphone.RunAsync(aap, client!, duration.Token);
+                        await microphone.RunAsync(aap, bridge, client!, duration.Token);
                     else if (requestedCommand is not null)
                         Console.WriteLine(LocalRadioControl.FormatResult(await requestedCommand.ApplyAsync(aap, TimeSpan.FromSeconds(5))));
                     else if (pipe is not null)

@@ -51,6 +51,9 @@ public sealed class HciUsbBridge : IUsbTransferDevice, IDisposable
 
     public bool Faulted { get { lock (gate) return faulted; } }
 
+    public Task<HciTargetLink.MicrophoneConflict> WaitForMicrophoneConflictAsync(CancellationToken cancellation) =>
+        target.WaitForMicrophoneConflictAsync(cancellation);
+
     public async Task WaitForControlReadyAsync(CancellationToken cancellation)
     {
         while (true)

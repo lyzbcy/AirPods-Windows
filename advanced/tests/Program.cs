@@ -463,6 +463,34 @@ targetLink.Observe(Convert.FromHexString("0E0401030C00"));
 targetLink.Observe(Convert.FromHexString("080400420002"));
 Check(targetLink.Current is null, "reset_discards_target_until_connection_is_observed_again");
 byte[] targetConnected = Convert.FromHexString("030B0042000605040302010101");
+byte[] selectedEsco = Convert.FromHexString("2C110043000605040302010206023000300002");
+var recordingTarget = new HciTargetLink(Convert.FromHexString("060504030201"));
+recordingTarget.Observe(targetConnected);
+using (var micWatch = new CancellationTokenSource(TimeSpan.FromSeconds(1)))
+{
+    var conflict = recordingTarget.WaitForMicrophoneConflictAsync(micWatch.Token);
+    byte[] foreignEsco = (byte[])selectedEsco.Clone();
+    foreignEsco[5] ^= 1;
+    recordingTarget.Observe(foreignEsco);
+    byte[] rejectedEsco = (byte[])selectedEsco.Clone();
+    rejectedEsco[2] = 1;
+    recordingTarget.Observe(rejectedEsco);
+    Check(!conflict.IsCompleted, "another_device_or_failed_hands_free_setup_does_not_stop_capture");
+    recordingTarget.Observe(selectedEsco);
+    Check(await recordingTarget.WaitForMicrophoneConflictAsync(micWatch.Token) == HciTargetLink.MicrophoneConflict.HandsFree,
+        "existing_target_esco_prevents_another_microphone_capture");
+    recordingTarget.Observe(Convert.FromHexString("050400430013"));
+    Check(await conflict == HciTargetLink.MicrophoneConflict.HandsFree && recordingTarget.Current is { Handle: 0x42 },
+        "transient_target_esco_is_reported_even_after_disconnect_without_revoking_the_acl");
+    var oldSco = recordingTarget.WaitForMicrophoneConflictAsync(micWatch.Token);
+    recordingTarget.Observe(Convert.FromHexString("030B0044000605040302010000"));
+    Check(await oldSco == HciTargetLink.MicrophoneConflict.HandsFree, "legacy_sco_complete_is_also_a_microphone_conflict");
+    recordingTarget.Observe(Convert.FromHexString("050400440013"));
+    var linkLoss = recordingTarget.WaitForMicrophoneConflictAsync(micWatch.Token);
+    recordingTarget.Observe(Convert.FromHexString("080400420000"));
+    Check(await linkLoss == HciTargetLink.MicrophoneConflict.LinkLost,
+        "losing_the_encrypted_acl_ends_microphone_capture");
+}
 targetLink.Observe(targetConnected);
 var acl = new HciAclFraming(targetLink);
 var aclLease = targetLink.Current!.Value;
@@ -736,6 +764,13 @@ bootstrapUsb.Reads.Enqueue(targetConnected);
 Check((await bootstrap.TransferAsync(usbEvent, usbDeadline.Token)).Input.SequenceEqual(controllerSize)
     && (await bootstrap.TransferAsync(usbEvent, usbDeadline.Token)).Input.SequenceEqual(targetConnected),
     "windows_receives_original_initialization_events");
+var bootstrapMicConflict = bootstrap.WaitForMicrophoneConflictAsync(usbDeadline.Token);
+bootstrapUsb.Reads.Enqueue(selectedEsco);
+Check((await bootstrap.TransferAsync(usbEvent, usbDeadline.Token)).Input.SequenceEqual(selectedEsco) &&
+    await bootstrapMicConflict == HciTargetLink.MicrophoneConflict.HandsFree,
+    "usb_bridge_observes_hands_free_without_filtering_the_windows_event");
+bootstrapUsb.Reads.Enqueue(Convert.FromHexString("050400430013"));
+await bootstrap.TransferAsync(usbEvent, usbDeadline.Token);
 var firstControl = await bootstrap.BeginControlAsync(0x1001, 0x43, 7, 8, 9, usbDeadline.Token);
 Check(firstControl.State == L2capChannelState.Connecting
     && bootstrapUsb.Writes.Single().SequenceEqual(Convert.FromHexString("42000C00080001000207040001104300")),

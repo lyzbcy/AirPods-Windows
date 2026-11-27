@@ -7,9 +7,12 @@ namespace AirPodsBuddy.Transport;
 public sealed class HciTargetLink
 {
     public readonly record struct Lease(ushort Handle, long Generation);
+    public enum MicrophoneConflict { HandsFree, LinkLost }
 
     readonly object gate = new();
     readonly byte[] targetAddress;
+    readonly HashSet<ushort> synchronous = [];
+    TaskCompletionSource<MicrophoneConflict> microphoneConflict = NewConflictSignal();
     ushort? handle;
     bool encrypted;
     long generation;
@@ -39,6 +42,17 @@ public sealed class HciTargetLink
         lock (gate) SetLink(null, false);
     }
 
+    public Task<MicrophoneConflict> WaitForMicrophoneConflictAsync(CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            if (synchronous.Count != 0) return Task.FromResult(MicrophoneConflict.HandsFree);
+            if (handle is null || !encrypted) return Task.FromResult(MicrophoneConflict.LinkLost);
+            return microphoneConflict.Task.WaitAsync(cancellation);
+        }
+    }
+
     public void Observe(ReadOnlySpan<byte> packet)
     {
         lock (gate)
@@ -55,13 +69,22 @@ public sealed class HciTargetLink
                 case 0x03 when data.Length == 11 && data[0] == 0:
                     ushort newHandle = ReadWord(data[1..]);
                     if (newHandle > 0x0eff) break;
-                    if (data[9] == 1 && data.Slice(3, 6).SequenceEqual(targetAddress))
+                    bool selected = data.Slice(3, 6).SequenceEqual(targetAddress);
+                    if (data[9] == 1 && selected)
                         SetLink(newHandle, data[10] == 1);
+                    else if (data[9] == 0 && selected)
+                        ObserveSynchronous(newHandle);
                     else if (handle == newHandle)
                         SetLink(null, false);
                     break;
-                case 0x05 when data.Length == 4 && data[0] == 0 && handle == ReadWord(data[1..]):
-                    SetLink(null, false);
+                case 0x2c when data.Length == 17 && data[0] == 0 && data[9] is 0 or 2 &&
+                    data.Slice(3, 6).SequenceEqual(targetAddress):
+                    ObserveSynchronous(ReadWord(data[1..]));
+                    break;
+                case 0x05 when data.Length == 4 && data[0] == 0:
+                    ushort disconnected = ReadWord(data[1..]);
+                    if (handle == disconnected) SetLink(null, false);
+                    else synchronous.Remove(disconnected);
                     break;
                 case 0x08 when data.Length == 4:
                 case 0x59 when data.Length == 5:
@@ -72,6 +95,7 @@ public sealed class HciTargetLink
                         {
                             encrypted = enabled;
                             generation++;
+                            if (!enabled) SignalConflict(MicrophoneConflict.LinkLost);
                         }
                     }
                     break;
@@ -85,11 +109,29 @@ public sealed class HciTargetLink
 
     void SetLink(ushort? newHandle, bool isEncrypted)
     {
+        if (handle is not null) SignalConflict(MicrophoneConflict.LinkLost);
+        synchronous.Clear();
         handle = newHandle;
         encrypted = isEncrypted;
         generation++;
         connectionGeneration++;
     }
+
+    void ObserveSynchronous(ushort connection)
+    {
+        if (connection <= 0x0eff && handle != connection && synchronous.Add(connection))
+            SignalConflict(MicrophoneConflict.HandsFree);
+    }
+
+    void SignalConflict(MicrophoneConflict reason)
+    {
+        var previous = microphoneConflict;
+        microphoneConflict = NewConflictSignal();
+        previous.TrySetResult(reason);
+    }
+
+    static TaskCompletionSource<MicrophoneConflict> NewConflictSignal() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     static ushort ReadWord(ReadOnlySpan<byte> data) => BinaryPrimitives.ReadUInt16LittleEndian(data);
 }

@@ -30,8 +30,15 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         catch { file.Dispose(); throw; }
     }
 
-    public async Task RunAsync(Session session, InstalledUsbIpClient client, CancellationToken cancellation)
+    public async Task RunAsync(Session session, HciUsbBridge bridge, InstalledUsbIpClient client, CancellationToken cancellation)
     {
+        using var guard = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        Task<HciTargetLink.MicrophoneConflict> conflict = bridge.WaitForMicrophoneConflictAsync(guard.Token);
+        if (conflict.IsCompleted)
+        {
+            ReportConflict(await conflict);
+            return;
+        }
         var buffer = new PcmCaptureBuffer();
         using var microphone = new UsbAudioMicrophone(vendor, product, buffer);
         var description = microphone.DescribeExport();
@@ -56,24 +63,37 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
             var state = microphone.CaptureState;
             while (!state.Streaming)
             {
-                await microphone.WaitForCaptureChangeAsync(state.Generation, cancellation);
+                Task change = microphone.WaitForCaptureChangeAsync(state.Generation, servingLifetime.Token);
+                if (await Task.WhenAny(change, conflict) == conflict)
+                {
+                    ReportConflict(await conflict);
+                    break;
+                }
+                await change;
                 state = microphone.CaptureState;
             }
-            await RunCaptureAsync(session, microphone, state.Generation, buffer, cancellation);
+            if (state.Streaming)
+                await RunCaptureAsync(session, microphone, state.Generation, buffer, conflict, cancellation);
         }
         finally
         {
+            guard.Cancel();
             servingLifetime.Cancel();
             await serving;
         }
     }
 
     async Task RunCaptureAsync(Session session, UsbAudioMicrophone microphone, int generation,
-        PcmCaptureBuffer buffer, CancellationToken cancellation)
+        PcmCaptureBuffer buffer, Task<HciTargetLink.MicrophoneConflict> conflict, CancellationToken cancellation)
     {
         using var active = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         await using var decoder = await FfmpegAacEldDecoder.StartAsync(executable,
             AapMicrophoneProtocol.AudioSpecificConfig, buffer, active.Token);
+        if (conflict.IsCompleted)
+        {
+            ReportConflict(await conflict);
+            return;
+        }
         Task streamChanged = microphone.WaitForCaptureChangeAsync(generation, active.Token);
         if (streamChanged.IsCompleted)
         {
@@ -84,12 +104,19 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         Task decoded = decoder.WaitForPcmAsync(active.Token);
         try
         {
-            Task first = await Task.WhenAny(decoded, captured, streamChanged);
+            Task first = await Task.WhenAny(decoded, captured, streamChanged, conflict);
+            if (conflict.IsCompleted)
+            {
+                ReportConflict(await conflict);
+                return;
+            }
             await first;
             if (first == decoded && !streamChanged.IsCompleted)
             {
                 Console.WriteLine("{\"operation\":\"microphone-capture\",\"decodedPcm\":true,\"sampleRate\":48000}");
-                await await Task.WhenAny(captured, streamChanged);
+                Task terminal = await Task.WhenAny(captured, streamChanged, conflict);
+                if (conflict.IsCompleted) ReportConflict(await conflict);
+                else await terminal;
             }
         }
         finally
@@ -99,6 +126,13 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
             catch (OperationCanceledException) when (active.IsCancellationRequested) { }
         }
     }
+
+    static void ReportConflict(HciTargetLink.MicrophoneConflict conflict) =>
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            operation = "microphone-capture",
+            state = conflict == HciTargetLink.MicrophoneConflict.HandsFree ? "hands-free-observed" : "target-link-lost"
+        }));
 
     public void Dispose() => pinnedExecutable.Dispose();
 }

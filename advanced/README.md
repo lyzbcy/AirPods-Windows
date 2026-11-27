@@ -143,6 +143,13 @@ of the 45-second diagnostic closes the capture. The command changes no
 default audio routes. A PCM receipt reports decoder output from the selected
 session. It does not report Windows endpoint enumeration or audible stereo.
 
+The diagnostic observes the selected headset's SCO and eSCO connection events
+and stops its own capture when a hands-free link is observed. Changes that
+invalidate the selected encrypted ACL also end the capture. It forwards the
+original Windows events, does not disconnect a hands-free link, and reports
+only an aggregate reason. An absence of observed hands-free events cannot
+demonstrate stereo playback. [Bluetooth HCI event definitions](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core_v6.3/out/en/host-controller-interface/host-controller-interface-functional-specification.html)
+
 AdapterDriverBinding reads the exact radio's installed INF, class, description, service, driver version, started status and PnP problem code. SetupAPI binding selects the generic WINUSB section instead of Billboard/ADB models. Restoration matches the original description and version in its existing system INF and requires a started, healthy device. Wildcard instances and arbitrary INF paths are rejected.
 
 AdapterBindingTransaction persists and flushes the original baseline before mutation, prevents a second transaction from overwriting it, restores after partial failure, and retains the journal when recovery fails or requires restart. The host must supply an administrator-only local directory: this library is not an elevation boundary. Journals contain private instance identifiers and must not enter diagnostics or the repository.
