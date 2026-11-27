@@ -393,6 +393,35 @@ credits.Disconnect(0x42);
 Check(credits.Available == 3 && credits.TryReserve(0x42, AclSender.Windows)
     && credits.FilterControllerEvent(Convert.FromHexString("13050142000100")) is not null,
     "disconnect_flushes_pending_ownership_before_handle_reuse");
+targetLink.Observe(targetConnected);
+var sharedLease = targetLink.Current!.Value;
+var sharedChannel = new L2capBasicChannel(targetLink, sharedLease, 0x0043, 7, 8, 9);
+var signalRouter = new L2capIdentifierRouter(sharedChannel);
+sharedChannel.Start(0x1001);
+byte[] hostRequest = Convert.FromHexString("0207040001004100");
+byte[] mappedRequest = signalRouter.FromWindows(hostRequest);
+Check(mappedRequest[1] != 7 && signalRouter.FromWindows(hostRequest).SequenceEqual(mappedRequest),
+    "a_windows_request_and_its_retry_do_not_use_the_control_request_id");
+byte[] peerPending = Convert.FromHexString("030008000000410001000200");
+peerPending[1] = mappedRequest[1];
+var pendingWindows = signalRouter.FromPeer(new L2capFrame(sharedLease, 1, peerPending));
+Check(pendingWindows.Windows[1] == 7 && sharedChannel.State == L2capChannelState.Connecting,
+    "windows_pending_response_preserves_original_id_without_advancing_aap");
+byte[] peerWindows = Convert.FromHexString("030008004500410000000000");
+peerWindows[1] = mappedRequest[1];
+byte[] peerControl = Convert.FromHexString("030708004400430000000000");
+var routed = signalRouter.FromPeer(new L2capFrame(sharedLease, 1, peerControl.Concat(peerWindows).ToArray()));
+peerWindows[1] = 7;
+Check(routed.Windows.SequenceEqual(peerWindows) && routed.ControlReplies.Single().SequenceEqual(configSignal),
+    "coalesced_windows_and_airpods_responses_are_sent_to_each_owner");
+Check(signalRouter.FromPeer(new L2capFrame(sharedLease, 1, peerControl)).Windows.Length == 0,
+    "duplicate_application_reply_is_not_visible_to_windows");
+try
+{
+    signalRouter.FromWindows(Convert.FromHexString("0201040001004300"));
+    throw new Exception("Reserved CID collision accepted");
+}
+catch (InvalidDataException) { Check(true, "reserved_local_channel_collision_is_detected_before_forwarding"); }
 Console.WriteLine($"RESULT checks={checks}");
 
 sealed class FakeBindingBackend : IAdapterBindingBackend

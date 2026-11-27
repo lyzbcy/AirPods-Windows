@@ -142,6 +142,8 @@ public sealed class L2capBasicChannel
     }
 
     internal HciTargetLink.Lease Link => link;
+    internal ushort LocalChannel => localChannel;
+    internal byte[] SignalingIdentifiers => [connectId, configureId, disconnectId];
     internal bool Owns(L2capFrame frame) => frame.Link == link && frame.Channel == localChannel;
 
     public bool Accepts(L2capFrame frame) =>
