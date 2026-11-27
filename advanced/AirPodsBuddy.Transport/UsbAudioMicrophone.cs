@@ -113,6 +113,28 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
         }
     }
 
+    public async Task RunCaptureStreamsAsync(Func<int, CancellationToken, Task> capture, CancellationToken cancellation)
+    {
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var state = CaptureState;
+            using var active = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            Task changed = WaitForCaptureChangeAsync(state.Generation, active.Token);
+            if (!state.Streaming || changed.IsCompleted)
+            {
+                await changed;
+                continue;
+            }
+            Task capturing = capture(state.Generation, active.Token);
+            Task first = await Task.WhenAny(changed, capturing);
+            active.Cancel();
+            try { await Task.WhenAll(capturing, changed); }
+            catch (OperationCanceledException) when (first.IsCompletedSuccessfully) { }
+            if (first == capturing) return;
+        }
+    }
+
     public bool TryWriteCapturePcm(int captureGeneration, ReadOnlySpan<byte> pcm)
     {
         lock (gate)

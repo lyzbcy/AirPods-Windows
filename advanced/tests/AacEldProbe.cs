@@ -23,17 +23,25 @@ static class AacEldProbe
         await using var server = LocalRadioControl.CreatePipe(nonce);
         await using var desktop = new NamedPipeClientStream(".", "AirPodsBuddy-Radio-" + nonce,
             PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+        using var microphone = new UsbAudioMicrophone(0x1234, 0x5678, new PcmCaptureBuffer());
+        UsbRequest control = new(1, 0x10002, false, 0, 0, 0, 0, -1, 0, [], [], []);
+        Task<UsbCompletion> UsbControl(string setup) =>
+            microphone.TransferAsync(control with { Setup = Convert.FromHexString(setup) }, limit.Token);
+        await UsbControl("0009010000000000");
         var consumed = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
         var combined = LocalRadioControl.ServeDuringMicrophoneAsync(server, session,
-            token => session.CaptureMicrophoneAsync((frame, _) =>
-            {
-                consumed.TrySetResult(frame.Span[0]);
-                return ValueTask.CompletedTask;
-            }, TimeSpan.FromSeconds(2), token), limit.Token);
+            token => microphone.RunCaptureStreamsAsync((_, stream) =>
+                session.CaptureMicrophoneAsync((frame, _) =>
+                {
+                    consumed.TrySetResult(frame.Span[0]);
+                    return ValueTask.CompletedTask;
+                }, TimeSpan.FromSeconds(2), stream), token), limit.Token);
         await desktop.ConnectAsync(limit.Token);
         using var reader = new StreamReader(desktop);
-        check((await reader.ReadLineAsync(limit.Token))?.Contains("channel-open") == true && wire.Started,
-            "combined_diagnostic_exposes_the_noise_pipe_while_the_microphone_is_open");
+        check((await reader.ReadLineAsync(limit.Token))?.Contains("channel-open") == true && !wire.Started,
+            "combined_diagnostic_exposes_the_noise_pipe_before_windows_opens_the_microphone");
+        await UsbControl("010B010001000000");
+        check(await wire.MicrophoneCommands.Reader.ReadAsync(limit.Token), "opening_usb_capture_starts_the_earbud_microphone");
         await desktop.WriteAsync("transparency\n"u8.ToArray(), limit.Token);
         await wire.NoiseWrite.Task.WaitAsync(limit.Token);
         wire.SendAudio([[0x31, 0x32]]);
@@ -43,9 +51,19 @@ static class AacEldProbe
         using var reply = JsonDocument.Parse((await reader.ReadLineAsync(limit.Token))!);
         check(reply.RootElement.GetProperty("observedMode").GetString() == "Transparency" &&
             reply.RootElement.GetProperty("matched").GetBoolean(), "combined_diagnostic_returns_the_earbuds_noise_report");
+        await UsbControl("010B000001000000");
+        check(!await wire.MicrophoneCommands.Reader.ReadAsync(limit.Token), "closing_usb_capture_stops_the_earbud_microphone");
+        await desktop.WriteAsync("status\n"u8.ToArray(), limit.Token);
+        using var idleReply = JsonDocument.Parse((await reader.ReadLineAsync(limit.Token))!);
+        check(idleReply.RootElement.GetProperty("observedMode").GetString() == "Transparency" && !combined.IsCompleted,
+            "closing_usb_capture_keeps_the_existing_noise_control_session");
+        await UsbControl("010B010001000000");
+        check(await wire.MicrophoneCommands.Reader.ReadAsync(limit.Token),
+            "reopening_usb_capture_restarts_the_microphone_on_the_same_aap_session");
+        // The capture is waiting for its first audio frame when the desktop quits.
         await desktop.WriteAsync("quit\n"u8.ToArray(), limit.Token);
         await combined.WaitAsync(limit.Token);
-        check(wire.Stopped, "quitting_combined_controls_sends_the_h2_microphone_stop");
+        check(!await wire.MicrophoneCommands.Reader.ReadAsync(limit.Token), "quitting_combined_controls_sends_the_h2_microphone_stop");
     }
 
     public static async Task RunAsync(string ffmpeg, string ffprobe, string sample)
@@ -137,11 +155,20 @@ static class AacEldProbe
         public bool Started { get; private set; }
         public bool Stopped { get; private set; }
         public TaskCompletionSource NoiseWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Channel<bool> MicrophoneCommands { get; } = Channel.CreateUnbounded<bool>();
         public Task WriteAsync(byte[] packet, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (packet.AsSpan().SequenceEqual(AapMicrophoneProtocol.Start)) Started = true;
-            if (packet.AsSpan().SequenceEqual(AapMicrophoneProtocol.Stop)) Stopped = true;
+            if (packet.AsSpan().SequenceEqual(AapMicrophoneProtocol.Start))
+            {
+                Started = true;
+                MicrophoneCommands.Writer.TryWrite(true);
+            }
+            if (packet.AsSpan().SequenceEqual(AapMicrophoneProtocol.Stop))
+            {
+                Stopped = true;
+                MicrophoneCommands.Writer.TryWrite(false);
+            }
             if (packet.AsSpan().SequenceEqual(Protocol.SetNoise(NoiseMode.Transparency))) NoiseWrite.TrySetResult();
             return Task.CompletedTask;
         }

@@ -190,23 +190,23 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
                 int virtualPort = await client.AttachAsync(server.Port, attach.Token, UsbIpExportKind.Microphone);
                 Console.WriteLine(JsonSerializer.Serialize(new { operation = "microphone-attach", virtualPort, profile = class2 ? "Audio2" : "Audio1" }));
             }
-            var state = microphone.CaptureState;
-            while (!state.Streaming)
+            if (conflict.IsCompleted)
             {
-                Task change = microphone.WaitForCaptureChangeAsync(state.Generation, servingLifetime.Token);
-                if (await Task.WhenAny(change, conflict) == conflict)
-                {
-                    ReportConflict(await conflict);
-                    break;
-                }
-                await change;
-                state = microphone.CaptureState;
+                ReportConflict(await conflict);
+                return;
             }
-            if (state.Streaming)
+            using var captureLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            Task streams = microphone.RunCaptureStreamsAsync(
+                (generation, stop) => RunCaptureAsync(session, microphone, generation, stop), captureLifetime.Token);
+            await Task.WhenAny(streams, conflict);
+            if (conflict.IsCompletedSuccessfully)
             {
-                Console.WriteLine("{\"operation\":\"microphone-usb\",\"streamingInterfaceSelected\":true}");
-                await RunCaptureAsync(session, microphone, state.Generation, conflict, cancellation);
+                captureLifetime.Cancel();
+                ReportConflict(await conflict);
+                try { await streams; }
+                catch (OperationCanceledException) when (captureLifetime.IsCancellationRequested) { }
             }
+            else await streams;
         }
         finally
         {
@@ -217,46 +217,30 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
     }
 
     async Task RunCaptureAsync(Session session, UsbAudioMicrophone microphone, int generation,
-        Task<HciTargetLink.MicrophoneConflict> conflict, CancellationToken cancellation)
+        CancellationToken cancellation)
     {
         using var active = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        Console.WriteLine("{\"operation\":\"microphone-usb\",\"streamingInterfaceSelected\":true}");
         await using var decoder = await FfmpegAacEldDecoder.StartAsync(executable,
             AapMicrophoneProtocol.AudioSpecificConfig, pcm => microphone.TryWriteCapturePcm(generation, pcm.Span),
             () => microphone.ClearCapturePcm(generation), active.Token);
-        if (conflict.IsCompleted)
-        {
-            ReportConflict(await conflict);
-            return;
-        }
-        Task streamChanged = microphone.WaitForCaptureChangeAsync(generation, active.Token);
-        if (streamChanged.IsCompleted)
-        {
-            await streamChanged;
-            return;
-        }
         Task captured = session.CaptureMicrophoneAsync(decoder.WriteAsync, TimeSpan.FromSeconds(5), active.Token);
         Task decoded = decoder.WaitForPcmAsync(active.Token);
         try
         {
-            Task first = await Task.WhenAny(decoded, captured, streamChanged, conflict);
-            if (conflict.IsCompleted)
-            {
-                ReportConflict(await conflict);
-                return;
-            }
+            Task first = await Task.WhenAny(decoded, captured);
             await first;
-            if (first == decoded && !streamChanged.IsCompleted)
+            if (first == decoded)
             {
+                active.Token.ThrowIfCancellationRequested();
                 Console.WriteLine("{\"operation\":\"microphone-capture\",\"decodedPcm\":true,\"sampleRate\":48000}");
-                Task terminal = await Task.WhenAny(captured, streamChanged, conflict);
-                if (conflict.IsCompleted) ReportConflict(await conflict);
-                else await terminal;
+                await captured;
             }
         }
         finally
         {
             active.Cancel();
-            try { await Task.WhenAll(captured, decoded, streamChanged); }
+            try { await Task.WhenAll(captured, decoded); }
             catch (OperationCanceledException) when (active.IsCancellationRequested) { }
         }
     }

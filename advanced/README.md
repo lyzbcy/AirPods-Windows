@@ -183,9 +183,10 @@ physical recovery or either virtual recovery record prevents startup.
 The radio and microphone are separately imported on loopback under
 `1-1` and `1-2`, with an independent persistent cleanup entry for each.
 The microphone starts capture only after the host selects its streaming
-interface. Returning to zero bandwidth, detaching the device, or expiration
-of the 45-second diagnostic closes the capture. The command changes no
-default audio routes. Receipts distinguish virtual port attachment, selection
+interface. Returning to zero bandwidth stops earbud capture and keeps the
+session ready for the next stream. Detaching the microphone or expiration of
+the 45-second diagnostic ends the session. The command changes no default audio
+routes. Receipts distinguish virtual port attachment, selection
 of the streaming alternate setting, decoder output, and the first nonempty
 PCM reply written to the USB/IP connection. The last receipt reports a byte
 count, with no microphone data. Windows capture-client receipt or audible
@@ -194,13 +195,14 @@ stereo still requires a separate real call observation.
 With `--pipe`, use the existing `radio-client <nonce> <worker-pid>` or attach
 the diagnostic desktop menu to the same worker. This shares the H2 AAP session
 between the microphone stream and mode/level requests, so the radio is not
-attached twice. Quitting the controls stops capture. If capture ends first,
-the control pipe closes and the same recovery path runs. This is a bounded
+attached twice. The control pipe stays open while Windows closes or reopens
+its recording stream. Quitting the controls stops capture. If the diagnostic
+ends first, the control pipe closes and the same recovery path runs. This is a bounded
 diagnostic, and real earbuds and call audio still need hardware validation.
 
 Decoded PCM is accepted only while the USB stream generation that started the
 decoder remains active. If Windows closes and reopens the stream while the
-diagnostic is winding down, late writes, cleanup and USB requests from the old
+previous capture is winding down, late writes, cleanup and USB requests from the old
 generation cannot enqueue, clear or consume the new stream's samples.
 
 `mic-enumerate-test <vid> <pid>` briefly attaches an isolated synthetic USB
