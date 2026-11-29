@@ -268,3 +268,8 @@ WinUsbRadio now reads device and configuration descriptors and builds a USB/IP e
 ## Research revision 2026-11-30 (beta.4)
 
 Decoded PCM fragments are retained until a complete nominal 1 ms frame is available; incomplete packets never report success or count as delivered capture. AAP command deadlines include time spent waiting for the command semaphore. Transport suite 237 checks and beta 3129 assertions pass offline. No change to the public v1.9.77 bundle; physical USB enumeration and real headset capture/control still require authorized hardware acceptance. See reference/maintenance/maintenance-20261130-advanced-study.md.
+
+
+### beta.5 PCM accounting
+
+The microphone diagnostic emits only aggregate counts at teardown: written, removed from buffer, overflowed, cleared, incomplete reads and buffered bytes. Written = read + overflow + cleared + buffered. Read counts are not Windows capture or audible proof. No audio contents are collected by this diagnostic accounting. Transport regression 240 checks; DriverTool build 0 warnings/errors.

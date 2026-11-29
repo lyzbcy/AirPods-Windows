@@ -346,6 +346,17 @@ async Task CheckMicrophoneClockAsync()
         data.Take(frameBytes / 2).All(b => b == 66) && data.Skip(frameBytes / 2).All(b => b == 77),
         "fragmented_pcm_preserved_and_completes_next_usb_frame");
 
+    var accounting = new PcmCaptureBuffer(1);
+    accounting.Write(new byte[frameBytes * 2]);
+    Check((await accounting.ReadCompleteAsync(data, default)) == frameBytes, "accounting_read_full_frame");
+    accounting.Write(new byte[frameBytes / 2]);
+    Check((await accounting.ReadCompleteAsync(data, default)) == 0, "accounting_incomplete_read");
+    accounting.Clear();
+    var counts = accounting.Accounting;
+    Check(counts.WrittenBytes == frameBytes * 5 / 2 && counts.ReadBytes == frameBytes &&
+        counts.OverflowBytes == frameBytes && counts.ClearedBytes == frameBytes / 2 && counts.IncompleteReads == 1 && counts.BufferedBytes == 0,
+        "pcm_accounting_conserves_bytes_without_recording_contents");
+
     var clock = new CaptureTestClock();
     var microphone = new UsbAudioMicrophone(0x1234, 0x5678, buffer, clock);
     UsbRequest control = new(1, DeviceId + 1, false, 0, 0, 0, 0, -1, 0, [], [], []);

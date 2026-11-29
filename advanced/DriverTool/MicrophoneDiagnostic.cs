@@ -238,7 +238,8 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         {
             guard.Cancel();
             servingLifetime.Cancel();
-            await serving;
+            try { await serving; }
+            finally { try { Console.WriteLine(JsonSerializer.Serialize(new { operation = "microphone-pcm-accounting", counts = buffer.Accounting })); } catch (IOException) { } }
         }
     }
 
