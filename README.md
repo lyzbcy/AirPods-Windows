@@ -7,8 +7,8 @@
 <div align="center">
   <img src="https://img.shields.io/badge/Platform-Windows-blue?style=for-the-badge" alt="Platform">
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT License">
-  <img src="https://img.shields.io/badge/Version-1.9.24-brightgreen?style=for-the-badge" alt="Version">
-  <img src="https://img.shields.io/badge/%E5%8D%95%E6%96%87%E4%BB%B6-3.4MB-orange?style=for-the-badge" alt="Single exe 3.4MB">
+  <img src="https://img.shields.io/badge/Version-1.9.77-brightgreen?style=for-the-badge" alt="Version">
+  <img src="https://img.shields.io/badge/%E5%8D%95%E6%96%87%E4%BB%B6-59.3MB-orange?style=for-the-badge" alt="Portable ZIP 59.3 MB">
 </div>
 
 <p align="center">
@@ -22,9 +22,11 @@
 
 > v1.9.20 已接受偶发 Windows 蓝牙/音频路由失效作为[已知问题](RELEASE_NOTES_v1.9.20.md)公开披露；严格五轮真机验收没有通过。下载请以 [Release 页面](https://github.com/lyzbcy/AirPods-Windows/releases/latest)为准，验收证据见[开发清单](docs/07-审计修复清单.md)。
 
+> **1.9.77**：修复重复历史配对节点的精确目标匹配，更新 V4 小精灵追逐、转身、确认后戴上和摘下；默认反馈服务已上线，用户无需配置密钥，支持主动附脱敏日志。签名 USB/IP 驱动已内嵌，普通连接无需安装驱动；高级降噪/通透和高音质耳机麦仍为后续研究。详见 [版本说明](RELEASE_NOTES_v1.9.77.md) 与 [roadmap](docs/roadmap.md)。
+
 > 此前本机开发版 **1.9.50** 尚未公开（小精灵快速取消/重连动作连续；回连状态如实提示、阶段时钟修正；合盒品牌 Logo 与图形化连接入口、开盒展示详情；盒盖拖动、右下手柄等比缩放；状态分层卡片、长文本安全换行、原生美化托盘菜单；独立实验室 beta.3 改为双栏主题界面，无驱动则保持控制禁用）：整窗开盒、米白品牌、托盘悬浮及快捷菜单，「遇到问题反馈」是一级入口；1.9.36 起的 HFP 引导冷连接在真实 AirPods 上已成功多次且用户实际听到声音，三个默认麦克风角色不变。1.9.41 已在本机安装，严格五轮复测前两轮通过、第 3 轮延迟断开观察失败（链路自行回升），恢复后用户确认可正常听音；更多型号尚未验收。降噪 / 通透切换需要内核驱动通道，目前没有，功能页用五站式一图流说明卡点，包含可展开的详细说明，详见[竞品对标](docs/14-竞品对标与高级能力路线.md)。进度与待办见 [roadmap](docs/roadmap.md)。
 
-> **正式版 v1.9.72**（2026-11-29 发布，[发布说明](https://github.com/lyzbcy/AirPods-Windows/releases/tag/v1.9.72)；本版没有做真机连接、听音和通话测试）：三条并行开发进度已合并。充电盒改为真实转轴开合，开盒、关盒、落盖回弹和窗口裁剪跟随都做了逐帧检查；通话麦克风只有一个入口，并带一键安装向导。产品方向已调整为直接使用微软签名的 usbip-win2 驱动，不依赖 WPods，见 [roadmap](docs/roadmap.md)。见[四种状态](reference/design/case-states-1959.png)、[开合逐帧](reference/design/case-motion-1959-frames.png)和[通话麦克风一图流](reference/design/mic-flow-1959.png)。
+> 合并候选 **1.9.59**（未构建、未安装）：三条并行开发进度已合并。充电盒改为真实转轴开合，开盒、关盒、落盖回弹和窗口裁剪跟随都做了逐帧检查；通话麦克风只有一个入口，并带一键安装向导。产品方向已调整为直接使用微软签名的 usbip-win2 驱动，不依赖 WPods，见 [roadmap](docs/roadmap.md)。见[四种状态](reference/design/case-states-1959.png)、[开合逐帧](reference/design/case-motion-1959-frames.png)和[通话麦克风一图流](reference/design/mic-flow-1959.png)。
 
 > 本机开发版 **1.9.57**：充电盒跟随 3D 转轴开合。Win11 已连接设备可从状态卡直达通话麦克风选择器；使用 WPods 时，按官方下载页完成安装，返回后自动检测服务，点「启用并重连」。见[配置一图流](reference/design/mic-flow-1957.png)和[开合分帧](reference/design/case-motion-1957-frames.png)。
 
@@ -45,7 +47,7 @@
 | 连接步骤 | 设置 → 蓝牙和其他设备 → 找到设备 → 点连接（4~5 步） | **单击托盘图标 / 点一下大圆钮（1 步）** |
 | 耳机好几个 | 每次都要自己找哪个是哪个 | **按你的优先级自动挑**（支持 ▲▼ 排序） |
 | 断开 | 再进设置点断开 | 右键托盘 → 一键断开全部 |
-| 音质 | 容易连成低音质通话模式（HFP） | 默认 A2DP+HFP；Win11 开发候选另有可选 WPods A2DP 立体声通话实验（不自带驱动，正式版尚无） |
+| 音质 | 容易连成低音质通话模式（HFP） | 默认保留系统麦克风；独立 USB/IP 路线的高音质耳机麦仍是实验（正式版尚无） |
 | 常驻 | 无 | 托盘常驻 + 开机自启，不占任务栏 |
 
 > 类似需求的知名开源项目还有
@@ -133,3 +135,5 @@ MIT
 ## 维护与验收
 
 源码与本机版本以[当前进度](docs/roadmap.md)为准；正式版与资产以 [GitHub Release](https://github.com/lyzbcy/AirPods-Windows/releases/latest) 为准。开发入口为 [SKILL.md](SKILL.md)，参见[审计清单](docs/07-审计修复清单.md)。Windows 与 Mac 应用各有独立 CI，不把 Stream Deck helper 的构建当主应用验收。
+
+

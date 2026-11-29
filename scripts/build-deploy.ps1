@@ -15,7 +15,7 @@ try {
     $inputPaths=@('airpods_buddy.ahk','webui\agent.html','webui\agent_built.html','webui\index.html','webui\index_built.html',
         'webui\pet.html','webui\pet_built.html','webui\tray.html','webui\tray_built.html','webui\build_ui.ps1',
         'tools\ahk2exe_stable\Ahk2Exe.exe','tools\ahk_v2_portable\AutoHotkey64.exe',
-        'scripts\background-worker.ps1','scripts\UsbIpSetup.psm1','scripts\WPodsSetup.psm1','scripts\KsBluetooth.cs','scripts\KsBluetooth.psm1','THIRD_PARTY_NOTICES.md','scripts\UpdateCore.psm1','scripts\update-swap.ps1')
+        'scripts\background-worker.ps1','scripts\UsbIpSetup.psm1','scripts\KsBluetooth.cs','scripts\KsBluetooth.psm1','THIRD_PARTY_NOTICES.md','scripts\UpdateCore.psm1','scripts\update-swap.ps1')
     if ($UsbIpInstaller) { $inputPaths+='scripts\bundle-usbip-experiment.py' }
     $inputPaths+=@(Get-ChildItem (Join-Path $root 'lib') -Recurse -File |
         Where-Object {$_.Extension -in '.ahk','.dll'} |

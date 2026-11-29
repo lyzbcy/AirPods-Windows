@@ -137,162 +137,47 @@ with sync_playwright() as pw:
             padding:parseFloat(getComputedStyle(panel).paddingLeft)>=12}}""")
         ok("long_text_wraps_and_the_detail_area_scrolls",text['safe'] and text['scrollable'] and text['padding'],text)
 
-        # ---------- the single microphone entry: a hint on the status card, guidance during a call ----------
+        # ---------- microphone modes and standalone driver route ----------
         page.evaluate("()=>setFixture(true,'call_active')")
         page.wait_for_timeout(400)
         assert page.locator('.mic-tag').count()==0
         assert page.locator('.call-guidance button').inner_text()=='改用电脑麦克风'
-        print("PASS unsupported_system_offers_the_computer_mic_instead_of_a_hidden_feature")
-        # The stubbed host and the page's cached answer must agree, as they do in the real app.
-        page.evaluate("()=>{guideStatus='absent';micSetService('absent');micSavedMode='computer'}")
-        # A call on the ordinary earbud mic is exactly when the upgrade matters: point at the same picker.
-        assert page.locator('.mic-tag').count()==0
-        assert page.locator('.call-guidance button').inner_text()=='一键升级高音质通话'
-        print("PASS a_plain_mic_call_offers_the_upgrade_through_the_same_picker")
-        page.evaluate("()=>setFixture(true,'ready')")
-        page.wait_for_timeout(400)
-        tag=page.locator('.mic-tag')
-        assert tag.count()==1 and tag.inner_text()=='高音质通话 ›'
-        tag.click();page.wait_for_timeout(500)
-        assert page.locator('#mMic').evaluate("e=>e.classList.contains('open')")
-        print("PASS supported_system_gets_one_status_card_hint_that_opens_the_single_picker")
-        page.evaluate("()=>{closeModal('mMic');micSavedMode='stereo';renderOrb()}")
-        page.wait_for_timeout(500)
-        assert page.locator('.mic-tag.on').count()==1,page.evaluate("()=>[micOs,micService,micSavedMode,micDraftMode,setup.phase,devices[0].connected,devices[0].audioState,document.querySelector('.case-summary').innerHTML.slice(0,240)]")
-        assert page.locator('.mic-tag.on').inner_text()=='高音质通话 ✓'
-        page.evaluate("()=>{devices[0].progress={action:'connect',phase:'link',step:2,steps:4};devices[0].audioState='link_pending';render()}")
-        assert page.locator('.mic-tag').count()==0
-        print("PASS enabled_state_is_shown_and_the_hint_hides_while_busy")
-
-        # ---------- the one-click wizard on the real page, driven by host events ----------
-        page.evaluate("()=>{guideStatus='absent';guideMode='computer';calls.length=0;setFixture(true,'ready')}")
-        page.locator('#caseAdvanced summary').click()
-        page.locator('#caseTools button',has_text='通话麦克风').click()
+        page.locator('.call-guidance button').click()
         page.locator('#micPrimary').wait_for(state='visible');page.wait_for_timeout(350)
         assert page.locator('#micChoiceText').inner_text()=='电脑麦克风（推荐）'
         page.locator('#micChoice').click()
         assert page.locator('[data-mic-mode]:visible').count()==3
         page.locator('[data-mic-mode="stereo"]').click()
-        assert '尚未安装' in page.locator('#micStatus').inner_text()
-        assert page.locator('#micPrimary').inner_text()=='一键配置'
-        assert not page.locator('#setupSteps').is_visible()
-        print("PASS one_picker_three_modes_and_a_single_button_to_start")
-        page.locator('#micPrimary').click();page.wait_for_timeout(250)
-        assert page.evaluate("calls.filter(c=>c[0]==='wpodssetup').length")==1
-        assert page.evaluate("calls.some(c=>c[0]==='setmicmode'||['openwpodsdownload','reconnect','connect','disconnect'].includes(c[0]))")==False
-        steps=page.locator('#setupSteps')
-        assert steps.is_visible() and steps.locator('.setup-step').count()==4
-        assert steps.locator('.setup-step.done .setup-note').inner_text()=='系统版本符合要求 · 已检测到这副耳机'
-        assert '选择最快的下载线路' in steps.locator('[data-step="download"] .setup-note').inner_text()
-        assert page.locator('#micPrimary').inner_text()=='取消下载'
-        assert page.locator('[data-mic-mode="stereo"]').is_disabled()
-        print("PASS starting_setup_shows_real_stages_and_offers_only_cancel")
-        page.evaluate("""()=>{const total=99220852;window.__event('setupprogress',{phase:'download',bytes:total/2,total:total,speed:734003,line:'ghproxy'})}""")
-        page.wait_for_timeout(450)
-        note=steps.locator('[data-step="download"] .setup-note').inner_text()
-        assert '50%' in note and '47.3 MB / 94.6 MB' in note and '0.7 MB/s' in note and 'GH-Proxy 镜像' in note,note
-        assert steps.locator('.setup-bar em').evaluate("e=>Math.round(e.getBoundingClientRect().width/e.parentElement.getBoundingClientRect().width*100)")==50
-        print("PASS download_progress_is_the_reported_fraction_with_speed_and_line")
-        page.evaluate("window.__event('setupprogress',{phase:'install',detail:'uac',service:'absent',elapsed:0})")
-        page.wait_for_timeout(200)
-        assert '管理员权限' in steps.locator('[data-step="install"] .setup-note').inner_text()
-        assert '官方 SHA-256 校验通过' in steps.locator('[data-step="download"] .setup-note').inner_text()
-        assert page.locator('#micPrimary').is_disabled() and page.locator('#micPrimary').inner_text()=='安装进行中…'
-        page.evaluate("window.__event('setupprogress',{phase:'install',detail:'installer',service:'stopped',elapsed:12})")
-        page.wait_for_timeout(200)
-        install_note=steps.locator('[data-step="install"] .setup-note').inner_text()
-        assert '我接受 → 下一步 → 安装' in install_note and '已等待 12 秒' in install_note,install_note
-        assert page.evaluate("calls.some(c=>c[0]==='setmicmode')")==False
-        print("PASS installer_stage_explains_the_two_clicks_and_waits_for_the_host")
-        page.screenshot(path=str(shots/'wizard.png'))
-        page.evaluate("guideStatus='running';window.__event('setupdone',{status:'ok'})")
-        page.wait_for_timeout(900)
-        assert page.evaluate("calls.filter(c=>c[0]==='setmicmode')")==[['setmicmode','stereo']]
-        assert page.evaluate("calls.filter(c=>['reconnect','connect','disconnect'].includes(c[0]))")==[['reconnect','A']]
-        assert steps.locator('[data-step="enable"].done').count()==1
-        assert page.locator('#micStatus').inner_text()=='高音质通话已开启'
-        assert page.locator('#micPrimary').inner_text()=='完成'
-        print("PASS a_running_service_is_detected_then_saved_and_reconnected_automatically")
-        page.locator('#micPrimary').click();page.wait_for_timeout(400)
-        assert not page.locator('#mMic').evaluate("e=>e.classList.contains('open')")
-        page.evaluate("localAction=null;devices[0].progress=null;devices[0].audioState='ready';render()")
+        assert '实验验证中' in page.locator('#micStatus').inner_text()
+        assert page.locator('#micPrimary').inner_text()=='查看高级控制'
+        page.evaluate("calls.length=0")
+        page.locator('#micPrimary').click()
         page.wait_for_timeout(400)
-        assert page.locator('.mic-tag.on').count()==1
-        print("PASS finishing_the_wizard_returns_to_the_card_with_the_enabled_hint")
-
-        # ---------- cancel, failure, declined elevation, unsupported system ----------
-        def reopen_where_nothing_is_installed():
-            # A fresh wizard state, as after restarting the app on a machine without WPods.
-            page.evaluate("()=>{guideStatus='absent';guideMode='computer';calls.length=0;setup.phase='idle';setup.errorKind='';openMic()}")
-            page.wait_for_timeout(350)
-            page.locator('#micChoice').click()
-            page.locator('[data-mic-mode="stereo"]').click()
-            assert page.locator('#micPrimary').inner_text()=='一键配置'
-        def start():
-            page.locator('#micPrimary').click();page.wait_for_timeout(250)
-        note_of=lambda step:steps.locator('[data-step="%s"] .setup-note'%step).inner_text()
-
-        reopen_where_nothing_is_installed();start()
-        page.locator('#micPrimary').click();page.wait_for_timeout(450)
-        assert page.evaluate("calls.filter(c=>c[0]==='wpodssetupcancel').length")==1
-        assert not steps.is_visible() and page.locator('#micPrimary').inner_text()=='一键配置'
-        assert page.locator('[data-mic-mode="computer"]').is_enabled()
-        print("PASS cancelling_the_download_stops_the_job_and_restores_the_start_button")
-
-        reopen_where_nothing_is_installed();start()
-        page.evaluate("window.__event('setupdone',{status:'fail',phase:'download',code:'hash'})");page.wait_for_timeout(150)
-        assert steps.locator('[data-step="download"].failed').count()==1 and '校验值对不上' in note_of('download')
-        assert page.locator('#micPrimary').inner_text()=='重试' and page.locator('#micPrimary').is_enabled()
-        assert page.evaluate("calls.some(c=>c[0]==='setmicmode')")==False
-        print("PASS a_failed_download_is_explained_and_offers_a_retry")
-
-        reopen_where_nothing_is_installed();start()
-        page.evaluate("window.__event('setupprogress',{phase:'install',detail:'uac',service:'absent',elapsed:0})")
-        page.evaluate("window.__event('setupdone',{status:'cancelled'})");page.wait_for_timeout(150)
-        assert page.locator('#micStatus').inner_text()=='安装已取消'
-        assert page.locator('#micPrimary').inner_text()=='重新安装'
-        assert steps.locator('[data-step="download"].done').count()==1 and steps.locator('[data-step="install"].failed').count()==1
-        print("PASS declined_elevation_is_reported_as_cancelled_with_a_reinstall_button")
-
-        reopen_where_nothing_is_installed();start()
-        page.evaluate("()=>{window.__event('setupprogress',{phase:'install',detail:'installer',service:'absent',elapsed:5});window.__event('setupdone',{status:'ok'})}")
-        page.wait_for_timeout(300)
-        # The installer window closed but WPods is not on the machine: never announced as ready.
-        assert page.locator('#micStatus').inner_text()=='安装已取消'
-        assert page.evaluate("calls.some(c=>c[0]==='setmicmode')")==False
-        print("PASS an_installer_that_left_nothing_behind_is_not_announced_as_ready")
-
-        reopen_where_nothing_is_installed();start()
-        page.evaluate("()=>{guideStatus='inactive';window.__event('setupdone',{status:'ok'})}")
-        page.wait_for_timeout(250)
-        assert page.locator('#micStatus').inner_text()=='等待 WPods 后台服务启动'
-        assert page.evaluate("calls.some(c=>c[0]==='setmicmode')")==False
-        page.evaluate("()=>{setup.pollLeft=0}")
-        page.wait_for_timeout(2400)
-        assert steps.locator('[data-step="install"].failed').count()==1 and '没检测到 WPods 后台服务' in note_of('install')
-        assert page.locator('#micPrimary').inner_text()=='重试'
-        assert page.evaluate("calls.some(c=>c[0]==='setmicmode')")==False
-        print("PASS a_service_that_never_appears_is_reported_not_enabled")
-
-        page.evaluate("()=>{guideStatus='unsupported';guideMode='computer';calls.length=0;setup.phase='idle';setup.errorKind='';closeModal('mMic')}")
+        assert page.locator('#mAdvanced').evaluate("e=>e.classList.contains('open')")
+        assert page.evaluate("calls.some(c=>c[0].includes('wpods')||['setmicmode','usbipsetup','reconnect','connect','disconnect'].includes(c[0]))")==False
+        print("PASS experimental_mic_opens_driver_status_without_install_routing_or_reconnect")
+        page.evaluate("()=>{closeModal('mAdvanced');guideMode='legacy';calls.length=0;openMic()}")
         page.wait_for_timeout(400)
-        page.evaluate("()=>openMic()");page.wait_for_timeout(350)
-        page.locator('#micChoice').click()
-        page.locator('[data-mic-mode="stereo"]').click()
-        assert '不符合要求' in page.locator('#micStatus').inner_text()
-        assert page.locator('#micPrimary').is_disabled() and not steps.is_visible()
+        assert '旧高音质偏好已停用' in page.locator('#micStatus').inner_text()
+        assert page.locator('#micPrimary').inner_text()=='使用电脑麦克风'
+        assert page.evaluate("calls.some(c=>c[0]==='setmicmode')")==False
+        page.locator('#micPrimary').click()
+        page.wait_for_timeout(400)
+        assert page.evaluate("calls.filter(c=>c[0]==='setmicmode')")==[['setmicmode','computer']]
+        print("PASS stale_preference_is_not_silently_applied_and_can_be_cleared_explicitly")
+        page.evaluate("()=>{setFixture(true,'ready');openMic()}")
+        page.wait_for_timeout(400)
         page.locator('#micChoice').click()
         page.locator('[data-mic-mode="airpods"]').click()
-        assert page.locator('#micPrimary').is_enabled() and page.locator('#micPrimary').inner_text()=='应用并重连'
-        assert page.evaluate("calls.some(c=>c[0]==='wpodssetup')")==False
-        print("PASS an_unsupported_system_keeps_the_ordinary_modes_and_never_starts_the_setup")
-
+        assert page.locator('#micPrimary').inner_text()=='应用并重连'
+        print("PASS ordinary_mic_still_offered")
+        
         # ---------- the optional one-image flow ----------
         page.evaluate("guideStatus='absent';openMicFlow()")
         page.wait_for_timeout(1100)
         assert page.locator('#mMicFlow .flow-step').count()==4
         flow=page.locator('#mMicFlow').inner_text()
-        assert all(t in flow for t in ("检查环境","一键下载安装","你只需点两次","试一次通话","管理员权限，会改变蓝牙适配器工作方式","不覆盖你后来的手动选择"))
+        assert all(t in flow for t in ("检查环境","独立签名驱动","高级控制","试一次通话","管理员权限，会改变蓝牙适配器工作方式","不覆盖你后来的手动选择"))
         page.locator('#mMicFlow .dlg').screenshot(path=str(shots/'mic-flow.png'),animations='disabled')
         page.locator('#mMicFlow .row button').click();page.wait_for_timeout(400)
         assert page.locator('#mMic').evaluate("e=>e.classList.contains('open')")

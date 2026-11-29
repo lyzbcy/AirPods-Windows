@@ -33,8 +33,17 @@ assert.match(html,/不覆盖你后来的手动选择/);
 const micFlow=html.slice(html.indexOf('<div class="mask" id="mMicFlow">'),html.indexOf('<!-- remove confirm -->'));
 assert.equal((micFlow.match(/class="flow-step"/g)||[]).length,4);
 assert.match(micFlow,/管理员权限，会改变蓝牙适配器工作方式/);
+assert.doesNotMatch(html,/wpods/i);
+assert.match(html,/高音质耳机麦仍在实验验证中/);
 assert.match(html,/还没有耳机<br>先在 Windows 配对，或点「添加新耳机」/);
 console.log('PASS feedback_routes_distinct_and_log_choice_visible');
+const publicFeedback=html.slice(html.indexOf('function feedbackPublicText('),html.indexOf('function fbIssue2('));
+const feedbackContext=vm.createContext({document:{getElementById:id=>{assert.equal(id,'ver');return {textContent:'v1.9.77'}}}});
+vm.runInContext(publicFeedback,feedbackContext);
+assert.equal(feedbackContext.feedbackPublicText(['audio'],'fixture'),'AirPods 小助手 v1.9.77 · Windows\naudio\nfixture');
+assert.match(issue,/onclick="issueCopy\(\)"/);
+assert.match(html,/function fbIssue2\(\)\{[\s\S]*?feedbackPublicText\(issueTypes\(\),document.getElementById\('issText'\).value\)/);
+console.log('PASS public_feedback_fallback_has_product_version_without_contact_or_logs');
 // The noise-control page explains the blocker as one five-station flow: factual, rival-free
 // and without a date promise, while the lab launch stays gated exactly as before.
 const advancedBox=html.slice(html.indexOf('<div class="mask" id="mAdvanced">'),html.indexOf('<!-- settings -->'));

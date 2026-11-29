@@ -193,24 +193,25 @@ AudioVerifyTick("AABBCCDDEEFF", 1, gen)
 Check("unknown_link_audio_phase_does_not_route_or_retry", deviceOps["AABBCCDDEEFF"].state = "link_failed" && jobCount = 6)
 gen := BeginDeviceOp("AABBCCDDEEFF", "connect")
 linkUp := 1, micSetting := "1"
+deviceOps["AABBCCDDEEFF"].micRequested := true
 MicSwitchTick("AABBCCDDEEFF", 1, gen)
 Check("missing_target_microphone_reports_without_changing_default", events[events.Length].name = "toast" && audioChecks = 2)
 ownedMicRoute := CaptureRouteFixture(), stereoSetting := "1"
-stereoService := "running", stereoFixture := ""
 gen := BeginDeviceOp("AABBCCDDEEFF", "connect")
-op := deviceOps["AABBCCDDEEFF"], op.stereoCall := true, op.address := "AABBCCDDEEFF"
+op := deviceOps["AABBCCDDEEFF"], op.address := "AABBCCDDEEFF"
 op.captureId := "{0.0.1.00000000}.{CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC}"
+op.micRequested := true
 MicSwitchTick("AABBCCDDEEFF", 1, gen)
-Check("stereo_missing_does_not_fall_back_to_classic", ownedMicRoute.writes = 0 && op.captureId = "" && events[events.Length].name = "toast")
-stereoFixture := "{0.0.1.00000000}.{DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD}"
+Check("legacy_preference_blocks_even_a_stale_explicit_route", ownedMicRoute.writes = 0)
+stereoSetting := "0", op.micRequested := false
 MicSwitchTick("AABBCCDDEEFF", 1, gen)
-Check("stereo_routes_exact_capture_and_watches_same_id", ownedMicRoute.writes = 1 && ownedMicRoute.target = stereoFixture && op.captureId = stereoFixture)
-stereoService := "inactive"
+Check("late_enable_does_not_change_the_original_connect_intent", ownedMicRoute.writes = 0)
+op.micRequested := true
 MicSwitchTick("AABBCCDDEEFF", 1, gen)
-Check("stereo_service_loss_blocks_default_write", ownedMicRoute.writes = 1)
-stereoSetting := "0", stereoService := "running"
+Check("ordinary_explicit_capture_routes_exact_target", ownedMicRoute.writes = 1 && ownedMicRoute.target = op.captureId)
+micSetting := "0"
 MicSwitchTick("AABBCCDDEEFF", 1, gen)
-Check("mode_change_cancels_stale_route", ownedMicRoute.writes = 1)
+Check("mic_disable_blocks_stale_route", ownedMicRoute.writes = 1)
 micSetting := "0", linkUp := 0
 gen := BeginDeviceOp("AABBCCDDEEFF", "connect")
 deviceOps["AABBCCDDEEFF"].backend := "ks", deviceOps["AABBCCDDEEFF"].address := "AABBCCDDEEFF"
@@ -259,6 +260,16 @@ busy := false
 ScheduleKsConnectRetry("AABBCCDDEEFF", gen, "link")
 TryKsConnectRetry("AABBCCDDEEFF", gen, actionEpoch)
 Check("stereo_retry_worker_does_not_request_hfp_capture", InStr(lastPayload, '"mic":false') && InStr(lastPayload, '"preferHfp":false') && deviceOps["AABBCCDDEEFF"].retryCount = 1)
+
+busy := false, linkUp := 0, micSetting := "1", stereoSetting := "0"
+Check("ordinary_mic_initial_request_respects_explicit_mode", DoAction("AABBCCDDEEFF", "connect") = "ok" && InStr(lastPayload, '"mic":true'))
+gen := deviceOps["AABBCCDDEEFF"].gen
+deviceOps["AABBCCDDEEFF"].backend := "ks", deviceOps["AABBCCDDEEFF"].connectStrategy := "stereo"
+busy := false
+ScheduleKsConnectRetry("AABBCCDDEEFF", gen, "link")
+micSetting := "0"
+TryKsConnectRetry("AABBCCDDEEFF", gen, actionEpoch)
+Check("disabled_mic_before_retry_is_not_requested_again", InStr(lastPayload, '"mic":false') && deviceOps["AABBCCDDEEFF"].retryCount = 1)
 
 busy := false, micSetting := "0", stereoSetting := "0", linkUp := 1, endpointOff := true
 gen := BeginDeviceOp("AABBCCDDEEFF", "connect")
@@ -384,7 +395,7 @@ DeviceKey(dev) {
 }
 SettingRead(key, fallback := "") {
     global micSetting, stereoSetting
-    if key = "auto_mic_switch" || key = "mic_restore_pending"
+    if key = "auto_mic_switch"
         return micSetting
     return key = "wpods_stereo_mic" && IsSet(stereoSetting) ? stereoSetting : fallback
 }
@@ -423,3 +434,5 @@ with tempfile.TemporaryDirectory(prefix="apb_ks_retry_") as directory:
     output = (run.stdout + run.stderr).decode("utf-8-sig", errors="replace")
     print(output, end="")
     raise SystemExit(run.returncode)
+
+

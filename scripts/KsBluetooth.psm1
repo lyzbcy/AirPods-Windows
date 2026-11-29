@@ -9,7 +9,15 @@ function Resolve-BluetoothContainer {
  if(!$Find){$Find={Get-PnpDevice -Class Bluetooth -ErrorAction Stop}}
  if(!$ReadContainer){$ReadContainer={param($id)(Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_ContainerId -ErrorAction Stop).Data}}
  $nodes=@(& $Find | Where-Object {$_.InstanceId -match ('(?i)^BTHENUM\\DEV_'+$Address+'\\')})
- if($nodes.Count -ne 1){throw 'Exact paired Bluetooth node not uniquely found'}
+ if($nodes.Count -eq 0){throw 'Exact paired Bluetooth node missing'}
+ if($nodes.Count -gt 1){
+  # Windows can retain ghost nodes after changing or reconnecting an adapter.
+  # Select only when every competing row is explicitly absent and one is present.
+  $known=@($nodes | Where-Object {$_.PSObject.Properties['Present'] -and $_.Present -is [bool]})
+  $present=@($known | Where-Object {$_.Present -eq $true})
+  if($known.Count -eq $nodes.Count -and $present.Count -eq 1){$nodes=$present}
+  else {throw ('Exact paired Bluetooth node ambiguous: {0} matches' -f $nodes.Count)}
+ }
  $id=[guid](& $ReadContainer $nodes[0].InstanceId)
  if($id -eq [guid]::Empty){throw 'Bluetooth container is empty'}
  return $id.ToString('D')

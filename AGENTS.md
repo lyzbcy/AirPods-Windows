@@ -1,7 +1,121 @@
-# AirPods Buddy development guide
+# AirPods 小助手 · 协作入口
 
-Read SKILL.md and docs/agent.md first. Source, actual installed version, and public Release are separate. Follow the documentation for Windows connection and audio, privacy logging, design, local transactional build and rollback. Avoid touching other platform work. Real user logs, local settings, secrets, personal paths and raw screenshots must not enter the repository. Do not reset Bluetooth or remove pairings automatically. A successful request is not proof of link, playback or audible sound. Validate changes offline and on real hardware as applicable; report failed and unverified cases. Public Release requires explicit authorization for the specific version and subsequent website/download verification. Prefer local builds.
+先读项目根 SKILL.md，再由 docs/agent.md 按任务进入模块文档；不要把历史候选快照当作当前部署状态。
 
-Noise control and a high-fidelity earbud microphone need a kernel driver channel on Windows. Do not add Winsock or WinRT workarounds; see docs/14. This public file is a short guide for contributors. The repository owner keeps fuller working notes locally and they are not published.
+## 30 秒定位
 
-Current candidate: 1.9.40 (built, not installed; not a public Release). Public release: 1.9.24. See docs/roadmap.md and reference/maintenance/.
+| 项目 | 入口 |
+|---|---|
+| Windows 主程序 / 页面 | airpods_buddy.ahk（AHK v2 + WebView2）/ webui/ |
+| Mac 菜单栏版 | mac/AirPodsBuddyMac/；构建与真机边界见 docs/06-Mac版方案.md |
+| 当前状态 / 历史 | docs/roadmap.md 顶部为现状；历史回执见 reference/ |
+| Windows 架构 / 排障 | docs/02-架构与原理.md / docs/05-已知问题与踩坑记录.md |
+| 连接验收 / 发布事务 | docs/09-Windows连接方案选型.md / docs/08-更新与后台任务.md |
+
+Windows 源码版本字段是 airpods_buddy.ahk 的 APP_VERSION。诊断边界见 docs/10-诊断日志与隐私.md；切麦行为与反馈验收见 docs/11-通话音频与麦克风.md。偶发连接或无声、严格五轮失败仍按已知问题披露。现状、Release 资产和证据以 SKILL.md 指向的当前入口核对。应用源码在本仓库维护；产品页源码在独立的 lyzbcy/lyzbcy.github.io 仓库。
+
+## 开发红线
+
+1. 错误写日志，不向用户弹窗（Windows 见 docs/02，Mac 写 ~/Library/Logs/AirPodsBuddyMac.log）；用户机桌面测试要克制，不用自动化脚本反复打扰。
+2. 修改代码后同步 docs/roadmap.md 和 CHANGELOG.md，核对 APP_VERSION 与发布状态；源码提交、离线通过、真实安装、用户听音和公开 Release 是不同证据层级。
+3. GitHub Release 先取得用户对**该版本**的明确同意。v1.9.20 的同意不自动授权后续版本；已知问题接受路径保留失败事实，绝不伪造五轮通过。
+4. Release 发布后必须按 docs/08-更新与后台任务.md 同步独立产品页、递增 PAGE_VER，等待 Pages 部署并从公网核对两处下载链接、已知问题和资产 SHA256；只上线 ZIP 不算闭环。
+5. 不自动重置整机蓝牙、清除用户配对或切换其他设备；更新器改动须单独记录测试与回滚证据。
+
+## 本机与双机约定
+
+- 唯一开发仓库是 E:\共享\创业\01-捞鱼软件产品\AirPods小助手（2026-11-25 由 BluetoothDeviceConnector 改名，GitHub 仓库为 lyzbcy/AirPods-Windows）；E:\github\BluetoothDeviceConnector 为历史副本。Windows 与 Mac 不要同时改同一文件。Mac 开工前拉取、提交后推送并通知另一端同步。
+- 各设备安装入口可不同。Windows 先核对运行进程的可执行文件路径，再用同目录清单、exe 哈希及启动日志确认；不要从共享目录的 dist\AirPodsBuddy.exe 推断实际版本。
+- Windows 构建工具与命令见 docs/02-架构与原理.md；沙箱 shell 直接启动应用可能带受限令牌，用户侧启动需经 explorer.exe <path> 或由用户启动。构建 bat 保持 CRLF 与纯 ASCII；本机安全软件可能拦写/删脚本，先核对 Git 状态。
+- 用户反馈日志与企业微信缓存读取规则在根 SKILL.md；项目记录只写脱敏摘要，原始日志保留在受控本机。
+
+
+正式版源码按 Release 的精确 tag 核对，不用当前开发工作树重打旧正式资产。最新状态以 docs/roadmap.md 顶部为准。
+
+
+————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+
+# 2026.11.25大更新
+1. 目前没有遵守「E:\共享\tools\软件开发」规范 尤其是logo美化没有遵守好
+2. 需要排查并修复bug
+3. 尝试攻破历史遗留问题
+4. 学习竞品，打败竞品，巩固我们自己的生态位
+目前「E:\共享\创业\01-捞鱼软件产品\AirPods小助手」里面有很多临时文件，请你清理，比如「E:\共享\创业\01-捞鱼软件产品\AirPods小助手\修复耳机无声.bat」「E:\共享\创业\01-捞鱼软件产品\AirPods小助手\诊断模式.bat」这都没用了呀
+
+
+
+各种问题你都可以去社区或者github上看看有没有别人已经做到的成功的案例，学习他们的经验，可以优先复用
+## 进度管理
+进度和 todolist 统一写在 docs/roadmap.md，及时更新；历史回执与维护记录在 reference/
+
+## 历史遗留问题
+### 使用airpods麦克风后不稳定并且会进入电话音质
+麦克风如果选择了airpods麦克风的话，耳机连接容易很不稳定 容易掉
+并且如果我和别人打电话的话，开始麦克风收音后，音质一下子就会变得特别特别差，因为走了电话音质通道，但是不应该是这样的，我用mac打电话就能声音正常呀
+
+
+### 无法做到切换降噪/通透/自适应
+现在甚至好像最新版的固件都支持自己定制调节降噪-通透之间的程度
+
+我看我们的竞品就能做到这个功能，我也要做到呢
+
+当实现了降噪/通透/自适应 功能后，在支持的设备的详情页就要有快捷操作按钮了
+
+## 学习竞品与打败竞品
+网上比较火的airpods-win连接方案都是我们的竞品
+甚至有些收费软件，我们需要攻破他们的技术壁垒
+他们能做的，我们也要能做
+同时我也必须找到我自己的生态位，让软件更多的推广出去，获得更多的用户
+
+我发现存在已有微软签名的 usbip-win2，我们可以直接把这个驱动拿过来吧，是否需要联系开发者或者在我们的某一个致谢声明里面提一下呢
+通过这个驱动，我们可以实现通透/降噪模式的切换，占用airpods麦克风后依旧保持高品质音频（也就是我们的俩个历史遗留问题）
+
+## 注意事项
+需要你遵守「E:\共享\tools\软件开发\软件组件\软件对应开发 skill.md」的要求
+### 及时回读「E:\共享\创业\01-捞鱼软件产品\AirPods小助手\AGENTS.md」
+由于你一边开发 我会一边改这个文档 所以你要及时回读 不要错过关键信息
+
+### 开发结束后记得更新捞鱼软件中心的对应软件
+由于我们涉及到了logo的替换，所以更新完成后，捞鱼软件中心还有https://help.wshoto.com/resource/5ea68b60e5b24df78ddce46cf1614671/27da304c.html 也需要配合去更新
+（这俩地方的下载链接应该都是配置的最新版本的下载链接 所以我们发版后 用户点击下载应该能自动下载到最新版本）
+
+并且这个airpods小助手的介绍页，readme也要及时更新哦
+
+## 小精灵动画不流畅
+小精灵的帧数太少了 而且很多动作可能和想表达的意思没有关系
+需要你根据目前「E:\共享\星星布丁\星星布丁live2D」「E:\共享\星星布丁\微信表情包」的规范，用7*7网格生成合适而细腻的帧图，比如连接耳机应该从口袋里掏出一个头戴式耳机戴头上啊
+然后这些动作都可以回流到「E:\共享\星星布丁\星星布丁live2D」说不定可以复用
+
+小精灵千万记得要做好中心定位，不然容易动画不稳定，狂抖啊
+
+而且小精灵建议不要出现静止的情况，你可以做一些等待的待机动画，前后连接都要连贯顺畅
+
+连接成功也需要有小精灵的对应动画哦
+## 前端优化
+前端风格需要黄色与米白色作为主色调
+多用毛玻璃质感与「E:\共享\创业\03-内容与运营\软件宣传视频」中的remotion效果
+各种组件都要优先用remotion效果 高级一点的效果
+各种小图标都要找合适的，比如现在airpods和头戴式耳机的小图标就不好看 很劣质
+
+hover，右击底部小图标的这些弹窗也要注意组件优美
+甚至缩小/关闭按钮 都应该做成手绘风 好看一点
+
+### 功能树有点杂乱了
+由于增量更新了很多内容，目前功能树优先杂乱，可能不够用户友好
+
+### 前端的美学
+需要结合airpods的理念，也许我们可以做成airpods开盒这种动画演出
+左边可以放一排目前可以连接的设备，中间只放一个连接此设备的按钮即可，点击后有3D的那种开盒效果，展示出详情功能页
+
+为了美丽，我建议你先出设计稿，用生图模型出设计稿
+然后我审核通过后，去完美还原设计稿就行
+
+# 对电脑友好一点
+遵守「E:\共享\tools\软件开发\对 电脑&我 好一点」规范哦
+
+## 对action好一点
+发版优先本机构建，不走action自动构建
+
+# 帮助我做得越来越好
+你的所有的成功经验都应该记录到doc中，蒸馏到skill中，下次我们就可以做得越来越好

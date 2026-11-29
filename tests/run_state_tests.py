@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 source=(ROOT/'airpods_buddy.ahk').read_text(encoding='utf-8-sig')
 # The background-job library is read as well, for the progress forwarding it owns.
 source+=(ROOT/'lib/BackgroundJobs.ahk').read_text(encoding='utf-8-sig')
-names=['DoAction','BeginDeviceOp','OpCurrent','SetOpState','CanRoute','ProbeDeviceRender','StateProbeCurrent','FindDevByName','ValidEndpointId','AtomicWriteText','SavePriority','LoadPriority','SettingRead','SettingWrite','MicPreferenceSet','MicModeGet','MicModeSet','Join','SortDevices','DevLess','DeviceSortKey','IsAppleDevice','DeviceAudioState','DeviceProgressJson','BuildDevicesJson','StartLinkVerify','StartDownVerify','DeviceKey','DeviceLabel','JsonStr','FinishBluetoothAction','DaysSince','ValidBridgeArgs','AutostartEnabled','AutostartSet','WatchAudioRoutes','FinishWPodsSetup','JobProgressJson']
+names=['DoAction','BeginDeviceOp','OpCurrent','SetOpState','CanRoute','ProbeDeviceRender','StateProbeCurrent','FindDevByName','ValidEndpointId','AtomicWriteText','SavePriority','LoadPriority','SettingRead','SettingWrite','MicPreferenceSet','MicModeGet','MicModeSet','Join','SortDevices','DevLess','DeviceSortKey','IsAppleDevice','DeviceAudioState','DeviceProgressJson','BuildDevicesJson','StartLinkVerify','StartDownVerify','DeviceKey','DeviceLabel','JsonStr','FinishBluetoothAction','DaysSince','ValidBridgeArgs','AutostartEnabled','AutostartSet','WatchAudioRoutes','JobProgressJson']
 body=r'''
 #Requires AutoHotkey v2.0
 #SingleInstance Off
@@ -108,9 +108,6 @@ routeQueryFailed := false
 deviceOps["A"].captureId := "{0.0.1.00000000}.{BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB}"
 captureUseResult := 1, calls := probeCalls
 Check("active_capture_does_not_open_playback_stream", DeviceAudioState("A", true) = "call_active" && probeCalls = calls && deviceOps["A"].state = "ready")
-deviceOps["A"].stereoCall := true
-Check("active_stereo_capture_truthful_specific_state", DeviceAudioState("A", true) = "stereo_call_active" && probeCalls = calls)
-deviceOps["A"].stereoCall := false
 captureUseResult := -1
 Check("unknown_capture_is_not_reported_as_call_or_audio_failure", DeviceAudioState("A", true) = "call_unverified" && deviceOps["A"].state = "ready")
 captureUseResult := 0, deviceOps["A"].captureId := ""
@@ -164,8 +161,8 @@ Check("bridge_accepts_no_url_update", ValidBridgeArgs("doupdate", ["doupdate","1
 Check("bridge_rejects_invalid_boolean", !ValidBridgeArgs("setmicswitch", ["setmicswitch","1","yes"]))
 Check("bridge_rejects_unknown_command", !ValidBridgeArgs("exec", ["exec","1","calc.exe"]))
 Check("advanced_bridge_accepts_only_fixed_no_argument_action", ValidBridgeArgs("openadvanced", ["openadvanced","1",""]) && !ValidBridgeArgs("openadvanced", ["openadvanced","1","arbitrary.exe"]))
-Check("mic_mode_bridge_only_accepts_fixed_choices", ValidBridgeArgs("getmicmode", ["getmicmode","1",""]) && ValidBridgeArgs("setmicmode", ["setmicmode","1","stereo"]) && !ValidBridgeArgs("setmicmode", ["setmicmode","1","unknown"]))
-Check("wpods_guide_only_fixed_read_and_link", ValidBridgeArgs("getwpodsstatus", ["getwpodsstatus","1",""]) && ValidBridgeArgs("openwpodsguide", ["openwpodsguide","1",""]) && ValidBridgeArgs("openwpodsdownload", ["openwpodsdownload","1",""]) && !ValidBridgeArgs("openwpodsdownload", ["openwpodsdownload","1","evil"]) && !ValidBridgeArgs("openwpodsguide", ["openwpodsguide","1","other"]))
+Check("mic_mode_bridge_only_accepts_fixed_choices", ValidBridgeArgs("getmicmode", ["getmicmode","1",""]) && ValidBridgeArgs("setmicmode", ["setmicmode","1","computer"]) && ValidBridgeArgs("setmicmode", ["setmicmode","1","airpods"]) && !ValidBridgeArgs("setmicmode", ["setmicmode","1","unknown"]))
+Check("retired_wpods_guide_commands_rejected", !ValidBridgeArgs("getwpodsstatus", ["getwpodsstatus","1",""]) && !ValidBridgeArgs("openwpodsguide", ["openwpodsguide","1",""]) && !ValidBridgeArgs("openwpodsdownload", ["openwpodsdownload","1",""]))
 Check("advanced_status_read_only_bridge_accepts_no_argument", ValidBridgeArgs("advancedstatus", ["advancedstatus","1",""]))
 Check("usbip_status_and_radio_menu_cross_the_real_bridge_without_arguments", ValidBridgeArgs("usbipstatus", ["usbipstatus","1",""]) && ValidBridgeArgs("radiomenustatus", ["radiomenustatus","1",""]) && ValidBridgeArgs("radiomenu", ["radiomenu","1",""]) && !ValidBridgeArgs("radiomenu", ["radiomenu","1","anc"]))
 Check("embedded_radio_bridge_only_accepts_one_device_key", ValidBridgeArgs("startembeddedradio", ["startembeddedradio","1","001122334455"]) && !ValidBridgeArgs("startembeddedradio", ["startembeddedradio","1","fake.exe"]) && !ValidBridgeArgs("startembeddedradio", ["startembeddedradio","1","001122334455","fake.exe"]))
@@ -173,14 +170,11 @@ Check("embedded_radio_stop_bridge_has_no_arguments", ValidBridgeArgs("stopembedd
 Check("driver_recovery_check_bridge_has_no_arguments", ValidBridgeArgs("confirmradiorecovery", ["confirmradiorecovery","1",""]) && !ValidBridgeArgs("confirmradiorecovery", ["confirmradiorecovery","1","other"]))
 Check("window_shape_accepts_only_three_named_modes", ValidBridgeArgs("windowshape", ["windowshape","1","closed"]) && ValidBridgeArgs("windowshape", ["windowshape","1","open"]) && ValidBridgeArgs("windowshape", ["windowshape","1","modal"]) && !ValidBridgeArgs("windowshape", ["windowshape","1","0-0 W99999 H99999"]))
 Check("lid_clip_accepts_only_a_bounded_integer_top", ValidBridgeArgs("windowshape", ["windowshape","1","lid0"]) && ValidBridgeArgs("windowshape", ["windowshape","1","lid108"]) && !ValidBridgeArgs("windowshape", ["windowshape","1","lid109"]) && !ValidBridgeArgs("windowshape", ["windowshape","1","lid-5"]) && !ValidBridgeArgs("windowshape", ["windowshape","1","lid5x"]))
-Check("setup_bridge_takes_no_arguments_at_all", ValidBridgeArgs("wpodssetup", ["wpodssetup","1",""]) && ValidBridgeArgs("wpodssetupcancel", ["wpodssetupcancel","1",""]) && !ValidBridgeArgs("wpodssetup", ["wpodssetup","1","https://evil.invalid/a.exe"]) && !ValidBridgeArgs("wpodssetupcancel", ["wpodssetupcancel","1","x"]))
+Check("retired_stereo_mode_bridge_rejected", !ValidBridgeArgs("setmicmode", ["setmicmode","1","stereo"]))
+Check("retired_wpods_install_commands_rejected", !ValidBridgeArgs("wpodssetup", ["wpodssetup","1",""]) && !ValidBridgeArgs("wpodssetupcancel", ["wpodssetupcancel","1",""]) && !ValidBridgeArgs("setwpodsstereomic", ["setwpodsstereomic","1","1"]))
 Check("job_progress_forwards_only_fixed_keys_and_tokens", JobProgressJson("phase=install`ndetail=installer`nservice=running`nelapsed=42`ncmd=calc.exe`nbytes=abc`n") = '{"phase":"install","detail":"installer","service":"running","elapsed":42}')
 Check("job_progress_cannot_carry_script", JobProgressJson("phase=download`nline=`");alert(1)`n") = '{"phase":"download"}')
-wpodsSetupBusy := true, wpodsSetupJob := 1
-FinishWPodsSetup(Map("status","fail","phase","download","code","hash","error","C:\Users\someone\private"), 0)
-Check("setup_result_event_carries_tokens_only_and_clears_busy", lastEventData = '{"status":"fail","phase":"download","code":"hash"}' && !wpodsSetupBusy && wpodsSetupJob = 0 && routeEvents[routeEvents.Length] = "setupdone")
-FinishWPodsSetup(Map("status","not a status","phase","x y","code",";drop table"), 0)
-Check("setup_result_event_rejects_odd_values", lastEventData = '{"status":"fail"}')
+
 
 Check("bridge_address_not_name", ValidBridgeArgs("connect", ["connect","1","001122334455"]) && !ValidBridgeArgs("connect", ["connect","1","Same"]))
 Check("invalid_date_falls_back", DaysSince("garbage") = 999 && DaysSince("20261399999999") = 999)
@@ -219,7 +213,8 @@ Check("explicit_mic_on_arms_once", MicPreferenceSet("1") && SettingRead("auto_mi
 Check("idempotent_mic_on_keeps_pending", MicPreferenceSet("1") && SettingRead("mic_restore_pending", "") = "1")
 Check("invalid_mic_preference_rejected", !MicPreferenceSet("yes") && SettingRead("mic_restore_pending", "") = "1")
 Check("unified_mode_rejects_unavailable_stereo", !MicModeSet("stereo", () => "absent") && MicModeGet() = "airpods")
-Check("unified_stereo_mode_atomic_and_no_legacy_migration", MicModeSet("stereo", () => "running") && MicModeGet() = "stereo" && SettingRead("auto_mic_switch", "") = "1" && SettingRead("wpods_stereo_mic", "") = "1" && SettingRead("mic_restore_pending", "") = "0")
+Check("legacy_stereo_selection_rejected_even_when_third_party_is_running", !MicModeSet("stereo", () => "running") && MicModeGet() = "airpods")
+Check("legacy_preference_visible_but_not_selected", MicPreferenceSet("1", "1") && MicModeGet() = "legacy" && SettingRead("mic_restore_pending", "") = "0")
 Check("unified_standard_mode_explicitly_arms_migration", MicModeSet("airpods") && MicModeGet() = "airpods" && SettingRead("wpods_stereo_mic", "") = "0" && SettingRead("mic_restore_pending", "") = "1")
 Check("unified_computer_mode_clears_both_preferences", MicModeSet("computer") && MicModeGet() = "computer" && SettingRead("wpods_stereo_mic", "") = "0" && SettingRead("mic_restore_pending", "") = "0")
 MicPreferenceSet("1")
@@ -363,3 +358,4 @@ path=ROOT/'verification/2026-09-26-all/state-tests.ahk';path.parent.mkdir(parent
 run=subprocess.run([str(ROOT/'tools/ahk_v2_portable/AutoHotkey64.exe'),'/ErrorStdOut=UTF-8',str(path)],capture_output=True,timeout=15)
 output=(run.stdout+run.stderr).decode('utf-8-sig',errors='replace');print(output,end='')
 path.with_suffix('.txt').write_text(output,encoding='utf-8');raise SystemExit(run.returncode)
+

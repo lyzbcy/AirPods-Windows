@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Request)
+param([Parameter(Mandatory)][string]$Request)
 $ErrorActionPreference='Stop'
 $r=Get-Content -LiteralPath $Request -Raw -Encoding UTF8 | ConvertFrom-Json
 $a=$r.args
@@ -8,6 +8,27 @@ function Send-Webhook([string]$Url,[string]$Json) {
     $response=Invoke-RestMethod -Uri $Url -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($Json)) -TimeoutSec 15
     if (!$response.PSObject.Properties['errcode'] -or [int]$response.errcode -ne 0) { throw ('Business response rejected: '+$response.errcode) }
     return $response
+}
+# Production relay is fixed; no destination supplied by UI or user content.
+function Send-Relay([string]$Url,$PayloadArgs,[bool]$WantFile) {
+    if ($Url -cne 'https://111.231.25.152:8443/airpods-feedback/feedback') { throw 'Invalid relay endpoint' }
+    $request=@{content=[string]$PayloadArgs.payload.markdown.content}
+    $missing=$false
+    if ($WantFile) {
+        try {
+            if (!$PayloadArgs.logPath -or !(Test-Path -LiteralPath $PayloadArgs.logPath -PathType Leaf)) { throw 'No log attachment' }
+            $request.attachment=[IO.File]::ReadAllText($PayloadArgs.logPath,[Text.Encoding]::UTF8)+"`r`n"+(Get-AdapterTimeoutSummary)+"`r`n"
+            if ([Text.Encoding]::UTF8.GetByteCount($request.attachment) -gt 131072) { $request.Remove('attachment'); $missing=$true }
+        } catch { $request.Remove('attachment'); $missing=$true }
+    }
+    $json=$request | ConvertTo-Json -Depth 4 -Compress
+    $bytes=[Text.Encoding]::UTF8.GetBytes($json)
+    if ($bytes.Length -gt 262144) { $request.Remove('attachment'); $missing=$true; $bytes=[Text.Encoding]::UTF8.GetBytes(($request|ConvertTo-Json -Depth 4 -Compress)) }
+    [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+    $reply=Invoke-RestMethod -Uri $Url -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 45 -MaximumRedirection 0
+    if ($reply.status -notin 'ok','nofile') { throw 'Relay did not confirm delivery' }
+    if ($missing -and $reply.status -eq 'ok') { return 'nofile' }
+    return [string]$reply.status
 }
 # Only run for explicitly consented issue attachments. Never read Message,
 # Properties, machine name, event XML or other event providers.
@@ -49,10 +70,12 @@ try {
             $result.candidate=$exe; $result.hash=(Get-FileHash -LiteralPath $exe).Hash; $result.status='ready'
         }
         'feedback' {
+            if ($a.relay) { $result.status=Send-Relay $a.relay $a $false; break }
             $null=Send-Webhook $a.webhook ($a.payload | ConvertTo-Json -Compress -Depth 8)
             $result.status='ok'
         }
         'issue' {
+            if ($a.relay) { $result.status=Send-Relay $a.relay $a ([bool]$a.wantFile); break }
             $null=Send-Webhook $a.webhook ($a.payload | ConvertTo-Json -Compress -Depth 8)
             $result.status='ok'
             if ($a.wantFile) {
@@ -92,17 +115,9 @@ try {
             $result.recovery = Get-UsbIpRecoveryRecordState
             $result.status = 'ok'
         }
-        'wpodssetup' {
-            # Release, download lines, size and hash are pinned inside the module; the request
-            # supplies nothing but this job's private folder for the progress file.
-            Import-Module (Join-Path $PSScriptRoot 'WPodsSetup.psm1') -Force
-            $setup=Invoke-WPodsSetup -ProgressFile (Join-Path (Split-Path $Request) 'progress.txt')
-            $result.status=$setup.Status
-            foreach($key in 'phase','code','exit','service'){ if($setup.ContainsKey($key) -and $null -ne $setup[$key]){ $result[$key]=$setup[$key] } }
-        }
         default { throw 'Unknown worker task' }
     }
-} catch { $result.status='fail';$result.error=$_.Exception.Message.Replace("`r",' ').Replace("`n",' ') }
+} catch { $result.status='fail'; if ($r.kind -in 'feedback','issue') { $result.error='Feedback transport failed' } else { $result.error=$_.Exception.Message.Replace("`r",' ').Replace("`n",' ') } }
 finally {
     $lines=@($result.GetEnumerator() | ForEach-Object { $_.Key+'='+[string]$_.Value })
     [IO.File]::WriteAllLines($r.result+'.tmp',$lines,(New-Object Text.UTF8Encoding $false))

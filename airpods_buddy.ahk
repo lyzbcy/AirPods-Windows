@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 #SingleInstance Force
 Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行（开机自启依赖此行为）
 
@@ -9,7 +9,6 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 ; =====================================================================
 #Include lib\WebView2\WebView2.ahk
 #Include lib\AudioRouting.ahk
-#Include lib\WPodsStereoCapture.ahk
 #Include lib\BackgroundJobs.ahk
 #Include lib\Diagnostics.ahk
 #Include lib\AgentHelp.ahk
@@ -19,7 +18,8 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\PetDesktopMotion.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.73"
+APP_VERSION   := "1.9.77"
+FEEDBACK_RELAY := "https://111.231.25.152:8443/airpods-feedback/feedback"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -35,8 +35,6 @@ backgroundJobs := []
 OnExit(StopBackgroundJobs)
 updateBusy := false
 feedbackBusy := false
-wpodsSetupBusy := false   ; one WPods setup job at a time; the page only says start or cancel
-wpodsSetupJob := 0
 ownedMicRoute := OwnedCaptureRoute()
 audioProfile := "a2dp-hfp"
 maxRetries := 10
@@ -285,8 +283,6 @@ EnsureResources() {
             FileInstall "scripts\update-swap.ps1", appRoot "\update-swap.ps1", 1
         if !FileExist(appRoot "\UsbIpSetup.psm1")
             FileInstall "scripts\UsbIpSetup.psm1", appRoot "\UsbIpSetup.psm1", 1
-        if !FileExist(appRoot "\WPodsSetup.psm1")
-            FileInstall "scripts\WPodsSetup.psm1", appRoot "\WPodsSetup.psm1", 1
         return true
     } catch as e {
         LogMsg("resource recovery failed: " e.Message, "ERROR")
@@ -1395,7 +1391,7 @@ TruncateUtf8(s, maxBytes) {
         if (StrPut(s, "UTF-8") - 1 <= maxBytes)
             break
     }
-    return s
+    return (StrPut(s, "UTF-8") - 1 <= maxBytes) ? s : ""
 }
 
 
@@ -1623,7 +1619,7 @@ MicPreferenceSet(value, stereo?) {
 MicModeGet() {
     if SettingRead("auto_mic_switch", "0") != "1"
         return "computer"
-    return SettingRead("wpods_stereo_mic", "0") = "1" ? "stereo" : "airpods"
+    return SettingRead("wpods_stereo_mic", "0") = "1" ? "legacy" : "airpods"
 }
 
 MicModeSet(mode, statusReader?) {
@@ -1631,15 +1627,8 @@ MicModeSet(mode, statusReader?) {
         return MicPreferenceSet("0", "0")
     if mode = "airpods"
         return MicPreferenceSet("1", "0")
-    if (mode != "stereo")
-        return false
-    if IsSet(statusReader)
-        state := statusReader.Call()
-    else
-        state := WPodsGuideStatus()
-    if state != "running"
-        return false
-    return MicPreferenceSet("1", "1")
+    ; The standalone high quality recorder is not yet verified. No legacy installer or routing.
+    return false
 }
 
 ; ------------------------- USB/IP 驱动 ------------------------------
@@ -1669,69 +1658,11 @@ StartUsbIpSetup(id) {
     Reply(id, JsonStr("started"))
 }
 
-; ------------------------- WPods 一键安装 ----------------------------
-; The page only says "start" or "cancel". Package details live in scripts/WPodsSetup.psm1.
-StartWPodsSetup(id) {
-    global wpodsSetupBusy, wpodsSetupJob, backgroundJobs
-    if wpodsSetupBusy {
-        Reply(id, JsonStr("busy"))
-        return
-    }
-    if WPodsGuideStatus() = "unsupported" {
-        Reply(id, JsonStr("unsupported"))
-        return
-    }
-    wpodsSetupBusy := true
-    ; Download plus a user-driven installer can legitimately take many minutes.
-    if !StartBackgroundJob("wpodssetup", "{}", (result, job) => FinishWPodsSetup(result, job), 45*60*1000, "progress.txt") {
-        wpodsSetupBusy := false
-        Reply(id, JsonStr("failed"))
-        return
-    }
-    wpodsSetupJob := backgroundJobs[backgroundJobs.Length]
-    LogMsg("wpods setup job started")
-    Reply(id, JsonStr("started"))
-}
-
-FinishWPodsSetup(result, job) {
-    global wpodsSetupBusy, wpodsSetupJob
-    wpodsSetupBusy := false
-    wpodsSetupJob := 0
-    status := result.Get("status", "fail")
-    ; Only fixed tokens are logged or forwarded, never the worker's free-text error.
-    payload := '{"status":' JsonStr(RegExMatch(status, "^[a-z]{1,12}$") ? status : "fail")
-    for key in ["phase", "code"] {
-        if result.Has(key) && RegExMatch(result[key], "^[a-z]{1,12}$")
-            payload .= "," JsonStr(key) ":" JsonStr(result[key])
-    }
-    payload .= "}"
-    LogMsg("wpods setup finished status=" status " phase=" result.Get("phase", "none") " code=" result.Get("code", "none"))
-    PushEvent("setupdone", payload)
-}
-
-; Only the download can be cancelled from here. Once the official installer has been
-; launched it owns its own window, and the page stops offering the cancel button.
-CancelWPodsSetup() {
-    global wpodsSetupBusy, wpodsSetupJob
-    job := wpodsSetupJob
-    if !IsObject(job) || !job.handle || !InStr(job.progressSeen, "phase=download")
-        return false
-    job.cancelled := true
-    DllCall("TerminateProcess", "ptr", job.handle, "uint", 125)
-    DllCall("WaitForSingleObject", "ptr", job.handle, "uint", 1000)
-    CleanupBackgroundJob(job)
-    wpodsSetupBusy := false
-    wpodsSetupJob := 0
-    LogMsg("wpods setup cancelled by user")
-    return true
-}
-
-
 ; Per-device tasks retain cancellation across link/audio/microphone phases.
 BeginDeviceOp(name, action) {
     global deviceOps, operationSerial, routeOwner, actionEpoch
     gen := ++operationSerial
-    deviceOps[name] := {gen: gen, action: action, state: action, started: A_TickCount, phaseStarted: A_TickCount, backend: "", container: "", renderId: "", captureId: "", targetEndpoints: "", address: "", micRequested: false, stereoCall: false, micRestore: false, preferHfp: false, connectStrategy: "", retryCount: 0, retryEpoch: actionEpoch, probeId: "", probeAt: -1, probeStatus: "unknown", probeReason: ""}
+    deviceOps[name] := {gen: gen, action: action, state: action, started: A_TickCount, phaseStarted: A_TickCount, backend: "", container: "", renderId: "", captureId: "", targetEndpoints: "", address: "", micRequested: false, micRestore: false, preferHfp: false, connectStrategy: "", retryCount: 0, retryEpoch: actionEpoch, probeId: "", probeAt: -1, probeStatus: "unknown", probeReason: ""}
     if (action = "connect")
         routeOwner := gen
     return gen
@@ -1906,13 +1837,16 @@ ReleaseOwnedMicRoute() {
 }
 
 MicSwitchTo(name, gen) {
-    if (SettingRead("auto_mic_switch", "0") = "1")
-        MicSwitchTick(name, 4, gen)
+    MicSwitchTick(name, 4, gen)
 }
 
 MicSwitchTick(name, left, gen) {
     global deviceOps
-    if (!CanRoute(name, gen) || SettingRead("auto_mic_switch", "0") != "1")
+    ; A legacy preference never selects a capture device. The explicit ordinary
+    ; microphone choice has to belong to the current connection generation.
+    if (!CanRoute(name, gen) || !deviceOps[name].micRequested
+        || SettingRead("auto_mic_switch", "0") != "1"
+        || SettingRead("wpods_stereo_mic", "0") = "1")
         return
     linkState := GetLinkState(name)
     if linkState != 1 {
@@ -1923,35 +1857,19 @@ MicSwitchTick(name, left, gen) {
         return
     }
     op := deviceOps[name]
-    ; Preserve the mode selected at connect start. A new preference applies next connect.
-    if (op.stereoCall != (SettingRead("wpods_stereo_mic", "0") = "1"))
-        return
-    ep := op.stereoCall ? ResolveWPodsStereoCapture(op.address) : op.captureId
+    ep := op.captureId
     if !CanRoute(name, gen)
         return
-    if op.stereoCall {
-        op.captureId := ep
-        if ep = "" {
-            if left > 1
-                SetTimer(() => MicSwitchTick(name, left - 1, gen), -2000)
-            else {
-                LogMsg("stereo mic selection unavailable; defaults unchanged", "WARN")
-                PushEvent("toast", JsonStr("未找到这副耳机的 WPods 立体声麦克风；保留原麦，不切免提"))
-            }
-            return
-        }
-    }
     if (ep = "") {
         LogMsg("mic route unavailable: target capture endpoint missing '" name "'", "WARN")
         PushEvent("toast", JsonStr("耳机已连接，但 Windows 没有提供这副耳机的麦克风；原默认麦克风保持不变"))
         return
     }
     global ownedMicRoute
-    if ownedMicRoute.Switch(ep, , () => CanRoute(name, gen) && SettingRead("auto_mic_switch", "0") = "1"
-        && (op.stereoCall = (SettingRead("wpods_stereo_mic", "0") = "1"))
-        && (!op.stereoCall || WPodsStereoServiceState() = "running")) {
-        LogMsg(op.stereoCall ? "stereo mic default routes verified; acoustic result not observed" : "mic route verified (roles 0/1/2): '" name "'")
-        PushEvent("toast", JsonStr(op.stereoCall ? "已选 WPods 立体声麦克风，请在通话里确认" : "麦克风默认设备已确认切到耳机"))
+    if ownedMicRoute.Switch(ep, , () => CanRoute(name, gen) && deviceOps[name].micRequested
+        && SettingRead("auto_mic_switch", "0") = "1" && SettingRead("wpods_stereo_mic", "0") != "1") {
+        LogMsg("mic route verified (roles 0/1/2): '" name "'")
+        PushEvent("toast", JsonStr("麦克风默认设备已确认切到耳机"))
         return
     }
     if (left > 1)
@@ -2075,18 +1993,13 @@ WebMessageHandler(core, args) {
         case "setmicswitch":      Reply(id, MicPreferenceSet(arg1) ? "true" : "false")
         case "getmicmode":        Reply(id, JsonStr(MicModeGet()))
         case "setmicmode":        Reply(id, MicModeSet(arg1) ? "true" : "false")
-        case "getwpodsstatus":    Reply(id, JsonStr(WPodsGuideStatus()))
-        case "openwpodsdownload": Reply(id, OpenApprovedUrl("https://github.com/FPNDev/wpods/releases/tag/v0.4.4") ? "true" : "false")
-        case "openwpodsguide":    Reply(id, OpenApprovedUrl("https://github.com/FPNDev/wpods") ? "true" : "false")
+
         case "usbipavailable":    Reply(id, A_IsCompiled && DllCall("FindResourceW", "ptr", 0, "str", "AIRPODS_USBIP_0981_X64", "ptr", 10, "ptr") ? "true" : "false")
         case "usbipsetup":        StartUsbIpSetup(id)
         case "usbipstatus":
             if !StartBackgroundJob("usbipstatus", "{}", (result, job) => ReplyUsbIpStatus(id, result), 5000)
                 ReplyUsbIpStatus(id, Map())
-        case "wpodssetup":        StartWPodsSetup(id)
-        case "wpodssetupcancel":  Reply(id, CancelWPodsSetup() ? "true" : "false")
-        case "getwpodsstereomic": Reply(id, JsonStr(SettingRead("wpods_stereo_mic", "0")))
-        case "setwpodsstereomic": Reply(id, SettingWrite("wpods_stereo_mic", arg1) ? "true" : "false")
+
         case "getrescue":         Reply(id, JsonStr("0"))
         case "setrescue":         Reply(id, "false")
         case "sendfeedback":      SendFeedbackAsync(id, arg1)
@@ -2308,13 +2221,12 @@ DoAction(name, action, fromBatch := false, reconnecting := false) {
     try {
         SetTrayLoading(true)
         deviceOps[name].address := Format("{:012X}", NumGet(dev.info, 8, "uint64"))
-        deviceOps[name].micRequested := SettingRead("auto_mic_switch", "0") = "1"
-        deviceOps[name].preferHfp := action = "connect" && !deviceOps[name].micRequested && dev.HasOwnProp("name") && InStr(StrLower(dev.name), "airpods") != 0
-        deviceOps[name].stereoCall := action = "connect" && deviceOps[name].micRequested && SettingRead("wpods_stereo_mic", "0") = "1"
-        deviceOps[name].micRestore := action = "connect" && !deviceOps[name].stereoCall && deviceOps[name].micRequested && SettingRead("mic_restore_pending", "0") = "1"
+        deviceOps[name].micRequested := SettingRead("auto_mic_switch", "0") = "1" && SettingRead("wpods_stereo_mic", "0") != "1"
+        deviceOps[name].preferHfp := action = "connect" && !deviceOps[name].micRequested && SettingRead("wpods_stereo_mic", "0") != "1" && dev.HasOwnProp("name") && InStr(StrLower(dev.name), "airpods") != 0
+        deviceOps[name].micRestore := action = "connect" && deviceOps[name].micRequested && SettingRead("mic_restore_pending", "0") = "1"
         if (deviceOps[name].micRestore && !SettingWrite("mic_restore_pending", "0"))
             throw Error("Cannot persist one-time microphone migration receipt")
-        payload := '{"address":' JsonStr(deviceOps[name].address) ',"action":' JsonStr(action) ',"mic":' (deviceOps[name].micRequested && !deviceOps[name].stereoCall ? "true" : "false") ',"micRestore":' (deviceOps[name].micRestore ? "true" : "false") ',"preferHfp":' (deviceOps[name].preferHfp ? "true" : "false") '}'
+        payload := '{"address":' JsonStr(deviceOps[name].address) ',"action":' JsonStr(action) ',"mic":' (deviceOps[name].micRequested ? "true" : "false") ',"micRestore":' (deviceOps[name].micRestore ? "true" : "false") ',"preferHfp":' (deviceOps[name].preferHfp ? "true" : "false") '}'
         if !StartBackgroundJob("bluetooth", payload, (result, job) => FinishBluetoothAction(name, action, gen, result), 30000)
             throw Error("Bluetooth worker launch failed")
         try {
@@ -2425,7 +2337,8 @@ TryKsConnectRetry(name, gen, epoch) {
     ; Use the other compatible route after a failed HFP bootstrap; never
     ; auto-route microphone or send more than the existing one retry.
     preferHfp := linkState = 0 && op.preferHfp && op.connectStrategy != "hfp-link"
-    payload := '{"address":' JsonStr(op.address) ',"action":"connect","mic":' (op.micRequested && !op.stereoCall ? "true" : "false") ',"preferHfp":' (preferHfp ? "true" : "false") '}'
+    useMic := op.micRequested && SettingRead("auto_mic_switch", "0") = "1" && SettingRead("wpods_stereo_mic", "0") != "1"
+    payload := '{"address":' JsonStr(op.address) ',"action":"connect","mic":' (useMic ? "true" : "false") ',"preferHfp":' (preferHfp ? "true" : "false") '}'
     if !StartBackgroundJob("bluetooth", payload, (result, job) => FinishKsConnectRetry(name, gen, epoch, result), 30000) {
         busy := false
         SetTrayLoading(false)
@@ -2750,7 +2663,7 @@ DeviceAudioState(name, connected) {
             LogMsg("voice capture state=" captureUse " playbackProbe=" (captureUse = 0 ? "allowed" : "deferred"))
         }
         if captureUse != 0
-            return captureUse = 1 ? (op.stereoCall ? "stereo_call_active" : "call_active") : "call_unverified"
+            return captureUse = 1 ? "call_active" : "call_unverified"
     }
     if (op.state = "audio_failed" && op.gen = routeOwner
         && ValidEndpointId(renderId, 0) && AudioRouteMatchesId(renderId)) {
@@ -2853,9 +2766,6 @@ FinishBluetoothAction(name, action, gen, result) {
             deviceOps[name].container := result["container"]
             deviceOps[name].renderId := result.Get("renderId", "")
             captureId := result.Get("captureId", "")
-            ; The call probe must watch the same A2DP capture endpoint as the route switch.
-            if action = "connect" && deviceOps[name].stereoCall
-                captureId := ResolveWPodsStereoCapture(deviceOps[name].address)
             if !OpCurrent(name, gen)
                 return
             deviceOps[name].captureId := ValidEndpointId(captureId, 1) ? captureId : ""
@@ -2907,7 +2817,7 @@ DaysSince(stamp) {
 }
 
 ValidBridgeArgs(cmd, parts) {
-    counts := Map("list",0,"statuspoll",0,"getversion",0,"openagent",1,"updateagent",1,"closeagent",0,"connect",1,"disconnect",1,"reconnect",1,"remove",1,"add",0,"opensound",0,"windowshape",1,"advancedstatus",0,"openadvanced",0,"winmin",0,"winclose",0,"openrelease",0,"openrepo",0,"stardone",0,"windrag",0,"winresize",0,"doupdate",0,"getautostart",0,"setautostart",1,"getmicswitch",0,"setmicswitch",1,"getmicmode",0,"setmicmode",1,"getwpodsstatus",0,"openwpodsguide",0,"openwpodsdownload",0,"usbipavailable",0,"usbipsetup",0,"wpodssetup",0,"wpodssetupcancel",0,"getwpodsstereomic",0,"setwpodsstereomic",1,"getrescue",0,"setrescue",1,"sendfeedback",1,"sendissue",4,"getfblogs",0,"getfbwebhook",0,"openurl",1,"jserror",1)
+    counts := Map("list",0,"statuspoll",0,"getversion",0,"openagent",1,"updateagent",1,"closeagent",0,"connect",1,"disconnect",1,"reconnect",1,"remove",1,"add",0,"opensound",0,"windowshape",1,"advancedstatus",0,"openadvanced",0,"winmin",0,"winclose",0,"openrelease",0,"openrepo",0,"stardone",0,"windrag",0,"winresize",0,"doupdate",0,"getautostart",0,"setautostart",1,"getmicswitch",0,"setmicswitch",1,"getmicmode",0,"setmicmode",1,"usbipavailable",0,"usbipsetup",0,"getrescue",0,"setrescue",1,"sendfeedback",1,"sendissue",4,"getfblogs",0,"getfbwebhook",0,"openurl",1,"jserror",1)
     argc := parts.Length - 2
     if (argc = 1 && parts[3] = "")
         argc := 0
@@ -2929,8 +2839,8 @@ ValidBridgeArgs(cmd, parts) {
         return parts[3] = "closed" || parts[3] = "open" || parts[3] = "modal"
             || RegExMatch(parts[3], "^lid(?:0|[1-9][0-9]?|10[0-8])$")
     if cmd = "setmicmode"
-        return parts[3] = "computer" || parts[3] = "airpods" || parts[3] = "stereo"
-    if (cmd = "setautostart" || cmd = "setmicswitch" || cmd = "setwpodsstereomic" || cmd = "setrescue")
+        return parts[3] = "computer" || parts[3] = "airpods"
+    if (cmd = "setautostart" || cmd = "setmicswitch" || cmd = "setrescue")
         return parts[3] = "0" || parts[3] = "1"
     if (cmd = "connect" || cmd = "disconnect" || cmd = "reconnect" || cmd = "remove")
         return RegExMatch(parts[3], "^[0-9A-F]{12}$") != 0
@@ -2944,7 +2854,7 @@ ValidBridgeArgs(cmd, parts) {
 }
 
 OpenApprovedUrl(url) {
-    if url != "https://github.com/FPNDev/wpods" && url != "https://github.com/FPNDev/wpods/releases/tag/v0.4.4" && !RegExMatch(url, "^https://github\.com/lyzbcy/AirPods-Windows(?:[/#?][^\s\x00-\x20\x22<>]*)?$")
+    if !RegExMatch(url, "^https://github\.com/lyzbcy/AirPods-Windows(?:[/#?][^\s\x00-\x20\x22<>]*)?$")
         return false
     try {
         Run(url)
@@ -3008,34 +2918,40 @@ MarkUpdateHealthy(core, args) {
 }
 
 SendFeedbackAsync(id, text) {
-    global APP_VERSION
+    global APP_VERSION, FEEDBACK_RELAY
     webhook := FbWebhook()
-    if webhook = "" {
+    relay := webhook = "" ? FEEDBACK_RELAY : ""
+    if webhook = "" && relay = "" {
         Reply(id, JsonStr("notconfigured"))
         return
     }
     content := "AirPodsBuddy v" APP_VERSION " 意见反馈`n" text
-    payload := '{"webhook":' JsonStr(webhook) ',"payload":{"msgtype":"markdown","markdown":{"content":' JsonStr(content) '}}}'
+    payload := '{"webhook":' JsonStr(webhook) ',"relay":' JsonStr(relay) ',"payload":{"msgtype":"markdown","markdown":{"content":' JsonStr(content) '}}}'
     SendFeedbackJob(id, "feedback", payload)
 }
 SendIssueAsync(id, types, note, flags, contact) {
-    global feedbackBusy
+    global feedbackBusy, APP_VERSION, FEEDBACK_RELAY
     if feedbackBusy {
         Reply(id, JsonStr("busy"))
         return
     }
     webhook := FbWebhook()
-    if webhook = "" {
+    relay := webhook = "" ? FEEDBACK_RELAY : ""
+    if webhook = "" && relay = "" {
         Reply(id, JsonStr("notconfigured"))
         return
     }
     wantFile := SubStr(flags, 2, 1) = "1"
     diagnostic := wantFile ? DiagnosticCollectFeedback() : ""
-    content := "问题反馈：" types "`n" note "`n联系方式：" contact
-    if wantFile
-        content .= "`n" TruncateUtf8(GatherLogTail(diagnostic), 2200)
+    content := "AirPodsBuddy v" APP_VERSION " | Windows`n" "问题反馈：" types "`n" note "`n联系方式：" contact
+    if wantFile {
+        budget := Min(2200, Max(0, 3900 - (StrPut(content, "UTF-8") - 1) - 1))
+        summary := TruncateUtf8(GatherLogTail(diagnostic), budget)
+        if summary != ""
+            content .= "`n" summary
+    }
     logPath := wantFile ? BuildIssueLogFile(diagnostic) : ""
-    payload := '{"webhook":' JsonStr(webhook) ',"payload":{"msgtype":"markdown","markdown":{"content":' JsonStr(content) '}},"wantFile":' (wantFile ? 'true' : 'false') ',"logPath":' JsonStr(logPath) '}'
+    payload := '{"webhook":' JsonStr(webhook) ',"relay":' JsonStr(relay) ',"payload":{"msgtype":"markdown","markdown":{"content":' JsonStr(content) '}},"wantFile":' (wantFile ? 'true' : 'false') ',"logPath":' JsonStr(logPath) '}'
     SendFeedbackJob(id, "issue", payload, logPath)
 }
 SendFeedbackJob(id, kind, payload, logPath := "") {

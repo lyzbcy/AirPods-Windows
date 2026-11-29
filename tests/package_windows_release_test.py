@@ -152,4 +152,25 @@ with tempfile.TemporaryDirectory(prefix='AirPodsBuddy_package_test_') as temp:
         archive.writestr('extra.txt', b'not allowed')
     check('extra_zip_entry_rejected', rejects(lambda: packager.verify_zip(tampered_zip, manifest['sha256'])))
 
+    # A release in the stand-alone driver era must not have a base-only manifest,
+    # and adding a bundle script hash alone still does not prove the PE contains it.
+    source.write_text('APP_VERSION := "1.9.74"\n', encoding='utf-8')
+    new_manifest = dict(manifest)
+    new_manifest['version'] = '1.9.74'
+    new_manifest['source'] = packager.digest(source)
+    new_manifest['inputs'] = dict(manifest['inputs'], **{'airpods_buddy.ahk': new_manifest['source']})
+    manifest_path.write_text(json.dumps(new_manifest), encoding='utf-8')
+    check('standalone_release_rejects_base_only_manifest', rejects(lambda: packager.package(build, base / 'base-only', root)))
+    bundle_script = root / packager.BUNDLE_SCRIPT
+    shutil.copyfile(ROOT / packager.BUNDLE_SCRIPT, bundle_script)
+    new_manifest['inputs'][packager.BUNDLE_SCRIPT] = packager.digest(bundle_script)
+    manifest_path.write_text(json.dumps(new_manifest), encoding='utf-8')
+    check('standalone_release_requires_bundle_receipt', rejects(lambda: packager.package(build, base / 'no-bundle-receipt', root))
+          and not (base / 'no-bundle-receipt').exists())
+    (build / 'bundled').mkdir()
+    receipt = {'experimentSha256': manifest['sha256'].lower(), 'embeddedResources': {}}
+    (build / 'bundled/bundle-receipt.json').write_text(json.dumps(receipt), encoding='utf-8')
+    check('standalone_release_rejects_missing_pinned_resources', rejects(lambda: packager.package(build, base / 'fake-receipt', root))
+          and not (base / 'fake-receipt').exists())
+
 print(f'RESULT failures=0 tests={passes}')

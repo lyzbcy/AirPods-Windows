@@ -104,4 +104,16 @@ $c=Resolve-BluetoothContainer 'aabbccddeeff' {$nodes} {param($id) if($id -notlik
 Check 'address_resolves_exact_pnp_container_not_friendly_name' ($c -eq $a)
 Check 'duplicate_physical_nodes_rejected' (MustThrow {Resolve-BluetoothContainer 'AABBCCDDEEFF' {@($nodes[0],$nodes[0])} {$a}})
 Check 'empty_pnp_container_rejected' (MustThrow {Resolve-BluetoothContainer 'AABBCCDDEEFF' {$nodes} {[guid]::Empty}})
+$missingError='';try {Resolve-BluetoothContainer 'AABBCCDDEEFF' {@()} {throw 'unexpected read'}} catch {$missingError=$_.Exception.Message}
+Check 'missing_exact_pnp_node_diagnostic' ($missingError -eq 'Exact paired Bluetooth node missing')
+$duplicateError='';try {Resolve-BluetoothContainer 'AABBCCDDEEFF' {@($nodes[0],$nodes[0])} {throw 'unexpected read'}} catch {$duplicateError=$_.Exception.Message}
+Check 'ambiguous_exact_pnp_node_diagnostic' ($duplicateError -eq 'Exact paired Bluetooth node ambiguous: 2 matches')
+$presentNode=[pscustomobject]@{InstanceId='BTHENUM\DEV_AABBCCDDEEFF\PRESENT';Present=$true}
+$ghostNode=[pscustomobject]@{InstanceId='BTHENUM\DEV_AABBCCDDEEFF\GHOST';Present=$false}
+$otherPresent=[pscustomobject]@{InstanceId='BTHENUM\DEV_AABBCCDDEEF0\OTHER';Present=$true}
+$c=Resolve-BluetoothContainer 'AABBCCDDEEFF' {@($ghostNode,$otherPresent,$presentNode)} {param($id) if($id -ne $presentNode.InstanceId){throw 'wrong node'};return $a}
+Check 'unique_present_exact_node_ignores_explicit_ghost_and_other_address' ($c -eq $a)
+Check 'two_present_exact_nodes_rejected' (MustThrow {Resolve-BluetoothContainer 'AABBCCDDEEFF' {@($presentNode,$presentNode)} {throw 'unexpected read'}})
+Check 'two_absent_exact_nodes_rejected' (MustThrow {Resolve-BluetoothContainer 'AABBCCDDEEFF' {@($ghostNode,$ghostNode)} {throw 'unexpected read'}})
+Check 'unknown_presence_competitor_rejected' (MustThrow {Resolve-BluetoothContainer 'AABBCCDDEEFF' {@($presentNode,$nodes[0])} {throw 'unexpected read'}})
 'RESULT failures=0 tests='+$count

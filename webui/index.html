@@ -785,7 +785,7 @@
           <span class="fb-count" id="fbCount">0 / 1000</span>
           <button class="btn primary" id="fbSend" onclick="fbSend()">发送</button>
         </div>
-        <div class="fb-fine">直发开发者微信，仅用于产品改进 · 也可以 <u onclick="fbIssue()">去 GitHub 提 issue</u></div>
+        <div class="fb-fine">经开发者反馈服务转发至企业微信，仅用于产品改进 · 也可以 <u onclick="fbIssue()">去 GitHub 提 issue</u></div>
       </div>
       <div class="fb-done" id="fbDone">✓ 服务端已确认接收，谢谢你的反馈！</div>
       <div class="fb-fail" id="fbFail">
@@ -823,7 +823,7 @@
 <div class="mask" id="mIssue">
   <div class="dlg">
     <h3><img src="assets/face_heart.png">问题反馈 🐞</h3>
-    <div class="iss-sub">选一下遇到的情况，再说两句；发送前可确认是否附上日志，方便定位。</div>
+    <div class="iss-sub">选一下遇到的情况，再说两句；反馈经开发者服务转发至企业微信，发送前可取消附上脱敏日志。</div>
     <button class="btn ghost" onclick="openAgentHelp()" style="margin:8px 0">打开 Agent 排障 ↗</button>
     <div class="iss-sec">① 什么问题？（可多选，也可以不选）</div>
     <div class="tchips" id="issChips">
@@ -849,7 +849,7 @@
       <div class="fb-fail-why" id="issFailWhy"></div>
       <div class="fb-fail-ops">
         <button class="btn ghost" onclick="issueSend()">↻ 重试</button>
-        <button class="btn primary" onclick="fbIssue2()">去 GitHub 反馈</button>
+        <button class="btn ghost" onclick="issueCopy()">复制反馈</button><button class="btn primary" onclick="fbIssue2()">去 GitHub 反馈</button>
       </div>
     </div>
   </div>
@@ -994,17 +994,12 @@
     <div class="mic-options" role="group" aria-label="通话麦克风模式">
       <button type="button" data-mic-mode="computer"><span aria-hidden="true">▢</span><span>电脑麦克风（推荐）</span><i>✓</i></button>
       <button type="button" data-mic-mode="airpods"><span aria-hidden="true">♩</span><span>AirPods 麦克风 · 普通</span><i>✓</i></button>
-      <button type="button" data-mic-mode="stereo"><span aria-hidden="true">♫</span><span>AirPods 麦克风 · 高音质</span><i>✓</i></button>
+      <button type="button" data-mic-mode="stereo"><span aria-hidden="true">♫</span><span>AirPods 麦克风 · 高音质（实验待验证）</span><i>✓</i></button>
     </div>
   </details>
   <div class="mic-state" id="micStatus" role="status" aria-live="polite">正在读取设置…</div>
   <p class="mic-note" id="micNote"></p>
-  <ol class="setup-steps" id="setupSteps" hidden aria-live="polite">
-    <li class="setup-step" data-step="env"><i aria-hidden="true"></i><div><b>检查环境</b><span class="setup-note"></span></div></li>
-    <li class="setup-step" data-step="download"><i aria-hidden="true"></i><div><b>下载官方安装包</b><span class="setup-note"></span><div class="setup-bar" aria-hidden="true"><em></em></div></div></li>
-    <li class="setup-step" data-step="install"><i aria-hidden="true"></i><div><b>安装 WPods</b><span class="setup-note"></span></div></li>
-    <li class="setup-step" data-step="enable"><i aria-hidden="true"></i><div><b>启用并重连</b><span class="setup-note"></span></div></li>
-  </ol>
+
   </div>
   <div class="mic-footer">
   <button class="btn primary mic-primary" id="micPrimary" type="button" disabled>请稍候</button>
@@ -1016,11 +1011,11 @@
   <div class="flow-hero"><img src="assets/face_cheer.png" alt=""><h3><strong>高音质通话</strong><br>一图看懂</h3></div>
   <ol class="flow" aria-label="高音质通话四步指引">
     <li class="flow-step" data-tone="honey" style="--i:0"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 8h10M12 8v6"/></svg></span><div class="flow-card"><b>检查环境</b><p>高音质通话需要 64 位的 Windows 10（2004 及以上）或 Windows 11，以及兼容耳机（较新型号如 AirPods 4 / 5、Pro 2 / Pro 3、Max 2；旧型号只能用普通耳机麦）。普通耳机麦通话时播放会降为电话音质，电脑麦克风通常可保留立体声。切回电脑麦只恢复小助手改过的选项，不覆盖你后来的手动选择。</p></div></li>
-    <li class="flow-step" data-tone="warn" style="--i:1"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 9 9-6 9 6-9 5-9-5Zm0 0v10l9 3 9-3V9M12 14v8M12 3v8"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_plead.png" alt=""><b>一键下载安装</b><p>小助手从官方发布下载 WPods，核对 SHA-256 后打开它的安装程序。WPods 是独立的第三方开源软件，安装需要管理员权限，会改变蓝牙适配器工作方式；卸载后会交还给 Windows。</p><button class="mic-link" type="button" onclick="rpc('openwpodsguide')">打开 WPods 官方说明 ↗</button></div></li>
-    <li class="flow-step" data-tone="sage" style="--i:2"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="15.5" cy="12" r="4"/><path d="m14 12 1.2 1.2 2-2.4"/></svg></span><div class="flow-card"><b>你只需点两次</b><p>Windows 的权限提示点「是」（它会显示“未知发布者”，因为这款开源软件没有购买签名证书）；在 WPods 安装窗口点「我接受 → 下一步 → 安装」。装完后小助手自动检测、保存配置并重连耳机。</p></div></li>
-    <li class="flow-step" data-tone="honey" style="--i:3"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5c0 8 7 15 15 15l2-4-5-3-2 2-5-5 2-2-3-5-4 2ZM16 4a5 5 0 0 1 4 4m-4-7a8 8 0 0 1 7 7"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_like.png" alt=""><b>试一次通话</b><p>在通话软件里选带「A2DP」的耳机麦，听听音乐是不是还是立体声，再让对方确认能听清。实际效果因设备而异。</p></div></li>
+    <li class="flow-step" data-tone="warn" style="--i:1"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 9 9-6 9 6-9 5-9-5Zm0 0v10l9 3 9-3V9M12 14v8M12 3v8"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_plead.png" alt=""><b>独立签名驱动</b><p>高级控制使用独立 USB/IP 驱动，随支持的安装包分发；安装需要管理员权限，会改变蓝牙适配器工作方式。普通连接不需要安装。</p></div></li>
+    <li class="flow-step" data-tone="sage" style="--i:2"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="15.5" cy="12" r="4"/><path d="m14 12 1.2 1.2 2-2.4"/></svg></span><div class="flow-card"><b>高级控制</b><p>可在高级控制中检查驱动与恢复状态。高音质耳机麦仍在真机验证中，当前不会自动启用或切到电话音质。</p></div></li>
+    <li class="flow-step" data-tone="honey" style="--i:3"><span class="flow-node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5c0 8 7 15 15 15l2-4-5-3-2 2-5-5 2-2-3-5-4 2ZM16 4a5 5 0 0 1 4 4m-4-7a8 8 0 0 1 7 7"/></svg></span><div class="flow-card"><img class="flow-sticker" src="assets/face_like.png" alt=""><b>试一次通话</b><p>目前建议使用电脑麦克风保留立体声，或明确选择普通耳机麦。实验通过后仍需确认录音与播放均正常。</p></div></li>
   </ol>
-  <p class="flow-lede">实验功能 · 可随时切回电脑麦克风 · 按 WPods 官方说明卸载</p>
+  <p class="flow-lede">实验功能 · 可随时切回电脑麦克风</p>
   <div class="row"><button class="btn primary" type="button" onclick="backMicFlow()">返回通话麦克风</button></div>
 </div></div>
 
@@ -1085,7 +1080,7 @@ window.__event=(name,data)=>{
     return;
   }
   if(name==='usbipdone'){finishUsbIp(data);return}if(name==='update')showUpdate(data);if(name==='starask')showStarAsk();
-  if(name==='setupprogress')onSetupProgress(data);if(name==='setupdone')onSetupDone(data);
+
   if(name==='toast')toast(data);if(name==='audioheld')onAudioHeld(data);
   if(name==='routelost'){toast('之前确认的耳机音频路由已失效，请检查当前连接和声音输出。');refreshList()}
   if(name==='linkok'){toast('蓝牙链路已连接，正在确认音频…');refreshList()}
@@ -1610,7 +1605,8 @@ async function fbSend(){
           'net':'网络不通，或被安全软件/防火墙拦截了联网',
           'api:45009':'发送太频繁啦，一分钟后再试',
           'api:93000':'直达通道已失效（开发者换了机器人），请走备用通道',
-          'api:-1':'服务器繁忙，稍后再试'
+          'api:-1':'服务器繁忙，稍后再试',
+          'notconfigured':'直达通道未配置，请使用 GitHub 或复制反馈文字'
         };
         let txt = why[r];
         if(!txt && r && r.indexOf('api:')===0) txt='服务器拒绝（错误码 '+r.slice(4)+'）';
@@ -1711,10 +1707,20 @@ async function issueSend(){
     document.getElementById('issFail').style.display='block';
   }
 }
+function feedbackPublicText(types,note){
+  // Do not include contact details or diagnostics in public issues/clipboard fallbacks.
+  const v=document.getElementById('ver').textContent.trim();
+  return ['AirPods 小助手 '+v+' · Windows',types.join('、'),note.trim()||'(用户未填写)'].filter(Boolean).join('\n');
+}
 function fbIssue2(){
-  const t=document.getElementById('issText').value.trim()||'(用户未填写)';
-  const u='https://github.com/lyzbcy/AirPods-Windows/issues/new?title='+encodeURIComponent('问题反馈')+'&body='+encodeURIComponent(issueTypes().join('、')+'\n'+t);
+  const body=feedbackPublicText(issueTypes(),document.getElementById('issText').value);
+  const u='https://github.com/lyzbcy/AirPods-Windows/issues/new?title='+encodeURIComponent('问题反馈')+'&body='+encodeURIComponent(body);
   rpc('openurl',u);
+}
+async function issueCopy(){
+  const body=feedbackPublicText(issueTypes(),document.getElementById('issText').value);
+  try{await navigator.clipboard.writeText(body);toast('已复制版本和反馈文字（不含联系方式或日志）')}
+  catch(e){const t=document.getElementById('issText');t.focus();t.select();toast('复制失败，请手动复制反馈文字')}
 }
 function fbCopy(){
   const t=document.getElementById('fbText');t.focus();t.select();
@@ -1722,7 +1728,7 @@ function fbCopy(){
 }
 function fbIssue(){
   const t=document.getElementById('fbText').value.trim()||'(用户未填写)';
-  const u='https://github.com/lyzbcy/AirPods-Windows/issues/new?title='+encodeURIComponent('用户反馈')+'&body='+encodeURIComponent(t);
+  const u='https://github.com/lyzbcy/AirPods-Windows/issues/new?title='+encodeURIComponent('用户反馈')+'&body='+encodeURIComponent(feedbackPublicText([],t));
   rpc('openurl',u);
 }
 
@@ -1860,226 +1866,58 @@ async function launchAdvanced(){
   try{if(await rpc('openadvanced')!==true)toast('实验室未打开，请查看日志')}
   catch(e){toast('实验室未打开，请查看日志')}
 }
-const MIC_LABELS={computer:'电脑麦克风（推荐）',airpods:'AirPods 麦克风 · 普通',stereo:'AirPods 麦克风 · 高音质'};
-let micSavedMode='computer',micDraftMode='computer',micService='unknown',micOs='unknown',micLoading=false,micReadReady=false,micReadSerial=0;
-/* 一键安装向导：页面只显示宿主报告的真实阶段，不替第三方安装程序估算百分比。
-   micOs 回答“这台电脑能不能用高音质通话”，micService 回答“WPods 装没装、跑没跑”。 */
-const setup={phase:'idle',bytes:0,total:0,speed:0,line:'',detail:'',service:'',elapsed:0,errorKind:'',errorText:'',pollTimer:0,pollLeft:0};
-const SETUP_TOTAL_BYTES=99220852;
-/* The host reports a download line by id; the label is shown, never sent back. */
-const SETUP_LINES={ghproxy:'GH-Proxy 镜像',ghfast:'GHFast 镜像',direct:'GitHub 直连'};
-const SETUP_ERRORS={download:'几条线路都没能下载完，请检查网络或代理后重试',hash:'下载的文件和官方校验值对不上，已删除、没有运行它',
-  launch:'安装程序没能启动，请重试',timeout:'等待太久，已停止',busy:'已有一次安装正在进行',
-  unsupported:'高音质通话需要 64 位的 Windows 10（2004 及以上）或 Windows 11',worker:'后台任务没有正常结束，请重试'};
-function setupBusy(){return ['download','install','waiting','enable'].includes(setup.phase)}
+const MIC_LABELS={computer:'电脑麦克风（推荐）',airpods:'AirPods 麦克风 · 普通',stereo:'AirPods 麦克风 · 高音质（实验待验证）',legacy:'旧版高音质偏好（已停用）'};
+let micSavedMode='computer',micDraftMode='computer',micLoading=false,micReadReady=false,micReadSerial=0;
 function micConnectedTarget(){const t=orbTarget();return t?.connected&&canReconnect(t)&&!currentProgress()?t:null}
-function micSetService(service){
-  const prior=micOs;
-  micService=['unsupported','absent','inactive','running','unknown'].includes(service)?service:'unknown';
-  if(micService!=='unknown')micOs=micService==='unsupported'?'unsupported':'supported';
-  if(prior!==micOs)renderOrb();   // the status-card hint depends on the OS answer
-}
-/* 支持高音质通话的系统上唯一的入口：状态卡右侧一枚小标签，不弹窗、不另设按钮。 */
-function micHintHtml(t){
-  // During a plain-mic call the amber guidance below the card is the single entry instead.
-  if(micOs!=='supported'||!t.connected||isConnecting(t)||isDisconnecting(t)||['stereo_call_active','call_active'].includes(t.audioState))return '';
-  const on=micSavedMode==='stereo';
-  return `<button type="button" class="mic-tag${on?' on':''}" onclick="openMic()" title="${on?'高音质通话已开启，点这里更改':'一键开启高音质通话'}">${on?'高音质通话 ✓':'高音质通话 ›'}</button>`;
-}
-/* 用普通耳机麦通话时播放会降成电话音质：在用户最在意的那一刻指路。 */
+function micHintHtml(t){return ''}
 function callGuidanceHtml(t){
   if(t.audioState!=='call_active')return '';
-  return `<div class="call-guidance"><span>正在用耳机麦克风通话，播放暂时变成了电话音质。</span><button type="button" onclick="openMic()">${micOs==='supported'?'一键升级高音质通话':'改用电脑麦克风'}</button></div>`;
-}
-function renderSetup(){
-  const box=document.getElementById('setupSteps');if(!box)return;
-  const visible=micDraftMode==='stereo'&&setup.phase!=='idle';
-  box.hidden=!visible;
-  if(!visible)return;
-  const mb=n=>(n/1048576).toFixed(1)+' MB',total=setup.total||SETUP_TOTAL_BYTES,pct=Math.min(100,Math.round(setup.bytes/total*100));
-  const lineLabel=SETUP_LINES[setup.line]||'';
-  const downloadDone=setup.phase!=='download'&&!(setup.phase==='failed'&&setup.errorKind==='download');
-  // While the installer window is open the click instruction leads; service milestones follow it.
-  const install=setup.phase==='install'
-    ?['current',setup.detail==='installer'
-      ?`请在 WPods 安装窗口点「我接受 → 下一步 → 安装」 · 已等待 ${setup.elapsed} 秒${setup.service==='running'?' · 后台服务已启动':setup.service==='stopped'?' · 后台服务已装好':''}`
-      :'正在请求管理员权限：Windows 弹出提示时点「是」']
-    :setup.phase==='failed'&&setup.errorKind==='install'?['failed',setup.errorText]
-    :setup.phase==='cancelled'?['failed','权限提示点了「否」，或安装窗口被关闭']
-    :['waiting','enable','done','failed'].includes(setup.phase)?['done','WPods 已安装']
-    :['pending','下载并校验后自动打开'];
-  const view={
-    env:['done','系统版本符合要求 · 已检测到这副耳机'],
-    download:setup.phase==='download'?['current',setup.total>0
-      ?`${pct}% · ${mb(setup.bytes)} / ${mb(total)}${setup.speed>0?' · '+(setup.speed/1048576).toFixed(1)+' MB/s':''}${lineLabel?' · '+lineLabel:' · 正在选择线路'}`
-      :'正在选择最快的下载线路…']
-      :setup.phase==='failed'&&setup.errorKind==='download'?['failed',setup.errorText]:['done',downloadDone?`已下载 ${mb(total)} · 官方 SHA-256 校验通过`:''],
-    install,
-    enable:setup.phase==='enable'?['current','正在保存配置并重连这副耳机…']
-      :setup.phase==='done'?['done','高音质通话已开启']
-      :setup.phase==='failed'&&setup.errorKind==='enable'?['failed',setup.errorText]
-      :setup.phase==='waiting'?['pending','后台服务就绪后自动保存配置']:['pending','安装完成后自动进行']
-  };
-  box.querySelectorAll('.setup-step').forEach(node=>{
-    const [state,text]=view[node.dataset.step]||['pending',''];
-    node.className='setup-step '+state;
-    node.querySelector('.setup-note').textContent=text;
-    const bar=node.querySelector('.setup-bar em');
-    if(bar)bar.style.width=(node.dataset.step!=='download'?0:downloadDone?100:setup.phase==='download'?pct:0)+'%';
-  });
+  return `<div class="call-guidance"><span>正在用耳机麦克风通话，播放暂时变成了电话音质。</span><button type="button" onclick="openMic()">改用电脑麦克风</button></div>`;
 }
 function renderMicMode(){
   const primary=document.getElementById('micPrimary'),status=document.getElementById('micStatus'),note=document.getElementById('micNote');
-  const busy=setupBusy();
   document.getElementById('micChoiceText').textContent=MIC_LABELS[micDraftMode];
   document.getElementById('micSettingsLabel').textContent=MIC_LABELS[micSavedMode];
-  document.querySelectorAll('[data-mic-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.micMode===micDraftMode));b.disabled=busy});
-  renderSetup();
-  const yellow='btn primary mic-primary',ghost='btn ghost mic-primary mic-cancel';
-  if(micDraftMode==='stereo'&&setup.phase!=='idle'){
-    primary.className=yellow;primary.disabled=false;
-    switch(setup.phase){
-      case 'download':status.textContent='正在下载 WPods 官方安装包';note.textContent='可以关掉这个窗口，下载会在后台继续';primary.className=ghost;primary.textContent='取消下载';break;
-      case 'install':status.textContent='WPods 安装程序已打开';note.textContent='请只在它的窗口里操作；这里不能代替你取消';primary.textContent='安装进行中…';primary.disabled=true;break;
-      case 'waiting':status.textContent='等待 WPods 后台服务启动';note.textContent='如果 WPods 弹出了欢迎页，请点「接受」';primary.textContent='检测中…';primary.disabled=true;break;
-      case 'enable':status.textContent='正在启用高音质通话';note.textContent='保存配置，并重连这副耳机';primary.textContent='请稍候…';primary.disabled=true;break;
-      case 'done':status.textContent='高音质通话已开启';note.textContent='打个电话试试：对方听你、你听音乐，都应该还是高音质';primary.textContent='完成';break;
-      case 'failed':status.textContent='没有完成';note.textContent='';primary.textContent='重试';break;
-      case 'cancelled':status.textContent='安装已取消';note.textContent='安装包已下载并校验好，再点一次会直接打开安装程序';primary.textContent='重新安装';break;
-    }
-    return;
-  }
-  primary.className=yellow;
-  primary.disabled=micLoading||!micReadReady;
-  if(micLoading){status.textContent='正在检查环境…';note.textContent='';primary.textContent='请稍候';return}
+  document.querySelectorAll('[data-mic-mode]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.micMode===micDraftMode));b.disabled=micLoading});
+  primary.className='btn primary mic-primary';primary.disabled=micLoading||!micReadReady;
+  if(micLoading){status.textContent='正在读取设置…';note.textContent='';primary.textContent='请稍候';return}
   if(!micReadReady){status.textContent='暂时无法读取设置';note.textContent='请关闭后重新打开';primary.textContent='暂不可用';return}
+  if(micDraftMode==='stereo'){
+    status.textContent='高音质耳机麦仍在实验验证中';
+    note.textContent='独立签名驱动可在高级控制中检查。当前不自动切换麦克风。';
+    primary.textContent='查看高级控制';return;
+  }
   if(micDraftMode==='computer'){
-    status.textContent=micSavedMode==='computer'?'当前已选 · 保留系统麦克风':'优先保留立体声播放';note.textContent='保留当前 Windows 麦克风选择';primary.textContent=micSavedMode==='computer'?'完成':'使用电脑麦克风';return}
-  if(micDraftMode==='airpods'){
-    status.textContent=micSavedMode==='airpods'?'当前已选 · 普通通话':'普通耳机麦克风';note.textContent='通话时可能降低播放音质';
-    primary.textContent=micConnectedTarget()?'应用并重连':micSavedMode==='airpods'?'完成':'启用普通耳机麦';return}
-  const messages={unsupported:'当前系统不符合要求',absent:'尚未安装 WPods',inactive:'WPods 服务未运行',running:'WPods 服务已运行',unknown:'尚未核实 WPods 状态'};
-  status.textContent=messages[micService]||messages.unknown;
-  if(micService==='unsupported'){note.textContent='可以选择电脑麦克风或普通耳机麦';primary.textContent='当前不可用';primary.disabled=true;return}
-  if(micService==='running'){
-    note.textContent=micSavedMode==='stereo'?'已选择 · 连接后还需试听确认':'连接后仍需核实耳机麦克风';primary.textContent=micConnectedTarget()?(micSavedMode==='stereo'?'重连以应用':'启用并重连'):micSavedMode==='stereo'?'完成':'一键启用';return}
-  if(micService==='absent'){note.textContent='约 95 MB：自动下载、校验，再打开官方安装程序';primary.textContent='一键配置';return}
-  note.textContent=micService==='inactive'?'WPods 已安装，但后台服务没在运行；请先打开一次 WPods 完成首次设置':'请确认 WPods 已正常运行';
-  primary.textContent='检测并启用';
+    status.textContent=micSavedMode==='legacy'?'旧高音质偏好已停用 · 当前保留系统麦克风':micSavedMode==='computer'?'当前已选 · 保留系统麦克风':'优先保留立体声播放';
+    note.textContent='保留当前 Windows 麦克风选择';primary.textContent=micSavedMode==='computer'?'完成':'使用电脑麦克风';return;
+  }
+  status.textContent=micSavedMode==='airpods'?'当前已选 · 普通通话':'普通耳机麦克风';
+  note.textContent='通话时可能降低播放音质';
+  primary.textContent=micConnectedTarget()?'应用并重连':micSavedMode==='airpods'?'完成':'启用普通耳机麦';
 }
 async function refreshMicMode(resetDraft=false){
   const serial=++micReadSerial;micLoading=true;micReadReady=false;renderMicMode();
   try{
-    const [saved,service]=await Promise.all([rpc('getmicmode'),rpc('getwpodsstatus')]);
+    const saved=await rpc('getmicmode');
     if(serial!==micReadSerial)return;
     if(!Object.hasOwn(MIC_LABELS,saved))throw new Error('无法读取麦克风设置');
-    micReadReady=true;micSavedMode=saved;micSetService(service);
-    // The host's answer outranks a stale wizard: a service that is gone resets a finished wizard,
-    // and a service that runs retires a failed or cancelled one.
-    if(micService==='absent'&&setup.phase==='done')setup.phase='idle';
-    if(micService==='running'&&['failed','cancelled','waiting'].includes(setup.phase)){stopSetupPoll();setup.phase='idle'}
-    if(resetDraft)micDraftMode=saved;
-  }catch(e){if(serial===micReadSerial){micService='unknown';toast(e.message||'读取设置失败')}}
+    micReadReady=true;micSavedMode=saved;
+    if(resetDraft)micDraftMode=['legacy','stereo'].includes(saved)?'computer':saved;
+  }catch(e){if(serial===micReadSerial)toast(e.message||'读取设置失败')}
   finally{if(serial===micReadSerial){micLoading=false;renderMicMode()}}
 }
 async function openMic(){
   if(document.getElementById('mSet').classList.contains('open'))closeModal('mSet');
   document.getElementById('micPicker').open=false;openModal('mMic');await refreshMicMode(true);
-  if(setup.phase==='waiting'&&!setup.pollTimer)pollSetupService();
 }
 function openMicFlow(){closeModal('mMic');openModal('mMicFlow')}
 function backMicFlow(){closeModal('mMicFlow');openModal('mMic');renderMicMode()}
-// Returning from the third-party installer or the WPods first-run screen refreshes readiness; preferences still need a click.
-function refreshMicAfterExternalSetup(){
-  if(micLoading||!document.getElementById('mMic').classList.contains('open'))return;
-  if(setup.phase==='waiting'){if(!setup.pollTimer)pollSetupService();return}
-  if(setupBusy()||micService==='running')return;
-  refreshMicMode();
-}
-window.addEventListener('focus',refreshMicAfterExternalSetup);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMicAfterExternalSetup()});
 document.querySelectorAll('[data-mic-mode]').forEach(b=>b.addEventListener('click',()=>{
-  if(micLoading||setupBusy())return;micDraftMode=b.dataset.micMode;document.getElementById('micPicker').open=false;renderMicMode();
+  if(micLoading)return;micDraftMode=b.dataset.micMode;document.getElementById('micPicker').open=false;renderMicMode();
 }));
-function stopSetupPoll(){clearTimeout(setup.pollTimer);setup.pollTimer=0}
-// The installer exiting does not prove the service is usable; only a running service does.
-function pollSetupService(){
-  setup.pollTimer=0;
-  if(setup.phase!=='waiting')return;
-  if(setup.pollLeft--<=0){
-    setup.phase='failed';setup.errorKind='install';setup.errorText='一直没检测到 WPods 后台服务；请先打开 WPods 完成首次设置';renderMicMode();return}
-  rpc('getwpodsstatus').then(service=>{
-    micSetService(service);
-    if(setup.phase!=='waiting')return;
-    if(service==='running')enableStereo();
-    else if(service==='absent'){setup.phase='cancelled';renderMicMode()}
-    else setup.pollTimer=setTimeout(pollSetupService,2000);
-  },()=>{if(setup.phase==='waiting')setup.pollTimer=setTimeout(pollSetupService,3000)});
-}
-function onSetupProgress(d){
-  if(!d||typeof d!=='object')return;
-  if(d.phase==='download'){
-    if(setup.phase!=='download')return;
-    setup.bytes=Number(d.bytes)||0;setup.total=Number(d.total)||0;setup.speed=Number(d.speed)||0;setup.line=String(d.line||'');
-  }else if(d.phase==='install'){
-    if(!['download','install'].includes(setup.phase))return;
-    setup.phase='install';setup.detail=String(d.detail||'');setup.service=String(d.service||'');setup.elapsed=Number(d.elapsed)||0;
-  }else return;
-  if(document.getElementById('mMic').classList.contains('open'))renderMicMode();
-}
-function onSetupDone(d){
-  const status=d&&typeof d==='object'?String(d.status||'fail'):'fail';
-  if(status==='ok'){setup.phase='waiting';setup.pollLeft=150;pollSetupService()}
-  else if(status==='cancelled'){setup.phase='cancelled'}
-  else{
-    setup.phase='failed';
-    const code=d&&Object.hasOwn(SETUP_ERRORS,d.code)?d.code:'worker';
-    setup.errorKind=d&&['download','install','enable'].includes(d.phase)?d.phase:(code==='hash'||code==='download'?'download':'install');
-    setup.errorText=SETUP_ERRORS[code];
-  }
-  renderMicMode();
-}
-async function startSetup(){
-  micLoading=true;renderMicMode();
-  try{
-    const r=await rpc('wpodssetup');
-    if(r!=='started'&&r!=='busy')throw new Error(r==='unsupported'?SETUP_ERRORS.unsupported:'无法启动安装，请稍后重试');
-    Object.assign(setup,{phase:'download',bytes:0,total:0,speed:0,line:'',detail:'',service:'',elapsed:0,errorKind:'',errorText:''});
-  }catch(e){toast(e.message)}
-  finally{micLoading=false;renderMicMode()}
-}
-async function enableStereo(){
-  const target=micConnectedTarget();
-  stopSetupPoll();setup.phase='enable';renderMicMode();
-  try{
-    if(await rpc('setmicmode','stereo')!==true)throw new Error('配置未应用');
-    micSavedMode='stereo';
-    let reconnected=false;
-    if(target){const current=micConnectedTarget();if(current?.id===target.id){await doAction(null,target.id,'reconnect');reconnected=true}}
-    setup.phase='done';toast(reconnected?'高音质通话已开启，正在重连这副耳机':'高音质通话已开启，下次连接生效');
-  }catch(e){setup.phase='failed';setup.errorKind='enable';setup.errorText=e.message||'未能保存配置';toast(e.message)}
-  renderMicMode();
-}
 document.getElementById('micPrimary').addEventListener('click',async()=>{
-  if(micLoading)return;
-  if(micDraftMode==='stereo'){
-    if(setup.phase==='download'){try{await rpc('wpodssetupcancel')}catch(_){/* the host may have moved on already */}setup.phase='idle';await refreshMicMode();return}
-    if(setup.phase==='install'||setup.phase==='waiting'||setup.phase==='enable')return;
-    if(setup.phase==='done'){closeModal('mMic');return}
-    if(setup.phase==='failed'||setup.phase==='cancelled'){
-      // Ask again before repeating anything: WPods may already be installed by now.
-      await refreshMicMode();
-      if(micService==='absent')startSetup();
-      else if(micService==='running')enableStereo();
-      else toast('WPods 已安装但还没运行：请先打开 WPods 完成首次设置，再回来点「检测并启用」');
-      return;
-    }
-    if(micService==='unsupported')return;
-    if(micService==='absent'){startSetup();return}
-    if(micService!=='running')await refreshMicMode();
-    if(micService==='running')enableStereo();
-    return;
-  }
+  if(micLoading||!micReadReady)return;
+  if(micDraftMode==='stereo'){closeModal('mMic');await openAdvanced();return}
   const chosen=micDraftMode,target=chosen==='computer'?null:micConnectedTarget();
   if(chosen===micSavedMode&&!target){closeModal('mMic');return}
   micLoading=true;renderMicMode();
@@ -2088,7 +1926,7 @@ document.getElementById('micPrimary').addEventListener('click',async()=>{
     micSavedMode=chosen;closeModal('mMic');
     if(target){const current=micConnectedTarget();if(current?.id===target.id)await doAction(null,target.id,'reconnect');else toast('设置已保存，下次连接生效')}
     else toast(chosen==='computer'?'已保留系统麦克风':'设置已保存，下次连接生效');
-  }catch(e){toast(e.message);try{micSetService(await rpc('getwpodsstatus'))}catch(_){micService='unknown'}}
+  }catch(e){toast(e.message)}
   finally{micLoading=false;renderMicMode()}
 });
 async function openSettings(){
@@ -2143,7 +1981,6 @@ function applyPolledDevices(d){
   try { rpc('bootok','vp='+innerWidth+'x'+innerHeight+' dpr='+devicePixelRatio); } catch(e) {}
   const v=await rpc('getversion');
   // The hi-fi call hint on the status card needs the OS answer before the user opens anything.
-  rpc('getwpodsstatus').then(micSetService,()=>{});
   rpc('getmicmode').then(mode=>{if(Object.hasOwn(MIC_LABELS,mode)){micSavedMode=mode;renderOrb()}},()=>{});
   document.getElementById('ver').textContent='v'+v;
   refreshList();syncWindowShape();

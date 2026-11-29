@@ -1,0 +1,27 @@
+[Unit]
+Description=AirPods Buddy private feedback forwarding service
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+DynamicUser=true
+EnvironmentFile=/etc/airpods-feedback-relay.env
+ExecStart=/usr/bin/python3 -B /opt/airpods-feedback-relay/service.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+MemoryMax=64M
+CPUQuota=10%
+TasksMax=12
+LimitNOFILE=64
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+StandardOutput=null
+StandardError=journal
+LogRateLimitIntervalSec=1h
+LogRateLimitBurst=5
+[Install]
+WantedBy=multi-user.target

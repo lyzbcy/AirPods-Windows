@@ -14,6 +14,7 @@ commands = [
     ('device_classifier', ['python', 'tests/device_classifier_test.py']),
     ('live_audio_extractor', ['python', 'tests/live_audio_extractor_test.py']),
     ('feedback_consent', ['python', 'tests/feedback_consent_test.py']),
+    ('feedback_relay_worker', ['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File','tests/feedback_relay_worker_test.ps1']),
     ('private_diagnostics', ['python', 'tests/diagnostics_test.py']),
     ('standards_logging', ['python', 'tests/standards_logging_test.py']),
     ('call_audio', ['python', 'tests/call_audio_test.py']),

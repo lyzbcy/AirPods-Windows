@@ -14,12 +14,17 @@ function = source[start:end]
 webhook_start=source.index("\nFbWebhook(")
 webhook_end=source.index("\n}",webhook_start)+2
 function += source[webhook_start:webhook_end]
+truncate_start=source.index("\nTruncateUtf8(")
+truncate_end=source.index("\n}",truncate_start)+2
+function += source[truncate_start:truncate_end]
 
 body = r'''
 #Requires AutoHotkey v2.0
 #SingleInstance Off
 OnError((e, mode) => (FileAppend("ERROR " e.Message " line=" e.Line "`n", "*"), ExitApp(2)))
 feedbackBusy := false
+APP_VERSION := "fixture-1.2.3"
+FEEDBACK_RELAY := ""
 configured := "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=synthetic-test-key-12345678"
 lastReply := ""
 EnvSet("AIRPODS_FEEDBACK_WEBHOOK", "")
@@ -27,6 +32,7 @@ gatherCalls := 0, fileCalls := 0, diagnosticCalls := 0, sentPayload := "", sentP
 SendIssueAsync(1, "连接", "测试", "00", "")
 Check("unchecked_never_reads_log_tail", gatherCalls = 0)
 Check("unchecked_never_builds_log_file", fileCalls = 0)
+Check("unchecked_payload_has_product_version", InStr(sentPayload, "AirPodsBuddy vfixture-1.2.3 | Windows") > 0)
 Check("unchecked_payload_has_no_log", !InStr(sentPayload, "LOG_MARKER"))
 Check("unchecked_payload_has_no_file_path", !InStr(sentPayload, "FILE_MARKER") && sentPath = "")
 Check("unchecked_never_collects_diagnostics", diagnosticCalls = 0)
@@ -34,6 +40,7 @@ gatherCalls := 0, fileCalls := 0, diagnosticCalls := 0, sentPayload := "", sentP
 SendIssueAsync(2, "连接", "测试", "01", "")
 Check("checked_reads_log_tail", gatherCalls = 1)
 Check("checked_builds_log_file", fileCalls = 1)
+Check("checked_payload_has_product_version", InStr(sentPayload, "AirPodsBuddy vfixture-1.2.3 | Windows") > 0)
 Check("checked_payload_has_log_tail", InStr(sentPayload, "LOG_MARKER") > 0)
 Check("checked_payload_has_file_path", InStr(sentPayload, "FILE_MARKER") > 0 && sentPath = "FILE_MARKER")
 Check("checked_collects_diagnostics_once", diagnosticCalls = 1)
@@ -46,6 +53,17 @@ Check("untrusted_transport_rejected", FbWebhook() = "")
 configured := ""
 EnvSet("AIRPODS_FEEDBACK_WEBHOOK", "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=synthetic-env-key-12345678")
 Check("trusted_local_env_transport", InStr(FbWebhook(), "synthetic-env-key") > 0)
+EnvSet("AIRPODS_FEEDBACK_WEBHOOK", "")
+FEEDBACK_RELAY := "https://111.231.25.152:8443/airpods-feedback/feedback"
+sentPayload := "", gatherCalls := 0, fileCalls := 0, diagnosticCalls := 0
+SendIssueAsync(4, "fixture", "fixture", "00", "")
+Check("clean_install_uses_public_relay", InStr(sentPayload, FEEDBACK_RELAY)>0 && gatherCalls=0 && fileCalls=0 && diagnosticCalls=0)
+SendIssueAsync(5, "fixture", "fixture", "01", "")
+Check("relay_attachment_only_when_consented", InStr(sentPayload, FEEDBACK_RELAY)>0 && sentPath="FILE_MARKER" && gatherCalls=1 && fileCalls=1 && diagnosticCalls=1)
+Check("summary_exact_budget", TruncateUtf8("1234",4) = "1234")
+Check("summary_drops_oversized_lines", TruncateUtf8("12345`nxy",2) = "xy")
+Check("summary_rejects_oversized_final_line", TruncateUtf8("12345",4) = "")
+Check("summary_zero_budget", TruncateUtf8("x",0) = "")
 FileAppend("RESULT failures=" failures "`n", "*")
 ExitApp(failures ? 1 : 0)
 Check(name, ok) {
@@ -69,7 +87,6 @@ DiagnosticCollectFeedback() {
     diagnosticCalls++
     return "DIAGNOSTIC_MARKER"
 }
-TruncateUtf8(s, n) => s
 SettingRead(*) {
     global configured
     return configured
