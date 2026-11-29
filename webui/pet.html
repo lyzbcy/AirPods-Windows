@@ -10,8 +10,8 @@
   html,body{width:100%;height:100%;background:transparent;overflow:hidden;
     font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif}
   .stage{position:fixed;inset:0;background:transparent;display:flex;flex-direction:column;
-    align-items:center;justify-content:flex-end;padding-bottom:14px}
-  .card{position:relative;display:flex;flex-direction:column;align-items:center;
+    align-items:center;justify-content:flex-end;padding-bottom:8px}
+  .card{position:relative;display:flex;flex-direction:column;align-items:center;width:340px;height:200px;
     transform:translateY(46px) scale(.55);
     transition:transform .45s cubic-bezier(.34,1.56,.64,1)}
   .stage.in .card{transform:translateY(0) scale(1)}
@@ -20,10 +20,11 @@
     width:130px;height:13px;border-radius:50%;pointer-events:none;
     background:radial-gradient(closest-side,rgba(70,50,0,.16),transparent)}
   .stage.out .card{transform:translateY(26px) scale(.78);transition:transform .3s ease-in}
-  /* 四套对齐 896×896 精灵表，各 7×7，显示格 150×150。 */
-  .sprite{width:150px;height:150px;background-repeat:no-repeat;
-    background-size:1050px 1050px;image-rendering:auto;
-    position:relative;z-index:1;transition:transform .17s ease-out}
+  .sprite{height:200px;background-repeat:no-repeat;position:absolute;top:0;z-index:1;
+    transform-origin:50% 186px}
+  .prop{position:absolute;top:18px;width:44px;height:44px;overflow:hidden;pointer-events:none;z-index:2}
+  .prop img{position:absolute;width:108px;height:72px;left:-31px;top:-14px}
+  .prop[hidden]{display:none}
   /* 气泡：角色上方居中，两行文字均位于透明窗口范围内。 */
   .bubble{position:absolute;bottom:calc(100% - 7px);left:50%;transform:translateX(-50%);z-index:2;
     font-size:12.5px;font-weight:600;color:#2A241A;letter-spacing:.5px;
@@ -41,30 +42,10 @@
     border-bottom:1px solid rgba(70,50,0,.14);transform:rotate(45deg);border-radius:2px}
   .dots::after{content:"";animation:dots 1.2s steps(4,end) infinite}
   @keyframes dots{0%{content:""}25%{content:"·"}50%{content:"· ·"}75%{content:"· · ·"}}
-  .heart{position:absolute;font-size:18px;animation:floatUp 1.4s ease-out forwards;
-    pointer-events:none}
-  @keyframes floatUp{from{transform:translateY(0) scale(.6)}
-    to{transform:translateY(-56px) scale(0)}}
-  .chase-scene{position:absolute;inset:0;z-index:2;pointer-events:none;display:none}
-  .flying-headset{position:absolute;left:88px;top:45px;width:35px;height:34px;border:5px solid #87663C;border-bottom:0;
-    border-radius:22px 22px 6px 6px;filter:drop-shadow(0 2px 1px #fff)}
-  .flying-headset i,.flying-headset b{position:absolute;top:13px;width:10px;height:20px;border-radius:5px;background:#FFC940;border:2px solid #795B37}
-  .flying-headset i{left:-7px}.flying-headset b{right:-7px}
-  .stage.in .card[data-performance=connecting] .chase-scene,.stage.in .card[data-performance=ok] .chase-scene{display:block}
-  .stage.in .card[data-performance=connecting] .flying-headset{animation:headsetEscape 1.6s ease-in-out infinite}
-  .stage.in .card[data-performance=connecting] .sprite{animation:headsetReach 1.6s ease-in-out infinite}
-  .stage.in .card[data-performance=ok] .flying-headset{left:57px;top:43px;animation:headsetCatch .7s ease-out both}
-  .stage.in .card[data-performance=ok] .sprite{animation:catchCelebrate .7s ease-out both}
-  @keyframes headsetEscape{0%,100%{transform:translate(-15px,-6px) rotate(-18deg)}50%{transform:translate(18px,-24px) rotate(18deg)}}
-  @keyframes headsetReach{0%,100%{translate:-4px 0;rotate:-3deg}50%{translate:6px -6px;rotate:3deg}}
-  @keyframes headsetCatch{0%{transform:translate(30px,-22px) rotate(20deg)}65%{transform:translate(0,-8px) rotate(-8deg)}100%{transform:none}}
-  @keyframes catchCelebrate{0%,100%{translate:0 0}40%{translate:0 -12px}70%{translate:0 -3px}}
   @media (prefers-reduced-motion: reduce){
-    .chase-scene{display:none!important}
-    .sprite{animation:none!important}
-    .card,.stage.out .card,.sprite{transition:none}
+    .prop{display:none!important}
+    .card,.stage.out .card{transition:none}
     .dots::after{animation:none;content:"…"}
-    .heart{display:none;animation:none}
   }
 </style>
 </head>
@@ -72,7 +53,7 @@
 <div class="stage" id="stage">
   <div class="card">
     <div class="ground"></div>
-    <div class="chase-scene" aria-hidden="true"><span class="flying-headset"><i></i><b></b></span></div>
+    <div id="prop" class="prop" hidden aria-hidden="true"><img src="assets/pet-v4-headset.webp" alt=""></div>
     <div class="sprite" id="sprite"></div>
     <div class="bubble" id="bubble" role="status">
       <div class="bubble-title" id="bubbleTitle">…</div>
@@ -81,152 +62,269 @@
   </div>
 </div>
 <script>
-/* 四套对齐 7×7 49 格动作，脚底锚点一致。20fps 只在弹窗可见时运行。
-   佩戴/摘下动作播放完进入往返待机；状态提前完成仍不打断当前动作。 */
-const sequence = (a,b) => Array.from({length:Math.abs(a-b)+1},(_,i)=>a+i*(a<=b?1:-1));
-const pingpong = (a,b) => sequence(a,b).concat(sequence(b-1,a+1));
-const SHEETS = {on:"url('assets/headphones-49.webp')",fail:"url('assets/headphones-fail-49.webp')",wait:"url('assets/headphones-wait-49.webp')",idle:"url('assets/headphones-idle-49.webp')"};
-const ROWS = {
-  headphonesOn: {sheet:'on', order:sequence(0,48), next:'wearingIdle'},
-  headphonesOff: {sheet:'on', order:sequence(48,0), next:'idleLoop'},
-  wearingIdle: {sheet:'wait', order:pingpong(0,48), loop:true},
-  idleLoop: {sheet:'idle', order:pingpong(0,48), loop:true},
-  failed: {sheet:'fail', order:sequence(0,48), next:'failureIdle'},
-  failureIdle: {sheet:'fail', order:pingpong(42,48), loop:true},
-  failedDisconnect: {sheet:'fail', order:sequence(0,20), next:'wearingIdle'},
-};
-const TEXT = {
-  connecting:    {anim:'headphonesOn',  text:'连接中', dots:true, detail:'正在连接耳机'},
-  ok:            {anim:'wearingIdle', text:'连接已就绪', detail:'请试听确认声音'},
-  disconnecting: {anim:'headphonesOff',   text:'断开中', dots:true, detail:'正在断开耳机'},
-  off:           {anim:'idleLoop',   text:'已断开', detail:'设备已断开'},
-  fail:          {anim:'failed',  text:'操作未完成', detail:'请查看详情'},
-  idle:          {anim:'idleLoop',     text:'我在呢'},
-};
-const FW = 150, FH = 150;
 const sprite = document.getElementById('sprite');
+const prop = document.getElementById('prop');
+const stage = document.getElementById('stage');
 const title = document.getElementById('bubbleTitle');
 const detailLine = document.getElementById('bubbleDetail');
-const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-let reducedMotion = !!(motionQuery && motionQuery.matches);
-const heartTimers=new Set(),heartNodes=new Set();
-function clearHearts(){for(const id of heartTimers)clearTimeout(id);heartTimers.clear();for(const node of heartNodes)node.remove();heartNodes.clear();}
-function laterHeart(delay,fn){const id=setTimeout(()=>{heartTimers.delete(id);fn();},delay);heartTimers.add(id);}
-let activeAnim = '', activeState = '', lastOperation = '', timer = null, step = 0, displayedFrame = null, heartToken = 0, visible = false;
+const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const clip = (value, low, high) => Math.max(low, Math.min(high, value));
+const range = (a,b) => Array.from({length:Math.abs(a-b)+1}, (_,i) => a+i*Math.sign(b-a||1));
+const pingpong = (a,b) => range(a,b).concat(range(b-1,a+1));
+const sheets = {
+  run:     {src:'assets/pet-v4-run.webp', width:300, cells:7, scale:.90},
+  turn:    {src:'assets/pet-v4-turn.webp', width:300, cells:3, scale:.88},
+  catch:   {src:'assets/pet-v4-catch.webp', width:200, cells:7, scale:1},
+  tug:     {src:'assets/pet-v4-tug.webp', width:200, cells:7, scale:.91},
+  release: {src:'assets/pet-v4-release.webp', width:200, cells:7, scale:.94},
+};
+for (const sheet of Object.values(sheets)) new Image().src = sheet.src;
+const recipes = {
+  run: {sheet:'run', order:range(0,48)},
+  catch: {sheet:'catch', order:range(0,48), next:'wear'},
+  wear: {sheet:'catch', order:pingpong(40,48)},
+  tug: {sheet:'tug', order:pingpong(0,48)},
+  release: {sheet:'release', order:range(0,48), next:'bare'},
+  bare: {sheet:'release', order:pingpong(37,48)},
+};
+const text = {
+  connecting: ['连接中','正在连接耳机',true],
+  ok: ['连接已就绪','请试听确认声音'],
+  disconnecting: ['断开中','正在断开耳机',true],
+  off: ['已断开','设备已断开'],
+  cancelling: ['正在取消连接','正在等待 Windows 确认',true],
+  cancelled: ['已取消连接','设备已断开'],
+  fail: ['操作未完成','请查看详情'],
+  idle: ['我在呢',''],
+};
+const crossingMs = 2600, brakeMs = 270, turnHalfMs = 225;
+let reduced = motionQuery.matches, visible = false, raf = null, was = 0, frameElapsed = 0;
+let operation = 0, state = 'idle', recipe = 'bare', step = 0, displayed = 37, shownSheet = 'release';
+let x = 1, facing = -1, travel = 0, velocity = 0, turn = null, brake = null;
+let bridge = [], propSide = -1, bob = 0, tilt = 0, lastPosted = null, lastPostedAt = 0;
+let paintedSheet = '', painted = '';
 
-function playRow(name, startFrame = null) {
-  const r = ROWS[name]; if (!r || activeAnim === name) return;
-  activeAnim = name; step = startFrame === null ? 0 : Math.max(0, r.order.indexOf(startFrame));
-  displayedFrame = null;
-  clearTimeout(timer);
-  sprite.style.backgroundImage = SHEETS[r.sheet];
-  sprite.style.backgroundSize = '1050px 1050px';
-  if (visible) tick();
+function select(name) { recipe = name; step = 0; }
+
+function startChase() {
+  const across = Math.acos(2*clip(x,0,1)-1)*crossingMs/Math.PI;
+  travel = facing === -1 ? across : 2*crossingMs-across;
+  velocity = 0;
+  turn = null;
+  propSide = facing;
+  prop.hidden = reduced;
+  select('run');
 }
-function tick() {
-  if (!visible) return;
-  const r = ROWS[activeAnim];
-  const order = r.order;
-  const frame = reducedMotion ? (r.loop ? order[0] : order[order.length-1]) : order[step];
-  displayedFrame = frame;
-  sprite.style.backgroundPosition = `-${(frame%7)*FW}px -${Math.floor(frame/7)*FH}px`;
-  /* 小幅位移由 CSS 插值；精灵帧保持不透明，透明颜色键不会出现叠影。 */
-  sprite.style.transform = ''; 
-  if (reducedMotion) return;
-  if (!r.loop && step === order.length - 1) {
-    if (r.next) timer = setTimeout(() => playRow(r.next),50);
-    return;
+
+function paint() {
+  const sheet = turn ? 'turn' : shownSheet;
+  const frame = turn ? Math.round(turn.progress*8) : displayed;
+  const direction = turn ? turn.inbound : facing;
+  const {src,width,cells,scale} = sheets[sheet];
+  if (sheet !== paintedSheet) {
+    sprite.style.width = width+'px';
+    sprite.style.left = (340-width)/2+'px';
+    sprite.style.backgroundSize = `${width*cells}px ${200*cells}px`;
+    sprite.style.backgroundImage = `url("${src}")`;
+    paintedSheet = sheet;
   }
-  step = (step + 1) % order.length;
-  timer = setTimeout(tick,50);
-}
-if (motionQuery) {
-  const onMotionChange = e => {
-    reducedMotion = e.matches;
-    clearTimeout(timer);
-    step = 0;
-    if (activeAnim) tick();
-  };
-  if (motionQuery.addEventListener) motionQuery.addEventListener('change', onMotionChange);
-  else if (motionQuery.addListener) motionQuery.addListener(onMotionChange);
-}
-function spawnHearts(n) {
-  if (reducedMotion) return;
-  const token = heartToken;
-  const card = document.querySelector('.card');
-  for (let i = 0; i < n; i++) {
-    laterHeart(i*160, () => {
-      if (token !== heartToken||!visible) return;
-      const h = document.createElement('span');
-      h.className = 'heart';
-      h.textContent = Math.random() < .5 ? '💕' : '✨';
-      h.style.left = (42 + Math.random() * 108) + 'px';
-      h.style.top = (95 + Math.random() * 30) + 'px';
-      card.appendChild(h);heartNodes.add(h);
-      laterHeart(1500,()=>{h.remove();heartNodes.delete(h)});
-    });
+  const key = `${sheet}:${frame}:${direction}:${recipe}`;
+  if (key !== painted) {
+    sprite.style.transform = `scale(${direction*scale},${scale})`;
+    sprite.style.backgroundPosition = `-${frame%cells*width}px -${Math.floor(frame/cells)*200}px`;
+    sprite.dataset.animation = turn ? 'turn' : recipe;
+    sprite.dataset.frame = frame;
+    painted = key;
   }
+  prop.style.left = `${148+107*propSide}px`;
 }
-window.setState = function (state, detail = '') {
-  const cfg = TEXT[state] || TEXT.idle;
-  const changed = state !== activeState;
-  if (state === 'connecting' || state === 'disconnecting') lastOperation = state;
-  else if (state === 'ok' || state === 'off' || state === 'idle') lastOperation = '';
-  activeState = state;
-  document.querySelector('.card').setAttribute?.('data-performance',state);
-  // Progress updates never restart the animation. Wait and terminal states may
-  // share a loop; finish the wearing/taking-off action if it is still playing.
-  if (changed || !activeAnim) {
-    const completingOn=state==='ok'&&activeAnim==='headphonesOn'&&!reducedMotion;
-    const completingOff=state==='off'&&activeAnim==='headphonesOff'&&!reducedMotion;
-    if (!completingOn&&!completingOff) {
-      const next=state === 'fail' && lastOperation === 'disconnecting' ? 'failedDisconnect' : cfg.anim;
-      // Ordered on/off paths share exactly the same cells. Reverse from the
-      // displayed cell, not the opposite end, for a fast cancellation/retry.
-      const reversing=visible&&!reducedMotion&&(
-        (activeAnim==='headphonesOn'&&next==='headphonesOff')||
-        (activeAnim==='headphonesOff'&&next==='headphonesOn'));
-      playRow(next,reversing?displayedFrame:null);
+
+function advance() {
+  const row = recipe === 'grip' ? {sheet:'catch',order:bridge,next:'tug'}
+    : recipe === 'relax' ? {sheet:'tug',order:bridge,next:'release'} : recipes[recipe];
+  shownSheet = row.sheet;
+  displayed = row.order[step];
+  if (step+1 < row.order.length) { step++; return; }
+  if (row.next === 'bare' && state === 'connecting') startChase();
+  else if (row.next) select(row.next);
+  else step = 0;
+}
+
+function postPosition(now, force = false) {
+  const position = Math.round(x*1000);
+  if (!operation || position === lastPosted || (!force && now-lastPostedAt < 26)) return;
+  lastPosted = position; lastPostedAt = now;
+  try { chrome.webview.postMessage(`pet-motion:${operation}:${position}`); } catch (_) {}
+}
+
+function updateMotion(elapsed, now) {
+  if (state === 'connecting' && recipe === 'run') {
+    travel += elapsed;
+    const angle = travel*Math.PI/crossingMs;
+    x = (1+Math.cos(angle))/2;
+    velocity = -Math.PI*Math.sin(angle)/(2*crossingMs);
+    facing = travel%(crossingMs*2) < crossingMs ? -1 : 1;
+    const edge = Math.round(travel/crossingMs);
+    const delta = travel-edge*crossingMs;
+    turn = edge && Math.abs(delta) <= turnHalfMs
+      ? {progress:(delta+turnHalfMs)/(2*turnHalfMs),inbound:edge%2 ? -1 : 1} : null;
+    propSide = turn ? turn.inbound*(1-2*turn.progress) : facing;
+    bob = Math.sin(travel/120)*8-(turn ? 24*Math.sin(turn.progress*Math.PI) : 0);
+    tilt = Math.sin(travel/155)*14;
+    prop.style.transform = `translateY(${bob}px) rotate(${tilt*propSide}deg)`;
+    postPosition(now);
+  } else if (brake) {
+    brake.elapsed += elapsed;
+    const phase = Math.min(1,brake.elapsed/brakeMs);
+    const ease = phase*(2-phase);
+    x = clip(brake.start+brake.velocity*brakeMs/2*ease,0,1);
+    if (brake.turn) {
+      const end = brake.side === brake.turn.inbound ? 0 : 1;
+      turn = {...brake.turn,progress:brake.turn.progress+(end-brake.turn.progress)*ease};
+    }
+    const horizontal = 31*brake.side-107*brake.propSide;
+    prop.style.transform = `translate(${horizontal*ease}px,${brake.bob+(93-brake.bob)*ease}px) rotate(${brake.tilt*brake.propSide*(1-ease)}deg) scale(${1-.48*ease})`;
+    postPosition(now,phase===1);
+    if (phase === 1) {
+      facing = brake.side;
+      brake = null; turn = null; prop.hidden = true;
+      select('catch'); advance(); frameElapsed = 0;
     }
   }
-  title.className = 'bubble-title' + (cfg.dots ? ' dots' : '');
-  title.textContent = state === 'fail'
-    ? (lastOperation === 'disconnecting' ? '断开未完成'
-      : lastOperation === 'connecting' ? '连接未完成' : cfg.text)
-    : cfg.text;
-  detailLine.textContent = typeof detail === 'string' && detail.trim()
-    ? detail.trim().slice(0, 100) : (cfg.detail || '');
+}
+
+function schedule() {
+  if (visible && !document.hidden && !reduced && raf === null) raf = requestAnimationFrame(tick);
+}
+
+function tick(now) {
+  raf = null;
+  if (!visible || reduced || document.hidden) return;
+  const elapsed = clip(now-was,0,100);
+  was = now;
+  frameElapsed += elapsed;
+  if (frameElapsed >= 50) { frameElapsed %= 50; advance(); }
+  updateMotion(elapsed, now);
+  paint();
+  schedule();
+}
+
+function stopClock() {
+  if (raf !== null) cancelAnimationFrame(raf);
+  raf = null;
+}
+
+function settleReduced() {
+  brake = null; turn = null; prop.hidden = true;
+  if (state === 'ok' || state === 'disconnecting' || (state === 'fail' && recipe === 'wear')) select('wear');
+  else select('bare');
+  advance();
+}
+
+window.setState = (next, detail = '', seq = operation) => {
+  if (seq !== operation || !Object.hasOwn(text,next)) return;
+  const previous = state;
+  if ((next === 'ok' && previous !== 'connecting' && previous !== 'ok')
+      || (next === 'off' && previous !== 'disconnecting' && previous !== 'off')
+      || (next === 'cancelled' && previous !== 'cancelling' && previous !== 'cancelled')) return;
+
+  if (next !== previous) {
+    const finishRemoval = next === 'connecting' && previous === 'off' && ['relax','release'].includes(recipe) && !reduced;
+    state = next; brake = null;
+    if (!finishRemoval) bridge = [];
+    if (next === 'connecting') {
+      if (!finishRemoval) startChase();
+    }
+    else if (next === 'ok') {
+      if (recipe === 'run' && !reduced) {
+        const side = turn ? (turn.progress < .5 ? turn.inbound : -turn.inbound) : facing;
+        brake = {start:x,velocity,elapsed:0,turn,side,propSide,bob,tilt};
+      } else { turn = null; select('catch'); }
+    } else if (next === 'disconnecting') {
+      turn = null;
+      if (shownSheet === 'catch' && displayed >= 29 && !reduced) {
+        bridge = range(displayed,28).filter((frame,index) => index%2 === 0 || frame === 28);
+        select('grip');
+      } else select('tug');
+    } else if (next === 'off') {
+      turn = null;
+      if (shownSheet === 'tug' && !reduced) {
+        const rests = [2,10,13,34,40,45];
+        const nearest = rests.reduce((best,frame) => Math.abs(frame-displayed) < Math.abs(best-displayed) ? frame : best);
+        bridge = range(displayed,nearest);
+        select('relax');
+      } else select('release');
+    } else {
+      turn = null;
+      select(next === 'fail' && previous === 'disconnecting' ? 'wear' : 'bare');
+    }
+    prop.hidden = reduced || ((next !== 'connecting' || finishRemoval) && !brake);
+    if (!brake) prop.style.transform = '';
+    frameElapsed = 0;
+    if (reduced) settleReduced();
+    else if (!brake && !finishRemoval) advance();
+    paint();
+  }
+
+  const [label,fallback,dots] = text[next];
+  const failure = next === 'fail' && previous !== 'fail'
+    ? {disconnecting:'断开未完成',connecting:'连接未完成',cancelling:'取消连接未完成'}[previous] : null;
+  title.className = 'bubble-title'+(dots?' dots':'');
+  if (next !== 'fail' || previous !== 'fail') title.textContent = failure || label;
+  detailLine.textContent = typeof detail === 'string' && detail.trim() ? detail.trim().slice(0,100) : fallback;
   detailLine.hidden = !detailLine.textContent;
-  if (changed) {heartToken++;clearHearts();}
-  if (state === 'ok' && changed) spawnHearts(4);
+  schedule();
 };
-/* AHK 可传 JSON 对象：setProgress({state, phaseText, elapsedMs})。
-   阶段与已等待时间仅反映后端进度，不在前端推断完成。 */
-window.setProgress = function (progress) {
+
+window.setProgress = (progress, seq = operation) => {
   if (!progress || typeof progress !== 'object') return;
   const phase = typeof progress.phaseText === 'string' ? progress.phaseText.trim() : '';
   const elapsed = Number(progress.elapsedMs);
-  const elapsedText = Number.isFinite(elapsed) && elapsed >= 0
-    ? `已等待 ${Math.floor(elapsed / 1000)} 秒` : '';
-  const detail = [phase, elapsedText].filter(Boolean).join(' · ');
-  window.setState(progress.state, detail);
+  const waiting = Number.isFinite(elapsed) && elapsed >= 0 ? `已等待 ${Math.floor(elapsed/1000)} 秒` : '';
+  window.setState(progress.state,[phase,waiting].filter(Boolean).join(' · '),seq);
 };
-window.showPopup = function () {
-  document.getElementById('stage').className = 'stage in';
-  if (!visible) { visible = true; step = 0; if (activeAnim) tick(); }
+
+window.showPopup = (seq = operation, initial = 'idle') => {
+  if (seq < operation) return;
+  stage.className = 'stage in';
+  const newOperation = seq !== operation || !visible;
+  if (!visible) {
+    x = 1; facing = -1; state = 'idle'; select('bare'); advance(); paint();
+  }
+  if (newOperation) {
+    operation = seq;
+    lastPosted = null; lastPostedAt = 0;
+  }
+  visible = true; was = performance.now();
+  if (newOperation) window.setState(initial,'',operation);
+  schedule();
 };
-window.hidePopup = function () {
-  document.getElementById('stage').className = 'stage out';
-  visible = false; clearTimeout(timer); heartToken++;clearHearts();
+
+window.hidePopup = (seq = operation) => {
+  if (seq !== operation) return;
+  stage.className = 'stage out';
+  visible = false;
+  stopClock();
 };
-document.getElementById('sprite').addEventListener('contextmenu', event => {
+
+motionQuery.addEventListener('change',event => {
+  reduced = event.matches; was = performance.now();
+  if (reduced) { stopClock(); settleReduced(); paint(); }
+  else if (state === 'connecting') { startChase(); advance(); paint(); }
+  schedule();
+});
+document.addEventListener('visibilitychange',() => {
+  was = performance.now();
+  if (document.hidden) stopClock();
+  else schedule();
+});
+sprite.addEventListener('contextmenu',event => {
   if (!visible || !event.isTrusted) return;
   event.preventDefault();
   try { chrome.webview.postMessage('pet-radio-menu'); } catch (_) {}
 });
-/* sprite sheet 由构建脚本内联为 data URI */
-playRow('idleLoop');
-try{chrome.webview.postMessage('petready')}catch(e){}
+advance(); paint();
+try { chrome.webview.postMessage('petready'); } catch (_) {}
 </script>
 </body>
 </html>

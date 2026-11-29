@@ -1,158 +1,157 @@
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const assert = require('node:assert/strict');
 
-const mode = process.argv[2] || '--modified';
-const path = process.argv[3] || 'webui/pet.html';
-const html = fs.readFileSync(path, 'utf8');
+const html = fs.readFileSync(process.argv[3] || 'webui/pet.html','utf8');
+const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+assert.ok(script, 'pet script exists');
 
 function boot(reduced = false) {
-  const timers = new Map();
-  const petEvents = new Map(), messages = [];
-  let nextId = 0;
-  const elements = Object.fromEntries(['stage', 'sprite', 'bubble', 'bubbleTitle', 'bubbleDetail']
-    .map(id => [id, {id, style: {}, className: '', textContent: '', hidden: false}]));
-  const card = {appendChild() {}};
-  elements.sprite.addEventListener = (event, handler) => petEvents.set(event, handler);
-  const window = {matchMedia: () => ({matches: reduced, addEventListener() {}})};
+  const frames = new Map(), messages = [], events = new Map();
+  const elements = Object.fromEntries(['stage','sprite','prop','bubbleTitle','bubbleDetail'].map(id => [
+    id, {style:{}, dataset:{}, addEventListener:(name,handler) => events.set(name,handler)},
+  ]));
+  let now = 0, nextId = 0;
+  const media = {matches:reduced, addEventListener:(name,handler) => events.set('motion:'+name,handler)};
+  const window = {matchMedia:() => media};
   const document = {
-    getElementById: id => elements[id],
-    querySelector: () => card,
-    createElement: () => ({style: {}, remove() {}}),
+    hidden:false, getElementById:id => elements[id], addEventListener:(name,handler) => events.set(name,handler),
   };
-  const context = vm.createContext({window, document, chrome: {webview: {postMessage(message) { messages.push(message); }}},
-    setTimeout: (fn, delay) => {const id = ++nextId; timers.set(id, {fn, delay}); return id;},
-    clearTimeout: id => timers.delete(id)});
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-  assert.ok(script, 'pet script exists');
-  vm.runInContext(script, context);
-  const fire = (delay) => {
-    const [id, timer] = (delay===undefined?timers.entries().next().value:[...timers.entries()].find(([,t])=>t.delay===delay)) || [];
-    assert.ok(timer, 'timer available');
-    timers.delete(id); timer.fn();
-  };
-  return {window, elements, timers, fire, petEvents, messages};
-}
-
-if (mode === '--baseline') {
-  const p = boot();
-  p.window.setState('connecting');
-  assert.equal(p.elements.bubble.textContent, '连接中');
-  assert.equal(p.elements.bubble.className, 'bubble dots');
-  p.window.showPopup();
-  assert.equal(p.elements.stage.className, 'stage in');
-  p.window.hidePopup();
-  assert.equal(p.elements.stage.className, 'stage out');
-  console.log('BASELINE_PASS legacy_pet_contract');
-} else {
-  if (!/window\.setProgress\s*=/.test(html)) {
-    console.error('FAIL progress_two_lines_and_elapsed: setProgress API missing');
-    process.exit(1);
+  vm.runInNewContext(script, {
+    window, document, performance:{now:() => now},
+    Image:class {},
+    chrome:{webview:{postMessage:message => messages.push(message)}},
+    requestAnimationFrame:fn => {const id=++nextId; frames.set(id,fn); return id;},
+    cancelAnimationFrame:id => frames.delete(id),
+  });
+  function advance(count, elapsed = 50) {
+    for (let i=0;i<count;i++) {
+      assert.equal(frames.size,1,'exactly one scheduled frame while shown');
+      const [id,fn]=frames.entries().next().value;
+      frames.delete(id); now+=elapsed; fn(now);
+    }
   }
-  assert.match(html, /id="bubbleTitle"/);
-  assert.match(html, /id="bubbleDetail"[^>]*aria-live="off"/);
-  assert.match(html, /prefers-reduced-motion: reduce/);
-  const p = boot();
-  const menuEvent = p.petEvents.get('contextmenu');
-  let captured = 0;
-  const requestMenu = (isTrusted) => menuEvent({isTrusted, preventDefault(){captured++;}});
-  requestMenu(true);
-  p.window.showPopup();
-  requestMenu(false);
-  requestMenu(true);
-  p.window.hidePopup();
-  requestMenu(true);
-  assert.equal(captured, 1);
-  assert.deepEqual(p.messages, ['petready','pet-radio-menu']);
-  console.log('PASS only_trusted_visible_pet_right_click_requests_the_native_menu');
-  assert.equal(p.timers.size,0,'hidden pet does not animate');
-  p.window.showPopup();
-  p.window.setProgress({state: 'connecting', phaseText: '正在核实链路', elapsedMs: 2500});
-  assert.equal(p.elements.bubbleTitle.textContent, '连接中');
-  assert.equal(p.elements.bubbleDetail.textContent, '正在核实链路 · 已等待 2 秒');
-  assert.equal(p.elements.bubbleDetail.hidden, false);
-  assert.equal(p.elements.bubbleTitle.className, 'bubble-title dots');
-  console.log('PASS progress_two_lines_and_elapsed');
-
-  p.fire();
-  const currentFrame = p.elements.sprite.style.backgroundPosition;
-  const timerCount = p.timers.size;
-  p.window.setProgress({state: 'connecting', phaseText: '仍在核实', elapsedMs: 3200});
-  assert.equal(p.elements.sprite.style.backgroundPosition, currentFrame);
-  assert.equal(p.timers.size, timerCount);
-  assert.equal(p.elements.bubbleDetail.textContent, '仍在核实 · 已等待 3 秒');
-  console.log('PASS progress_update_does_not_restart_animation');
-
-  // The 49 cells are one ordered action and stop at the completed pose.
-  const frameOf = pos => { const [col,row] = [...pos.matchAll(/-(\d+)px/g)].map(x=>Number(x[1])/150); return row*7+col; };
-  assert.equal(frameOf(currentFrame),1);
-  for(let i=2;i<=48;i++){p.fire(); assert.equal(frameOf(p.elements.sprite.style.backgroundPosition),i);}
-  assert.equal(p.timers.size,1,'next wait-loop is scheduled');
-  p.fire();assert.match(p.elements.sprite.style.backgroundImage,/headphones-wait-49/);
-  assert.equal(frameOf(p.elements.sprite.style.backgroundPosition),0);
-  for(let i=1;i<=48;i++){p.fire();assert.equal(frameOf(p.elements.sprite.style.backgroundPosition),i);}
-  p.fire();assert.equal(frameOf(p.elements.sprite.style.backgroundPosition),47);
-  console.log('PASS headphones_49_frame_order_and_wait_loop');
-
-  p.window.setState('disconnecting', '正在断开设备');
-  assert.equal(p.elements.bubbleTitle.textContent, '断开中');
-  assert.equal(p.elements.bubbleDetail.textContent, '正在断开设备');
-  p.window.setProgress({state: 'disconnecting', phaseText: '<b>原样文本</b>', elapsedMs: -1});
-  assert.equal(p.elements.bubbleDetail.textContent, '<b>原样文本</b>');
-  p.window.setState('fail', '断开状态尚未确认');
-  assert.equal(p.elements.bubbleTitle.textContent, '断开未完成');
-  assert.equal(p.elements.bubbleDetail.textContent, '断开状态尚未确认');
-  p.window.setState('fail', '正在重新核实');
-  assert.equal(p.elements.bubbleTitle.textContent, '断开未完成');
-  assert.match(p.elements.sprite.style.backgroundImage,/headphones-fail-49/);
-  for(let i=1;i<=20;i++)p.fire();
-  assert.equal(frameOf(p.elements.sprite.style.backgroundPosition),20);
-  p.fire();assert.match(p.elements.sprite.style.backgroundImage,/headphones-wait-49/);
-  assert.equal(p.timers.size,1,'disconnect failure continues wearing loop');
-  p.window.setState('off');
-  assert.equal(p.elements.bubbleDetail.textContent, '设备已断开');
-  assert.match(p.elements.sprite.style.backgroundImage,/headphones-idle-49/);
-  assert.equal(p.timers.size,1,'terminal off pose continues idle while visible');
-  p.window.setState('connecting');
-  assert.equal(p.timers.size,1);p.window.hidePopup();assert.equal(p.timers.size,0);
-  p.window.showPopup();assert.equal(p.timers.size,1);p.window.hidePopup();
-  console.log('PASS hidden_pet_cancels_frames_and_resumes_on_show');
-  console.log('PASS terminal_animation_stops_and_text_is_plain');
-
-  const early=boot();early.window.showPopup();early.window.setState('connecting');
-  early.fire(50);early.fire(50);early.window.setState('ok');
-  assert.match(early.elements.sprite.style.backgroundImage,/headphones-49/);
-  for(let i=3;i<=48;i++)early.fire(50);early.fire(50);
-  assert.match(early.elements.sprite.style.backgroundImage,/headphones-wait-49/);
-  early.window.setState('disconnecting');assert.equal(frameOf(early.elements.sprite.style.backgroundPosition),48);
-  early.fire(50);early.window.setState('off');
-  assert.match(early.elements.sprite.style.backgroundImage,/headphones-49/);
-  for(let i=46;i>=0;i--)early.fire(50);early.fire(50);
-  assert.match(early.elements.sprite.style.backgroundImage,/headphones-idle-49/);
-  early.window.hidePopup();assert.equal(early.timers.size,0);
-  console.log('PASS early_terminal_preserves_action_then_continuous_idle');
-
-  const reverse=boot();reverse.window.showPopup();reverse.window.setState('connecting');
-  for(let i=1;i<=12;i++)reverse.fire(50);
-  assert.equal(frameOf(reverse.elements.sprite.style.backgroundPosition),12);
-  reverse.window.setState('disconnecting');
-  assert.equal(frameOf(reverse.elements.sprite.style.backgroundPosition),12);
-  reverse.fire(50);assert.equal(frameOf(reverse.elements.sprite.style.backgroundPosition),11);
-  assert.equal(reverse.timers.size,1);
-  console.log('PASS cancelling_mid_wear_reverses_from_displayed_frame');
-  reverse.window.setState('connecting');
-  assert.equal(frameOf(reverse.elements.sprite.style.backgroundPosition),11);
-  for(let i=12;i<=48;i++){reverse.fire(50);assert.equal(frameOf(reverse.elements.sprite.style.backgroundPosition),i);}
-  reverse.fire(50);assert.match(reverse.elements.sprite.style.backgroundImage,/headphones-wait-49/);
-  reverse.window.hidePopup();assert.equal(reverse.timers.size,0);
-  console.log('PASS reconnecting_mid_remove_resumes_forward_motion_then_wait');
-  const quiet = boot(true);
-  assert.equal(quiet.timers.size, 0);
-  quiet.window.setProgress({state: 'connecting', phaseText: '正在连接', elapsedMs: 0});
-  assert.equal(quiet.timers.size, 0);
-  quiet.window.setState('ok');
-  assert.equal(quiet.timers.size, 0);
-  assert.equal(quiet.elements.bubbleTitle.textContent, '连接已就绪');
-  assert.equal(quiet.elements.bubbleDetail.textContent, '请试听确认声音');
-  console.log('PASS reduced_motion_freezes_sprite_and_hearts');
+  function show(seq, state) {window.showPopup(seq,state);}
+  const animation=() => elements.sprite.dataset.animation;
+  const positions=seq => messages.filter(message=>message.startsWith('pet-motion:'+seq+':'))
+    .map(message=>Number(message.split(':')[2]));
+  return {window, document, elements, frames, messages, events, advance, show, animation, positions};
 }
+
+const pet=boot();
+let menuClicks=0;
+const contextmenu=isTrusted=>pet.events.get('contextmenu')({isTrusted,preventDefault(){menuClicks++;}});
+contextmenu(true);
+pet.show(1,'connecting');
+contextmenu(false);
+contextmenu(true);
+assert.equal(menuClicks,1);
+assert.deepEqual(pet.messages,['petready','pet-radio-menu']);
+console.log('PASS only_trusted_visible_pet_right_click_requests_the_native_menu');
+
+pet.window.setProgress({state:'connecting',phaseText:'正在核实链路',elapsedMs:2500},1);
+assert.equal(pet.elements.bubbleTitle.textContent,'连接中');
+assert.equal(pet.elements.bubbleDetail.textContent,'正在核实链路 · 已等待 2 秒');
+pet.advance(7);
+const progressFrame=pet.elements.sprite.dataset.frame;
+pet.window.setProgress({state:'connecting',phaseText:'<b>原样文本</b>',elapsedMs:-1},1);
+assert.equal(pet.elements.sprite.dataset.frame,progressFrame);
+assert.equal(pet.elements.bubbleDetail.textContent,'<b>原样文本</b>');
+console.log('PASS progress_only_changes_plain_text');
+
+pet.advance(45);
+assert.equal(pet.animation(),'turn');
+assert.equal(pet.elements.prop.hidden,false);
+assert.match(pet.elements.sprite.style.backgroundImage,/pet-v4-turn/);
+assert.equal(pet.positions(1).at(-1),0);
+pet.advance(14);
+assert.equal(pet.animation(),'run');
+assert.ok(pet.positions(1).at(-1)>0);
+console.log('PASS chase_moves_across_the_working_range_and_turns');
+
+const turning=boot();
+turning.show(2,'connecting');
+turning.advance(50);
+turning.window.setState('ok','',2);
+assert.equal(turning.animation(),'turn');
+assert.equal(turning.elements.prop.hidden,false);
+turning.advance(6);
+assert.equal(turning.animation(),'catch');
+assert.equal(turning.elements.prop.hidden,true);
+turning.advance(49);
+assert.equal(turning.animation(),'wear');
+assert.equal(turning.elements.bubbleTitle.textContent,'连接已就绪');
+console.log('PASS confirmation_during_turn_brakes_then_catches_and_wears');
+
+turning.show(3,'disconnecting');
+assert.equal(turning.animation(),'grip');
+turning.advance(16);
+assert.equal(turning.animation(),'tug');
+turning.advance(46);
+assert.equal(turning.animation(),'tug');
+turning.window.setState('off','',3);
+assert.ok(['relax','release'].includes(turning.animation()));
+turning.advance(60);
+assert.equal(turning.animation(),'bare');
+console.log('PASS disconnect_only_releases_after_confirmation');
+
+const interrupted=boot();
+interrupted.show(7,'connecting');
+interrupted.advance(15);
+const stoppedAt=interrupted.positions(7).at(-1);
+interrupted.show(8,'cancelling');
+interrupted.window.setState('off','',8);
+interrupted.window.setState('ok','',7);
+interrupted.window.setState('cancelled','',8);
+assert.equal(interrupted.animation(),'bare');
+assert.equal(interrupted.elements.bubbleTitle.textContent,'已取消连接');
+assert.deepEqual(interrupted.positions(8),[]);
+interrupted.show(9,'connecting');
+interrupted.advance(1,32);
+assert.ok(Math.abs(interrupted.positions(9).at(-1)-stoppedAt)<25);
+interrupted.window.setState('fail','',9);
+interrupted.window.setState('ok','',9);
+assert.equal(interrupted.animation(),'bare');
+assert.equal(interrupted.elements.prop.hidden,true);
+assert.equal(interrupted.elements.bubbleTitle.textContent,'连接未完成');
+console.log('PASS cancellation_and_failed_connection_never_wear_or_replay_stale_success');
+
+const retry=boot();
+retry.show(10,'disconnecting');
+retry.advance(10);
+retry.window.setState('fail','',10);
+retry.window.setState('off','',10);
+assert.equal(retry.animation(),'wear');
+assert.equal(retry.elements.bubbleTitle.textContent,'断开未完成');
+retry.show(11,'disconnecting');
+retry.advance(20);
+retry.window.setState('off','',11);
+retry.show(12,'connecting');
+assert.ok(['relax','release'].includes(retry.animation()));
+assert.equal(retry.elements.prop.hidden,true);
+assert.deepEqual(retry.positions(12),[]);
+retry.advance(60);
+assert.equal(retry.animation(),'run');
+assert.equal(retry.elements.prop.hidden,false);
+assert.ok(retry.positions(12).length>0);
+console.log('PASS failed_disconnect_stays_worn_and_reconnect_finishes_confirmed_removal');
+
+retry.document.hidden=true;
+retry.events.get('visibilitychange')();
+assert.equal(retry.frames.size,0);
+retry.document.hidden=false;
+retry.events.get('visibilitychange')();
+assert.equal(retry.frames.size,1);
+retry.window.hidePopup(12);
+assert.equal(retry.frames.size,0);
+console.log('PASS hidden_pet_stops_native_motion_and_frames');
+
+const quiet=boot(true);
+quiet.show(13,'connecting');
+quiet.window.setState('ok','',13);
+assert.equal(quiet.frames.size,0);
+assert.deepEqual(quiet.positions(13),[]);
+assert.equal(quiet.animation(),'wear');
+assert.equal(quiet.elements.prop.hidden,true);
+assert.equal(quiet.elements.bubbleDetail.textContent,'请试听确认声音');
+console.log('PASS reduced_motion_shows_confirmed_pose_without_running');

@@ -95,6 +95,8 @@ PetApply(state) {
     global shown
     shown.Push(state)
 }
+PetPositionAtRest() {
+}
 LogMsg(*) {
 }
 '''

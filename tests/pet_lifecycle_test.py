@@ -65,6 +65,11 @@ deviceOps["A"] := {gen:2,action:"connect",state:"retry_cancelled",started:A_Tick
 PetProgressTick()
 Check("queued_cancel_does_not_claim_disconnected", finished.Length = 0 && presentations.Length = 1 && InStr(presentations[1].detail, "已排队"))
 pendingRetryDisconnect := 0
+petCancelling := true
+deviceOps["A"] := {gen:2,action:"disconnect",state:"disconnected",started:A_TickCount-1000}
+PetProgressTick()
+Check("verified_cancellation_does_not_play_disconnect_success", finished.Length = 1 && finished[1].state = "cancelled")
+petCancelling := false
 
 presentations := [], finished := [], petBatch := ["A","B"], petBatchStarted := A_TickCount-35000
 petBatchGen := Map("A",3,"B",4), petBatchFailed := Map()
@@ -142,6 +147,8 @@ PetFade() {
 PetHideNow() {
 }
 PetApply(state) {
+}
+PetPositionAtRest() {
 }
 PetRunScheduled(*) {
 }

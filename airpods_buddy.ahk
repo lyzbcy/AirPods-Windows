@@ -16,9 +16,10 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\TrayPopup.ahk
 #Include lib\RadioQuickControl.ahk
 #Include lib\EmbeddedRadioWorker.ahk
+#Include lib\PetDesktopMotion.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.72"
+APP_VERSION   := "1.9.73"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
 ; 微软官方 Evergreen Bootstrapper 直链（约 2MB，缺失运行时时的自愈安装器）
@@ -298,10 +299,14 @@ wv2Fallback := ""   ; 提前初始化：/testpet 模式在 EnsureWebView2Runtime
 
 ; /testpet：宠物弹窗演示模式（QA/截图验证用）
 if (A_Args.Length = 1 && A_Args[1] = "/testpet") {
+    petShowSeq := 1
     if PetEnsure() {
-        for i, s in ["connecting", "ok", "disconnecting", "off", "fail"] {
-            (i = 1) ? PetShow(s) : PetUpdate(s)
-            Sleep(1700)
+        PetShow("connecting", "", 0, false, petShowSeq)
+        SetTimer(PetFade, 0)
+        for scene in [{state:"connecting", duration:5400}, {state:"ok", duration:3400},
+            {state:"disconnecting", duration:2300}, {state:"off", duration:3600}] {
+            PetUpdate(scene.state)
+            Sleep(scene.duration)
         }
         PetFade()
         Sleep(700)
@@ -551,6 +556,10 @@ petBatchTicket := 0
 petControllerReady := false
 petShowSeq := 0
 petDeferred := ""
+petShownSeq := 0
+petVisualStart := "idle"
+petMotionBounds := false
+petCancelling := false
 
 PetOnMsg(core, args) {
     global petReady, petPending
@@ -560,6 +569,10 @@ PetOnMsg(core, args) {
         m := args.TryGetWebMessageAsString()
         if m = "pet-radio-menu" {
             SetTimer(PetOpenRadioMenu, -1)
+            return
+        }
+        if InStr(m, "pet-motion:") = 1 {
+            PetReadMotion(m)
             return
         }
         if (m = "petready") {
@@ -573,11 +586,24 @@ PetOnMsg(core, args) {
                 petPending := ""
                 ; A quick terminal result must remain visible for a full dwell
                 ; after WebView2 is ready, not expire during cold startup.
-                if (pending.state = "ok" || pending.state = "off" || pending.state = "fail")
-                    SetTimer(PetFade, -2500)
+                if (pending.state = "ok" || pending.state = "off" || pending.state = "fail" || pending.state = "cancelled")
+                    SetTimer(PetFade, pending.state = "ok" || pending.state = "off" ? -3700 : -2500)
             }
         }
     }
+}
+
+PetReadMotion(message) {
+    global petVisible, petMotionBounds, petShownSeq, petShowSeq, petGui
+    if !IsSet(petVisible) || !petVisible || !IsSet(petMotionBounds) || !IsObject(petMotionBounds)
+        return
+    if (!petShownSeq || petShownSeq != petShowSeq
+        || !RegExMatch(message, "\Apet-motion:(\d{1,10}):(\d{1,4})\z", &fields)
+        || Integer(fields[1]) != petShownSeq || Integer(fields[2]) > 1000)
+        return
+    bounds := petMotionBounds
+    x := bounds.left + (bounds.right - bounds.left) * Integer(fields[2]) / 1000
+    PetDesktopMove(petGui.Hwnd, {x:x, y:bounds.y})
 }
 
 PetOpenRadioMenu() {
@@ -693,12 +719,14 @@ StartRadioRecoveryCheck(id) {
 }
 
 PetApply(state, detail := "") {
-    global petWv, petReady, petPending
+    global petWv, petReady, petPending, petShownSeq, petVisualStart
     if (!IsSet(petReady) || !petReady) {
         petPending := {state: state, detail: detail}   ; 页面就绪后补播
         return
     }
-    try petWv.ExecuteScriptAsync('showPopup();setState(' JsonStr(state) ',' JsonStr(detail) ')')
+    seq := IsSet(petShownSeq) ? petShownSeq : 0
+    initial := IsSet(petVisualStart) ? petVisualStart : state
+    try petWv.ExecuteScriptAsync('showPopup(' seq ',' JsonStr(initial) ');setState(' JsonStr(state) ',' JsonStr(detail) ',' seq ')')
 }
 
 PetEnsure() {
@@ -728,7 +756,7 @@ PetEnsure() {
     petGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "AirPodsPet")
     petGui.MarginX := 0, petGui.MarginY := 0
     petGui.BackColor := "000000"   ; Gui 底色黑 = 颜色键色；webview 透明处露出黑再被挖穿
-    petGui.Show("w200 h260 Hide")
+    petGui.Show("w340 h260 Hide")
     ; 透明方案：webview 用 DefaultBackgroundColor=真透明（旧版日志回读 00000000，
     ; 用户看到的"白"是 Gui 自身白底+白卡）；Gui 自身黑底再用颜色键挖穿。
     ; 注意 LWA_COLORKEY 只作用于顶层 GDI 表面，所以键色放在 Gui 底色而不是页面里。
@@ -762,7 +790,7 @@ PetEnsure() {
         petGui.OnEvent("Close", (*) => petGui.Hide())
         petControllerReady := true
         LogMsg("pet controller ready elapsedMs=" (A_TickCount - started))
-        if IsObject(petDeferred)
+        if IsSet(petDeferred) && IsObject(petDeferred)
             SetTimer(PetResumeDeferred, -1)
         return true
     } catch as e {
@@ -845,7 +873,7 @@ PetResumeDeferred() {
 
 PetShow(state, name := "", gen := 0, fromBatch := false, seq := 0) {
     global petGui, petWvc, petVisible, petOpName, petOpAction, petOpGen
-    global petShowSeq, petDeferred
+    global petShowSeq, petDeferred, petShownSeq, petVisualStart, petCancelling
     if (seq && seq != petShowSeq)
         return
     if !PetEnsure() {
@@ -859,19 +887,11 @@ PetShow(state, name := "", gen := 0, fromBatch := false, seq := 0) {
         return
     ; A previous operation's delayed fade must never hide a new operation.
     SetTimer(PetFade, 0), SetTimer(PetHideNow, 0), SetTimer(PetProgressTick, 0)
-    petOpName := name, petOpAction := state = "disconnecting" ? "disconnect" : "connect", petOpGen := gen
-    ; DPI 陷阱：A_ScreenWidth 是物理像素，Gui.Show 的 x/y 是逻辑坐标（会被
-    ; 系统再缩放），直接相减会把窗口摆出屏幕。这里全部走物理坐标链：
-    ; 工作区(SPI) -> 窗口实际矩形 -> SetWindowPos 原生定位。
-    petGui.Show("w200 h260 NoActivate")
-    wa := Buffer(16), rc := Buffer(16)
-    DllCall("user32\SystemParametersInfoW", "uint", 0x0030, "uint", 0, "ptr", wa, "uint", 0)
-    DllCall("user32\GetWindowRect", "ptr", petGui.Hwnd, "ptr", rc)
-    w := NumGet(rc, 8, "int") - NumGet(rc, 0, "int")
-    h := NumGet(rc, 12, "int") - NumGet(rc, 4, "int")
-    px := NumGet(wa, 8, "int") - w - 16
-    py := NumGet(wa, 12, "int") - h - 12
-    DllCall("user32\SetWindowPos", "ptr", petGui.Hwnd, "ptr", 0, "int", px, "int", py, "int", 0, "int", 0, "uint", 0x0005)
+    petShownSeq := seq, petVisualStart := state, petCancelling := state = "cancelling"
+    petOpName := name, petOpAction := state = "disconnecting" || petCancelling ? "disconnect" : "connect", petOpGen := gen
+    if !IsSet(petVisible) || !petVisible
+        PetPositionAtRest()
+    petGui.Show("NoActivate")
     ; 主窗口同款坑：隐窗创建的 WebView2 控制器 IsVisible=false 会挂起渲染（白屏）
     petWvc.Fill()
     petWvc.IsVisible := true
@@ -884,8 +904,16 @@ PetShow(state, name := "", gen := 0, fromBatch := false, seq := 0) {
         SetTimer(PetFade, -9000) ; /testpet 演示模式，无实际操作可跟踪
 }
 
+PetPositionAtRest() {
+    global petGui, petMotionBounds
+    anchor := DllCall("user32\GetForegroundWindow", "ptr")
+    petMotionBounds := PetDesktopBounds(petGui.Hwnd, anchor)
+    if IsObject(petMotionBounds)
+        PetDesktopMove(petGui.Hwnd, {x:petMotionBounds.right, y:petMotionBounds.y})
+}
+
 PetUpdate(state, detail := "") {
-    global petVisible, petPending
+    global petVisible, petPending, petShownSeq
     if (!IsSet(petVisible) || !petVisible)
         return
     global petWv, petReady
@@ -893,7 +921,8 @@ PetUpdate(state, detail := "") {
         petPending := {state: state, detail: detail}
         return
     }
-    try petWv.ExecuteScriptAsync('setState(' JsonStr(state) ',' JsonStr(detail) ')')
+    seq := IsSet(petShownSeq) ? petShownSeq : 0
+    try petWv.ExecuteScriptAsync('setState(' JsonStr(state) ',' JsonStr(detail) ',' seq ')')
 }
 
 PetFinish(state, detail := "") {
@@ -901,7 +930,7 @@ PetFinish(state, detail := "") {
     SetTimer(PetProgressTick, 0)
     PetUpdate(state, detail)
     if (IsSet(petReady) && petReady)
-        SetTimer(PetFade, -2500)
+        SetTimer(PetFade, state = "ok" || state = "off" ? -3700 : -2500)
 }
 
 PetPhaseText(action, state) {
@@ -920,16 +949,17 @@ PetPhaseText(action, state) {
 }
 
 PetProgress(state, detail, elapsed) {
-    global petReady, petWv
+    global petReady, petWv, petShownSeq
     if (!IsSet(petReady) || !petReady)
         return
     payload := '{"state":' JsonStr(state) ',"phaseText":' JsonStr(detail) ',"elapsedMs":' Max(0, elapsed) '}'
-    try petWv.ExecuteScriptAsync('setProgress(' payload ')')
+    try petWv.ExecuteScriptAsync('setProgress(' payload ',' petShownSeq ')')
 }
 
 PetProgressTick() {
     global petVisible, petOpName, petOpAction, petOpGen, petBatch, petBatchGen, petBatchFailed
     global petBatchStarted, deviceOps, pendingRetryDisconnect, actionEpoch
+    global petCancelling
     if (!IsSet(petVisible) || !petVisible || petOpName = "") {
         SetTimer(PetProgressTick, 0)
         return
@@ -959,7 +989,7 @@ PetProgressTick() {
     name := petOpName
     if (petOpAction = "disconnect" && IsObject(pendingRetryDisconnect)
         && pendingRetryDisconnect.name = name && pendingRetryDisconnect.epoch = actionEpoch) {
-        PetProgress("disconnecting", "取消连接已排队，等待当前请求结束", A_TickCount - pendingRetryDisconnect.started)
+        PetProgress("cancelling", "取消连接已排队，等待当前请求结束", A_TickCount - pendingRetryDisconnect.started)
         return
     }
     if !deviceOps.Has(name) || deviceOps[name].gen != petOpGen || deviceOps[name].action != petOpAction {
@@ -967,8 +997,10 @@ PetProgressTick() {
         return
     }
     op := deviceOps[name]
+    cancelling := IsSet(petCancelling) && petCancelling
     if DeviceProgressJson(name) != "null" {
-        PetProgress(petOpAction = "connect" ? "connecting" : "disconnecting", PetPhaseText(petOpAction, op.state), A_TickCount - op.started)
+        PetProgress(cancelling ? "cancelling" : petOpAction = "connect" ? "connecting" : "disconnecting",
+            PetPhaseText(petOpAction, op.state), A_TickCount - op.started)
         return
     }
     if (petOpAction = "connect" && op.state = "ready")
@@ -976,7 +1008,7 @@ PetProgressTick() {
     else if (petOpAction = "connect" && op.state = "disconnected")
         PetFinish("fail", "设备已断开，连接未完成")
     else if (petOpAction = "disconnect" && op.state = "disconnected")
-        PetFinish("off", "Windows 已确认断开")
+        PetFinish(cancelling ? "cancelled" : "off", "Windows 已确认断开")
     else if (petOpAction = "connect" && (op.state = "audio_failed" || op.state = "playback_unavailable" || op.state = "playback_unverified" || op.state = "audio_lost"))
         PetFinish("fail", "声音未就绪，请查看 Windows 输出")
     else if (op.state = "service_failed" || op.state = "link_failed" || op.state = "disconnect_failed")
@@ -988,12 +1020,12 @@ PetProgressTick() {
 }
 
 PetFade() {
-    global petVisible, petWv
+    global petVisible, petWv, petShownSeq
     if (!IsSet(petVisible) || !petVisible)
         return
     SetTimer(PetFade, 0)
     SetTimer(PetProgressTick, 0)
-    try petWv.ExecuteScriptAsync('hidePopup()')
+    try petWv.ExecuteScriptAsync('hidePopup(' petShownSeq ')')
     SetTimer(PetHideNow, -400)
 }
 
@@ -2205,11 +2237,15 @@ StartReconnect(name) {
 }
 
 ContinueReconnect(name, gen, epoch) {
-    global deviceOps, actionEpoch
+    global deviceOps, actionEpoch, petVisible, petOpName, petOpGen, petOpAction
     if (!OpCurrent(name, gen) || actionEpoch != epoch
         || !deviceOps[name].HasOwnProp("reconnecting") || !deviceOps[name].reconnecting
         || !deviceOps[name].HasOwnProp("downVerifiedAt"))
         return
+    ; The pet can finish the confirmed removal while the normal reconnect
+    ; submits immediately. The main window still reports a single reconnect.
+    if IsSet(petVisible) && petVisible && petOpName = name && petOpGen = gen && petOpAction = "disconnect"
+        PetFinish("off", "已确认断开，正在重新连接")
     result := DoAction(name, "connect", false, true)
     if result = "ok" {
         LogMsg("manual reconnect connection submitted address=" name)
@@ -2235,7 +2271,7 @@ DoAction(name, action, fromBatch := false, reconnecting := false) {
             SetOpState(name, deviceOps[name].gen, "retry_cancelled")
             pendingRetryDisconnect := {name: name, epoch: actionEpoch, started: A_TickCount, scheduled: false}
             LogMsg("KS retry cancellation queued same-target disconnect: '" name "'")
-            try PetSchedule("disconnecting", name, deviceOps[name].gen, fromBatch)
+            try PetSchedule("cancelling", name, deviceOps[name].gen)
             catch as e
                 LogMsg("pet queued display failed: " e.Message, "WARN")
             return "ok"
@@ -2247,6 +2283,9 @@ DoAction(name, action, fromBatch := false, reconnecting := false) {
     if !dev
         return "notfound"
     name := DeviceKey(dev)
+    cancelling := action = "disconnect" && !fromBatch && !reconnecting && deviceOps.Has(name)
+        && deviceOps[name].action = "connect"
+        && (deviceOps[name].state = "retry_cancelled" || DeviceProgressJson(name) != "null")
     actionEpoch++
     pendingRetryDisconnect := 0
     ; Any accepted newer action revokes an older reconnect continuation.
@@ -2278,7 +2317,12 @@ DoAction(name, action, fromBatch := false, reconnecting := false) {
         payload := '{"address":' JsonStr(deviceOps[name].address) ',"action":' JsonStr(action) ',"mic":' (deviceOps[name].micRequested && !deviceOps[name].stereoCall ? "true" : "false") ',"micRestore":' (deviceOps[name].micRestore ? "true" : "false") ',"preferHfp":' (deviceOps[name].preferHfp ? "true" : "false") '}'
         if !StartBackgroundJob("bluetooth", payload, (result, job) => FinishBluetoothAction(name, action, gen, result), 30000)
             throw Error("Bluetooth worker launch failed")
-        try PetSchedule(action = "connect" ? "connecting" : "disconnecting", name, gen, fromBatch)
+        try {
+            if cancelling
+                PetSchedule("cancelling", name, gen)
+            else
+                PetSchedule(action = "connect" ? "connecting" : "disconnecting", name, gen, fromBatch)
+        }
         catch as e
             LogMsg("pet display failed: " e.Message, "WARN")
         return "ok"

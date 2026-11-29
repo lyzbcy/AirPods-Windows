@@ -44,7 +44,7 @@ SetOpState("P", progressGen, "link_retrying")
 Check("retry_worker_is_explicit_phase", InStr(DeviceProgressJson("P"), '"phase":"retrying"'))
 busy := true, pendingRetryDisconnect := 0, epochBefore := actionEpoch
 Check("retry_cancel_queues_without_claiming_submission", DoAction("P", "disconnect") = "ok" && actionEpoch = epochBefore + 1 && InStr(DeviceProgressJson("P"), '"action":"disconnect","phase":"queued"'))
-Check("queued_cancel_shows_disconnect_pet", petStates.Length = 1 && petStates[1] = "disconnecting")
+Check("queued_cancel_shows_cancelling_pet", petStates.Length = 1 && petStates[1] = "cancelling")
 epochBefore := actionEpoch
 Check("duplicate_queued_cancel_is_busy_without_epoch_change", DoAction("P", "disconnect") = "busy" && actionEpoch = epochBefore)
 Check("rejected_busy_action_does_not_flash_pet", petStates.Length = 1)

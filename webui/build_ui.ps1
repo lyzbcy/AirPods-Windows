@@ -38,11 +38,7 @@ $agent = $agent.Replace('assets/face_heart.png', ('data:image/png;base64,' + $fa
 Write-Host 'built: agent_built.html (brand image inlined)'
 
 $pet = Get-Content (Join-Path $PSScriptRoot 'pet.html') -Raw -Encoding UTF8
-$headphones = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $assets 'headphones-49.webp')))
-$pet = $pet.Replace('assets/headphones-49.webp', ('data:image/webp;base64,' + $headphones))
-$failure = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $assets 'headphones-fail-49.webp')))
-$pet = $pet.Replace('assets/headphones-fail-49.webp', ('data:image/webp;base64,' + $failure))
-foreach ($name in @('headphones-wait-49.webp','headphones-idle-49.webp')) {
+foreach ($name in @('pet-v4-run.webp','pet-v4-turn.webp','pet-v4-catch.webp','pet-v4-tug.webp','pet-v4-release.webp','pet-v4-headset.webp')) {
   $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $assets $name)))
   $pet = $pet.Replace('assets/'+$name, ('data:image/webp;base64,' + $data))
 }

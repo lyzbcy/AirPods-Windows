@@ -20,7 +20,7 @@ body = r'''
 #SingleInstance Off
 #Warn All, StdOut
 OnError((e, mode) => (FileAppend("ERROR " e.Message " line=" e.Line "`n", "*"), ExitApp(2)))
-failures := 0, fadeCount := 0, applied := []
+failures := 0, fadeCount := 0, applied := [], moved := []
 petReady := false, petVisible := true, petPending := ""
 petWv := 0
 PetFinish("fail", "连接未完成")
@@ -31,6 +31,13 @@ PetOnMsg(core, MockArgs())
 Check("petready_replays_terminal_state", petReady && applied.Length = 1 && applied[1].state = "fail" && applied[1].detail = "连接未完成")
 Sleep(85)
 Check("full_terminal_dwell_starts_after_petready", fadeCount = 1)
+petGui := {Hwnd:1}, petMotionBounds := {left:-1500,right:-350,y:744}, petShowSeq := 5, petShownSeq := 5
+PetReadMotion("pet-motion:4:500")
+PetReadMotion("pet-motion:5:1001")
+PetReadMotion("pet-motion:5:500")
+petShowSeq := 6
+PetReadMotion("pet-motion:5:100")
+Check("motion_is_bounded_and_only_for_the_current_operation", moved.Length = 1 && moved[1].x = -925 && moved[1].y = 744)
 FileAppend("RESULT failures=" failures "`n", "*")
 ExitApp(failures ? 1 : 0)
 Check(name, ok) {
@@ -51,6 +58,12 @@ PetApply(state, detail := "") {
 }
 PetProgressTick() {
 }
+PetOpenRadioMenu() {
+}
+PetDesktopMove(hwnd, sample) {
+    global moved
+    moved.Push(sample)
+}
 PetFade() {
     global fadeCount
     fadeCount++
@@ -61,7 +74,7 @@ JsonStr(s) {
     return s
 }
 '''
-for name in ("PetOnMsg", "PetUpdate", "PetFinish"):
+for name in ("PetOnMsg", "PetReadMotion", "PetUpdate", "PetFinish"):
     body += function(name).replace("-2500", "-40")
 
 with tempfile.TemporaryDirectory(prefix="apb_pet_ready_") as directory:
