@@ -33,13 +33,22 @@ public sealed class PcmCaptureBuffer
         }
     }
 
-    public ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken cancellation)
+    public ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken cancellation) =>
+        ReadCore(destination, cancellation, false);
+
+    // A successful USB audio packet must contain a complete nominal frame.
+    // Preserve a fragmented producer write until the next scheduling interval.
+    public ValueTask<int> ReadCompleteAsync(Memory<byte> destination, CancellationToken cancellation) =>
+        ReadCore(destination, cancellation, true);
+
+    ValueTask<int> ReadCore(Memory<byte> destination, CancellationToken cancellation, bool completeOnly)
     {
         cancellation.ThrowIfCancellationRequested();
         if (destination.Length % 2 != 0)
             throw new ArgumentException("PCM destination must fit whole 16-bit samples", nameof(destination));
         lock (gate)
         {
+            if (completeOnly && used < destination.Length) return ValueTask.FromResult(0);
             int count = Math.Min(destination.Length, used);
             int first = Math.Min(queue.Length - head, count);
             queue.AsSpan(head, first).CopyTo(destination.Span);

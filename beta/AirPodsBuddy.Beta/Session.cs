@@ -181,6 +181,8 @@ public sealed class Session : IAsyncDisposable
     async Task<T> ChangeAsync<T>(byte[] packet, TimeSpan timeout, CancellationToken cancellation, bool adaptiveOnly = false) where T : Report
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellation);
+        // The caller's deadline covers queueing as well as sending and readback.
+        limit.CancelAfter(timeout);
         await commands.WaitAsync(limit.Token);
         bool operationStarted = false;
         try
@@ -192,7 +194,6 @@ public sealed class Session : IAsyncDisposable
                     if (observedMode != NoiseMode.Adaptive)
                         throw new InvalidOperationException("Adaptive mode has not been observed");
             }
-            limit.CancelAfter(timeout);
             operationStarted = true;
             await channel.WriteAsync(packet, limit.Token);
             // Conservative boundary: only observations AFTER completed write count.

@@ -11,7 +11,8 @@
   "siteUrl": "https://lyzbcy.github.io/airpods-buddy.html",
   "iconPath": "assets/airpods-brand.png",
   "videoIds": [
-    "7677278954927066387"
+    "7677278954927066387",
+    "7698341306870893865"
   ],
   "package": {
     "type": "portable-zip",

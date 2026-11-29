@@ -279,7 +279,7 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
                 lock (gate)
                 {
                     if (generation != lease) return new(PipeStall, [], 0);
-                    reading = pcmBuffer.ReadAsync(target, cancellation);
+                    reading = pcmBuffer.ReadCompleteAsync(target, cancellation);
                 }
             }
             else
@@ -289,6 +289,9 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
                 if (generation != lease) return new(PipeStall, [], 0);
             if (bytesRead < 0 || bytesRead > BytesPerFrame || bytesRead % 2 != 0)
                 throw new InvalidDataException("The audio source returned incomplete PCM samples");
+            // Short input is not a valid 48 kHz USB audio frame. Never mark it
+            // successful or count it as proof of decoded microphone delivery.
+            if (bytesRead != BytesPerFrame) bytesRead = 0;
             results[i] = new(bytesRead, bytesRead == 0 ? NoData : 0);
             length += bytesRead;
         }

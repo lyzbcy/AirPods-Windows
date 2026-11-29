@@ -338,6 +338,14 @@ async Task CheckMicrophoneClockAsync()
     Check(retained && await buffer.ReadAsync(data, default) == 0,
         "pcm_buffer_overflow_keeps_only_newest_complete_frames");
 
+    buffer.Write(Enumerable.Repeat((byte)66, frameBytes / 2).ToArray());
+    Check(await buffer.ReadCompleteAsync(data, default) == 0,
+        "fragmented_pcm_does_not_claim_a_successful_short_usb_frame");
+    buffer.Write(Enumerable.Repeat((byte)77, frameBytes / 2).ToArray());
+    Check(await buffer.ReadCompleteAsync(data, default) == frameBytes &&
+        data.Take(frameBytes / 2).All(b => b == 66) && data.Skip(frameBytes / 2).All(b => b == 77),
+        "fragmented_pcm_preserved_and_completes_next_usb_frame");
+
     var clock = new CaptureTestClock();
     var microphone = new UsbAudioMicrophone(0x1234, 0x5678, buffer, clock);
     UsbRequest control = new(1, DeviceId + 1, false, 0, 0, 0, 0, -1, 0, [], [], []);
@@ -357,6 +365,20 @@ async Task CheckMicrophoneClockAsync()
     Check(result.ActualLength == frameBytes && result.Input.All(b => b == 44) &&
         result.IsoPackets!.SequenceEqual(new UsbIsoResult[] { new(frameBytes, 0), new(0, -61) }),
         "capture_clears_past_audio_on_activation_and_reports_missing_pcm_without_inventing_it");
+
+    byte[] halfFrame = Enumerable.Repeat((byte)88, frameBytes / 2).ToArray();
+    Check(microphone.TryWriteCapturePcm(originalCapture, halfFrame), "partial_decoder_chunk_is_buffered");
+    var partialTransfer = microphone.TransferIsoInputAsync(request, default);
+    clock.Advance(2);
+    var partialReply = await partialTransfer.WaitAsync(TimeSpan.FromSeconds(1));
+    Check(partialReply.ActualLength == 0 && partialReply.IsoPackets!.All(p => p.ActualLength == 0 && p.Status == -61),
+        "partial_capture_never_emits_short_successful_usb_packets");
+    Check(microphone.TryWriteCapturePcm(originalCapture, halfFrame), "second_decoder_chunk_completes_frame");
+    var completeTransfer = microphone.TransferIsoInputAsync(request, default);
+    clock.Advance(2);
+    var completeReply = await completeTransfer.WaitAsync(TimeSpan.FromSeconds(1));
+    Check(completeReply.ActualLength == frameBytes && completeReply.Input.All(b => b == 88),
+        "next_interval_delivers_only_complete_real_pcm");
 
     clock.Advance(50);
     var stopping = microphone.TransferIsoInputAsync(request, default);

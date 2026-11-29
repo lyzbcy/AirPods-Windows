@@ -75,6 +75,18 @@ await using (var session = new Session(fake))
 fake = new FakeChannel();
 await using (var session = new Session(fake))
 {
+    await session.StartAsync(false, TimeSpan.FromSeconds(1));
+    var first = session.ChangeNoiseAsync(NoiseMode.Anc, TimeSpan.FromSeconds(2));
+    await Until(() => fake.Writes.Count == 3);
+    try { await session.ChangeNoiseAsync(NoiseMode.Transparency, TimeSpan.FromMilliseconds(40)); Check(false, "queued command must respect its own total deadline"); }
+    catch (OperationCanceledException) { Check(session.IsOpen && fake.Writes.Count == 3, "queued timeout does not send a second command or close the active session"); }
+    fake.Push(Protocol.SetNoise(NoiseMode.Anc));
+    Check(await first == NoiseMode.Anc, "active noise switch still receives its own readback after queued timeout");
+}
+
+fake = new FakeChannel();
+await using (var session = new Session(fake))
+{
     await session.StartAsync(true, TimeSpan.FromSeconds(1));
     Check(fake.Writes.Count == 3 && fake.Writes[1].SequenceEqual(Protocol.H2Features), "h2 explicit opt-in");
     try { await session.ChangeNoiseAsync(NoiseMode.Anc, TimeSpan.FromMilliseconds(35)); Check(false, "timeout"); }

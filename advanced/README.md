@@ -263,3 +263,8 @@ UsbRadioInterface can resolve the hub's standard USB interface for the exact ins
 
 WinUsbRadio now reads device and configuration descriptors and builds a USB/IP export description. The loopback listing and import use the measured USB identifiers, revision and interface classes, with a synthetic path and bus number. Alternate settings do not inflate the interface count. Unsupported speeds and malformed configurations fail before export. The 55 offline assertions include descriptor encoding, rejection of malformed descriptors and import using the generated description. Reading the descriptors from this physical radio remains unverified.
 
+
+
+## Research revision 2026-11-30 (beta.4)
+
+Decoded PCM fragments are retained until a complete nominal 1 ms frame is available; incomplete packets never report success or count as delivered capture. AAP command deadlines include time spent waiting for the command semaphore. Transport suite 237 checks and beta 3129 assertions pass offline. No change to the public v1.9.77 bundle; physical USB enumeration and real headset capture/control still require authorized hardware acceptance. See reference/maintenance/maintenance-20261130-advanced-study.md.
