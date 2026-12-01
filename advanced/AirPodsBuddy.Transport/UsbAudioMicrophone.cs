@@ -240,15 +240,29 @@ public sealed class UsbAudioMicrophone : IUsbIsoInputDevice, IDisposable
         return [];
     }
 
-    public async Task<UsbCompletion> TransferIsoInputAsync(UsbRequest request, CancellationToken cancellation)
+    public Func<CancellationToken, Task<UsbCompletion>> ReserveIsoInput(UsbRequest request)
     {
-        int lease;
+        lock (gate)
+        {
+            // An inactive or old-generation submission must never become
+            // valid just because Windows starts a different capture later.
+            int? lease = !disposed && streaming && request.Input &&
+                request.Endpoint == CaptureEndpoint && request.IsoPackets.Count > 0 ? generation : null;
+            return cancellation => TransferReservedIsoInputAsync(request, lease, cancellation);
+        }
+    }
+
+    public Task<UsbCompletion> TransferIsoInputAsync(UsbRequest request, CancellationToken cancellation) =>
+        ReserveIsoInput(request)(cancellation);
+
+    async Task<UsbCompletion> TransferReservedIsoInputAsync(UsbRequest request, int? lease, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
         TimeSpan wait;
         lock (gate)
         {
-            if (!streaming || !request.Input || request.Endpoint != CaptureEndpoint || request.IsoPackets.Count == 0)
+            if (!streaming || generation != lease)
                 return new(PipeStall, [], 0);
-            lease = generation;
             var now = time.GetElapsedTime(streamStarted);
             var previous = captureDue ?? now;
             // Preserve cadence across ordinary wake-up jitter. After a long

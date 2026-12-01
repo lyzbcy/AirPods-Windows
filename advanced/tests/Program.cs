@@ -272,12 +272,30 @@ async Task CheckUsbMicrophoneAsync(bool class2)
             class2 ? "usb_audio2_receipt_follows_a_nonempty_tcp_reply" : "usb_audio1_receipt_follows_a_nonempty_tcp_reply");
         await RequestSample();
         await pendingPcm.Task.WaitAsync(stop.Token);
+        // A second URB is already queued on endpoint 1, not yet inside the
+        // microphone. Receiving the subsequent control reply proves the
+        // transport parsed both old submissions before reopening.
+        await RequestSample();
         Task deactivation = microphone.WaitForCaptureChangeAsync(microphone.CaptureState.Generation, stop.Token);
         Check((await Control("010B000001000000")).Status == 0, "microphone_can_disable_streaming_while_input_is_pending");
         await deactivation;
         Check(!microphone.CaptureState.Streaming, "closing_usb_stream_releases_the_capture_owner");
+        // Also submit during zero bandwidth while the old transfer owns the
+        // endpoint. That submission cannot become valid after activation.
+        await RequestSample();
+        Check((await Control("010B010001000000")).Status == 0 && microphone.CaptureState.Streaming,
+            "microphone_can_reopen_while_old_usb_requests_are_queued");
         releasePcm.SetResult();
-        Check((await Receive()).Status == -32, "late_pcm_is_not_exported_after_switching_to_zero_bandwidth");
+        var oldFirst = await Receive();
+        var oldQueued = await Receive();
+        var idleQueued = await Receive();
+        Check(oldFirst.Status == -32 && oldQueued.Status == -32 && idleQueued.Status == -32 && reads == 2,
+            "inflight_old_queued_and_zero_bandwidth_urbs_never_read_the_reopened_capture");
+        await RequestSample();
+        var current = await Receive();
+        Check(current.Status == 0 && current.Data.Length == 112 && reads == 3 &&
+            current.Data.AsSpan(0, 96).ToArray().All(b => b == 0x36),
+            "new_usb_request_can_read_only_the_reopened_capture");
     }
     finally
     {

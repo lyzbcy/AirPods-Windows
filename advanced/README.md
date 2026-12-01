@@ -292,3 +292,20 @@ The microphone diagnostic emits only aggregate counts at teardown: written, remo
 The session buffers early audio during the START write and releases it only after that write succeeds. Audio preceding START is ignored; failed writes discard buffered input and attempt STOP. The microphone diagnostic detects missing valid access units (5 s), missing initial accepted PCM (10 s), subsequent PCM inactivity (5 s), and unexpected decoder EOF. The existing teardown and recovery path runs on failure; ordinary USB stream reconfiguration still uses generation isolation. The protocol lacks transaction IDs, so hardware testing remains necessary to assess late peer packets after capture restart.
 
 Offline results: 3183 session/protocol assertions, 251 transport checks (including 60 seconds of virtual-time burst input and USB wakeup jitter, with 5.76 MB reproduced exactly), 7 WinForms fixture checks, and the optional public AAC-ELD sample probe. The probe compares 8192 PCM16 samples at 48 kHz against direct decoding and verifies the remaining 64 bytes complete the next 96-byte USB frame. It also verifies PCM inactivity and decoder EOF. No physical capture or adapter binding is exercised.
+
+### Queued USB capture generation (Windows candidate 1.9.81)
+
+A USB/IP ISO request now reserves the capture generation when the wire reader
+accepts the submission, before waiting for the per-endpoint semaphore. An
+old-generation or zero-bandwidth request returns a stalled completion even if
+its execution starts after a rapid reopen. Only a newly submitted request may
+read PCM from the reopened stream. The regular synchronous/direct entry
+point uses the same reservation contract.
+
+The loopback test blocks the first Audio 1.0/2.0 input callback, sends another
+input request, closes streaming, submits an input at zero bandwidth, reopens,
+then releases the original callback. The control replies establish ordering.
+Before the fix the queued old request incorrectly read PCM from the new
+generation; after the fix all three requests stall, the reader count remains
+unchanged, and a fresh request returns exactly one PCM frame. The same tests
+run for both USB audio class variants. No real microphone or driver is opened.

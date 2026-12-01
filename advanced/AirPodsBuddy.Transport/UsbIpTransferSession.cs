@@ -11,6 +11,11 @@ public interface IUsbTransferDevice
 public interface IUsbIsoInputDevice : IUsbTransferDevice
 {
     Task<UsbCompletion> TransferIsoInputAsync(UsbRequest request, CancellationToken cancellation);
+
+    // Reserve state at wire submission, before the endpoint semaphore can
+    // delay execution. Stateless devices can keep the default behavior.
+    Func<CancellationToken, Task<UsbCompletion>> ReserveIsoInput(UsbRequest request) =>
+        cancellation => TransferIsoInputAsync(request, cancellation);
 }
 
 // Runs after USB/IP import has selected a particular device. The caller owns
@@ -87,13 +92,18 @@ public sealed class UsbIpTransferSession
         UsbCompletion completion;
         try
         {
+            // ExecuteAsync runs synchronously through this reservation when
+            // called by the wire reader; later control requests cannot replace
+            // the capture generation of an already submitted ISO request.
+            var reservedIso = request.Packets > 0 && device is IUsbIsoInputDevice iso
+                ? iso.ReserveIsoInput(request) : null;
             await endpoint.WaitAsync(token.Token);
             try
             {
                 if (request.Packets <= 0)
                     completion = await device.TransferAsync(request, token.Token);
-                else if (device is IUsbIsoInputDevice iso)
-                    completion = await iso.TransferIsoInputAsync(request, token.Token);
+                else if (reservedIso is not null)
+                    completion = await reservedIso(token.Token);
                 else
                     completion = new(-95, [], 0);
             }
