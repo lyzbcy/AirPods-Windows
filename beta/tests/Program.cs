@@ -398,6 +398,53 @@ await using (var session = new Session(fake))
     try { await capture; } catch (OperationCanceledException) { }
 }
 
+
+// The local handshake/subscription sequence is not yet an active control session.
+fake = new FakeChannel();
+await using (var session = new Session(fake))
+{
+    var handshake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    fake.WriteBarrier = handshake.Task;
+    var startup = session.StartAsync(true, TimeSpan.FromSeconds(2));
+    try
+    {
+        Check(!session.IsOpen && !session.ReadObservation().ChannelOpen,
+            "pending startup cannot advertise control availability");
+        var initialReport = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Observed += _ => initialReport.TrySetResult();
+        fake.Push(Protocol.SetNoise(NoiseMode.Adaptive));
+        await initialReport.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        Check(session.ReadNoiseState() == default && session.ReadEarState() == default,
+            "early observations are not published as an open session");
+        try
+        {
+            await session.ChangeNoiseAsync(NoiseMode.Transparency, TimeSpan.FromSeconds(1));
+            Check(false, "startup accepts a control command");
+        }
+        catch (IOException)
+        {
+            Check(fake.Writes.Count == 1 && !fake.Disposed, "premature command never writes or kills startup");
+        }
+        try
+        {
+            await session.StartAsync(false, TimeSpan.FromSeconds(1));
+            Check(false, "duplicate startup allowed");
+        }
+        catch (InvalidOperationException)
+        {
+            Check(fake.Writes.Count == 1, "duplicate startup never sends another handshake");
+        }
+    }
+    finally
+    {
+        fake.WriteBarrier = null;
+        handshake.TrySetResult();
+        await startup;
+    }
+    Check(session.IsOpen && session.ReadNoiseState().Mode == NoiseMode.Adaptive &&
+        fake.Writes.Select(x => Convert.ToHexString(x)).SequenceEqual(new[] { Protocol.Handshake, Protocol.H2Features, Protocol.Subscribe }.Select(x => Convert.ToHexString(x))), "startup retains genuine initial reports and opens after subscription");
+}
+
 Console.WriteLine($"BETA_PASS assertions={checks} hardware=false");
 
 static async Task Until(Func<bool> predicate)

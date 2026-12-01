@@ -18,7 +18,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\PetDesktopMotion.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.84"
+APP_VERSION   := "1.9.85"
 FEEDBACK_RELAY := "https://111.231.25.152:8443/airpods-feedback/feedback"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"

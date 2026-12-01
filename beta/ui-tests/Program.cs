@@ -42,7 +42,23 @@ internal static class Program
                     using var timeout = new CancellationTokenSource(3000);
                     while (received < expected) await Task.Delay(5, timeout.Token);
                 }
-                await session.StartAsync(false, TimeSpan.FromSeconds(1));
+                var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                fixture.WriteBarrier = opening.Task;
+                var startup = session.StartAsync(false, TimeSpan.FromSeconds(4));
+                await Deliver([.. Convert.FromHexString("040004000400010201580201"),
+                    .. Convert.FromHexString("0400040006000101"),
+                    .. Protocol.SetNoise(NoiseMode.Anc)], 3);
+                Check(!session.IsOpen && !ReadLabel("battery").Text.Contains('%') &&
+                    !type.GetField("receivedNoise", instance)!.GetValue(form)!.Equals(true),
+                    "pending startup reports do not advertise control availability");
+                fixture.WriteBarrier = null;
+                opening.SetResult();
+                await startup;
+                type.GetMethod("Observe", instance)!.Invoke(form, [null]);
+                Check(session.IsOpen && ReadLabel("battery").Text.Contains("88%") &&
+                    type.GetField("receivedNoise", instance)!.GetValue(form)!.Equals(true),
+                    "startup completion refreshes genuine early reports without duplicate notifications");
+                received = 0;
                 await Deliver(Convert.FromHexString("04000400040003040164010102010002010801640201"), 1);
                 Check(ReadLabel("battery").Text.Contains("左耳 100% · 右耳 0% · 盒 100%"), "component layout and live zero");
                 Check(System.Text.RegularExpressions.Regex.IsMatch(ReadLabel("battery").Text,
@@ -84,7 +100,9 @@ internal static class Program
 sealed class Fixture : IChannel
 {
     public Channel<byte[]> Incoming { get; } = Channel.CreateUnbounded<byte[]>();
-    public Task WriteAsync(byte[] data, CancellationToken cancellation) => Task.CompletedTask;
+    public Task? WriteBarrier;
+    public Task WriteAsync(byte[] data, CancellationToken cancellation) =>
+        WriteBarrier?.WaitAsync(cancellation) ?? Task.CompletedTask;
     public async Task<byte[]> ReadAsync(CancellationToken cancellation) => await Incoming.Reader.ReadAsync(cancellation);
     public bool FailClose;
     public ValueTask DisposeAsync() => FailClose

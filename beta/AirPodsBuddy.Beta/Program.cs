@@ -257,6 +257,9 @@ sealed class MainForm : Form
             next.Observed += report => Post(() => { if (ReferenceEquals(session, next)) Observe(report); });
             next.Ended += message => Post(() => { if (ReferenceEquals(session, next)) { channel.Text = message; ClearObservations(); UpdateButtons(); } });
             await next.StartAsync(h2Session, TimeSpan.FromSeconds(4));
+            // Initial notifications can precede subscription completion. Refresh
+            // all snapshots now instead of waiting for another device report.
+            Observe(null);
             channel.Text = next.IsOpen ? "控制通道已打开；功能就绪以设备状态回读为准。" : "控制通道已经结束。";
             result.Text = "请戴上 / 取下耳机观察入耳上报；收到模式上报后才开放模式按钮。";
         }
@@ -288,9 +291,9 @@ sealed class MainForm : Form
         adaptiveStatus.Text = "强度：未取得设备上报";
         ears.Text = "入耳状态：未知（等待设备上报）"; noise.Text = "降噪模式：未知（等待设备上报）";
     }
-    void Observe(Report report)
+    void Observe(Report? report)
     {
-        if (report is Ears && session is { } current)
+        if (report is null or Ears && session is { } current)
         {
             var snapshot = current.ReadEarState();
             string State(EarState value) => value switch { EarState.InEar => "入耳", EarState.Out => "未入耳", _ => "在盒内" };
@@ -301,14 +304,14 @@ sealed class MainForm : Form
                 : "入耳状态：未知（等待设备上报）";
             lastEar = snapshot.ReceivedAt;
         }
-        if (report is BatteryLevels && session is { } batterySession)
+        if (report is null or BatteryLevels && session is { } batterySession)
         {
             var (levels, receivedAt) = batterySession.ReadBatteryState();
             static string Percent(byte? value) => value.HasValue ? $"{value}%" : "未知";
             battery.Text = levels is null ? "电量：等待设备上报" :
                 $"电量（{receivedAt?.ToLocalTime():MM-dd HH:mm:ss} 最近上报）\n左耳 {Percent(levels.Left)} · 右耳 {Percent(levels.Right)} · 盒 {Percent(levels.Case)}";
         }
-        if (report is Noise or AdaptiveNoise && session is { } noiseSession)
+        if (report is null or Noise or AdaptiveNoise && session is { } noiseSession)
         {
             var state = noiseSession.ReadNoiseState(out lastNoise, out lastAdaptive);
             observedMode = state.Mode;

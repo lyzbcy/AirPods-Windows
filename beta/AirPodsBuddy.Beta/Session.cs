@@ -35,8 +35,11 @@ public sealed class Session : IAsyncDisposable
     Channel<IReadOnlyList<ReadOnlyMemory<byte>>>? microphone;
     bool microphoneAccepting;
     bool h2Enabled;
-    int closed;
-    public bool IsOpen => Volatile.Read(ref closed) == 0 && reader != null && !reader.IsCompleted;
+    int started, ready, closed;
+    // Reports can arrive during startup, but local control is not available
+    // until handshake, optional H2 features and subscription have completed.
+    public bool IsOpen => Volatile.Read(ref ready) != 0 &&
+        Volatile.Read(ref closed) == 0 && reader != null && !reader.IsCompleted;
     public event Action<Report>? Observed;
     public event Action<string>? Ended;
     public Session(IChannel channel)
@@ -82,16 +85,25 @@ public sealed class Session : IAsyncDisposable
 
     public async Task StartAsync(bool enableH2, TimeSpan timeout, CancellationToken cancellation = default)
     {
-        if (reader != null || Volatile.Read(ref closed) != 0) throw new InvalidOperationException("Session already used");
+        if (Interlocked.CompareExchange(ref started, 1, 0) != 0 || Volatile.Read(ref closed) != 0)
+            throw new InvalidOperationException("Session already used");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellation);
         limit.CancelAfter(timeout);
         reader = ReceiveAsync();
         try
         {
+            limit.Token.ThrowIfCancellationRequested();
             await channel.WriteAsync(Protocol.Handshake, limit.Token);
             if (enableH2) await channel.WriteAsync(Protocol.H2Features, limit.Token);
             await channel.WriteAsync(Protocol.Subscribe, limit.Token);
-            lock (gate) h2Enabled = enableH2;
+            limit.Token.ThrowIfCancellationRequested();
+            lock (gate)
+            {
+                if (Volatile.Read(ref closed) != 0 || reader.IsCompleted)
+                    throw new IOException("Control channel closed during startup");
+                h2Enabled = enableH2;
+                Volatile.Write(ref ready, 1);
+            }
         }
         catch { await DisposeAsync(); throw; }
     }
