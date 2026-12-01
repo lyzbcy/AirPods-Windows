@@ -87,7 +87,7 @@ if ((args.Length == 3 || (args.Length == 4 && args[3] is "--vendor-control" or "
 }
 if (args.Length == 1 && args[0] == "radio-preflight")
 {
-    string state = ReadRecoveryBlock() ?? PairedUsbRadio.Resolve(SelectedAddress()).Status.ToString();
+    string state = ReadRecoveryBlock() ?? PairedUsbRadio.ResolveForInBoxWinUsb(SelectedAddress()).Status.ToString();
     Console.WriteLine(JsonSerializer.Serialize(new { operation = "radio-preflight", state }));
     return;
 }
@@ -123,7 +123,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
         string? block = ReadRecoveryBlock();
         if (block is null)
         {
-            var route = PairedUsbRadio.Resolve(address);
+            var route = PairedUsbRadio.ResolveForInBoxWinUsb(address);
             desktopRadio = route.Instance;
             if (desktopRadio is null) block = route.Status.ToString();
         }
@@ -145,7 +145,7 @@ if (interactive || captureMicrophone || (args.Length == 1 && args[0] is "binding
         Environment.ExitCode = 2;
         return;
     }
-    string radio = (desktopRadio ?? (selected ? PairedUsbRadio.Resolve(SelectedAddress()).Instance
+    string radio = (desktopRadio ?? (selected ? PairedUsbRadio.ResolveForInBoxWinUsb(SelectedAddress()).Instance
         : Environment.GetEnvironmentVariable("AIRPODS_BUDDY_RADIO")))
         ?? throw new ArgumentException("A healthy USB Bluetooth radio for the selected device is required");
     AdapterDriverBinding.Validate(radio, "winusb.inf");

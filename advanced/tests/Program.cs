@@ -544,6 +544,17 @@ Check(PairedUsbRadio.Resolve(selectedAddress, () => [pairedNode], _ => [physical
 Check(PairedUsbRadio.Resolve(selectedAddress, () => [pairedNode], _ => [physicalRadio],
     _ => pairedRadio with { Started = false }, _ => false).Status == PairedUsbRadio.State.UnsupportedRadio,
     "radio_resolver_requires_a_started_bluetooth_usb_driver");
+var healthyRoute = new PairedUsbRadio.Resolution(PairedUsbRadio.State.Ready, physicalRadio);
+Check(PairedUsbRadio.RequireInBoxWinUsb(healthyRoute, id => id == physicalRadio
+        ? AdapterDriverBinding.Compatibility.Compatible : throw new InvalidOperationException()) == healthyRoute,
+    "compatibility_probe_uses_the_resolved_exact_radio");
+Check(PairedUsbRadio.RequireInBoxWinUsb(healthyRoute, _ => AdapterDriverBinding.Compatibility.NoMatch) ==
+    new PairedUsbRadio.Resolution(PairedUsbRadio.State.NoCompatibleWinUsb), "healthy_bluetooth_is_not_proof_of_winusb_compatibility");
+Check(PairedUsbRadio.RequireInBoxWinUsb(healthyRoute, _ => AdapterDriverBinding.Compatibility.Unavailable) ==
+    new PairedUsbRadio.Resolution(PairedUsbRadio.State.WinUsbCompatibilityUnavailable), "unknown_compatibility_never_authorizes_the_binding");
+var absentRoute = new PairedUsbRadio.Resolution(PairedUsbRadio.State.TargetAbsent);
+Check(PairedUsbRadio.RequireInBoxWinUsb(absentRoute, _ => throw new InvalidOperationException()) == absentRoute,
+    "missing_target_never_queries_a_different_radio");
 
 string journalDirectory = Path.Combine(Path.GetTempPath(), "apb-binding-test-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(journalDirectory);
@@ -553,6 +564,19 @@ try
     string journalPath = Path.Combine(journalDirectory, "adapter-recovery.json");
     radio.BeforeMutation = () => Check(File.Exists(journalPath), "baseline_is_durable_before_driver_mutation");
     var transaction = new AdapterBindingTransaction(journalDirectory, radio);
+    foreach (var compatibility in new[] { AdapterDriverBinding.Compatibility.NoMatch, AdapterDriverBinding.Compatibility.Unavailable })
+    {
+        radio.Compatibility = compatibility;
+        radio.BeforeMutation = () => throw new Exception("Incompatible device must not be mutated");
+        try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Unconfirmed compatibility accepted"); }
+        catch (InvalidOperationException)
+        {
+            Check(!File.Exists(journalPath) && radio.Current == radio.Original,
+                "unconfirmed_winusb_compatibility_stops_before_journal_and_mutation_" + compatibility);
+        }
+    }
+    radio.Compatibility = AdapterDriverBinding.Compatibility.Compatible;
+    radio.BeforeMutation = () => Check(File.Exists(journalPath), "baseline_is_durable_before_driver_mutation");
     Check(transaction.Inspect() is { Pending: false, State: "no-journal" } && !File.Exists(journalPath),
         "recovery_status_does_not_create_a_journal");
     transaction.TakeOver(radio.Original.Instance);
@@ -591,8 +615,11 @@ try
     try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Failed recovery accepted"); }
     catch (AggregateException) { Check(File.Exists(journalPath), "failed_recovery_keeps_original_durable_journal"); }
     radio.FailRecovery = false;
+    radio.Compatibility = AdapterDriverBinding.Compatibility.NoMatch;
     transaction.Recover();
     Check(radio.Current == radio.Original && !File.Exists(journalPath), "failed_recovery_can_be_retried");
+    Check(radio.Current == radio.Original, "lost_winusb_compatibility_never_blocks_original_driver_recovery");
+    radio.Compatibility = AdapterDriverBinding.Compatibility.Compatible;
     radio.FailTakeover = false;
     radio.UnhealthyTakeover = true;
     try { transaction.TakeOver(radio.Original.Instance); throw new Exception("Unhealthy WinUSB accepted"); }
@@ -1109,7 +1136,7 @@ if (OperatingSystem.IsWindows())
 if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
 {
     async Task<(int ExitCode, string Output, string Error)> RunDesktopClient(uint expectedPid, bool autoHotkey = false,
-        bool menu = false, bool desktopMenu = false)
+        bool menu = false, bool desktopMenu = false, string? rejectedState = null)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         string nonce = Guid.NewGuid().ToString("N");
@@ -1124,12 +1151,18 @@ if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
             [args[1], "radio-client"];
         foreach (string argument in prefix.Concat([nonce, expectedPid.ToString(CultureInfo.InvariantCulture)]))
             start.ArgumentList.Add(argument);
-        if (menu) start.ArgumentList.Add(desktopMenu ? "desktop-menu" : "menu");
+        if (menu) start.ArgumentList.Add(rejectedState is not null ? "desktop-rejected" : desktopMenu ? "desktop-menu" : "menu");
+        if (rejectedState is not null) start.ArgumentList.Add(rejectedState);
         using var client = Process.Start(start)!;
         async Task ServeDesktopMenuAsync()
         {
             string address = await LocalRadioControl.ReadDesktopSelectionAsync(pipe, (uint)client.Id, limit.Token);
             Check(address == selectedAddress, "native_desktop_sends_one_selection_on_the_worker_pipe");
+            if (rejectedState is not null)
+            {
+                await LocalRadioControl.ReportDesktopStartupFailureAsync(pipe, rejectedState, limit.Token);
+                return;
+            }
             await LocalRadioControl.ServeAsync(pipe, bridgeAap, limit.Token);
             await LocalRadioControl.ReportDesktopEndAsync(pipe, LocalRadioControl.EndState.Restored);
         }
@@ -1175,6 +1208,13 @@ if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
         var selectedMenu = await RunDesktopClient((uint)Environment.ProcessId, autoHotkey: true, menu: true, desktopMenu: true);
         Check(selectedMenu.ExitCode == 0 && selectedMenu.Output.Contains("tray menu follows the active worker") &&
             appUsb.Writes.Count == writesBeforeStatus, "native_desktop_channel_transitions_from_selection_to_noise_readback");
+        foreach (string state in new[] { "NoCompatibleWinUsb", "WinUsbCompatibilityUnavailable" })
+        {
+            var rejectedMenu = await RunDesktopClient((uint)Environment.ProcessId, autoHotkey: true,
+                menu: true, desktopMenu: true, rejectedState: state);
+            Check(rejectedMenu.ExitCode == 0 && rejectedMenu.Output.Contains(state) &&
+                appUsb.Writes.Count == writesBeforeStatus, "native_desktop_reports_preflight_without_enabling_menu_" + state);
+        }
     }
 }
 await bridgeAap.DisposeAsync();
@@ -1284,28 +1324,29 @@ try
     throw new Exception("Ambiguous virtual cleanup accepted");
 }
 catch (InvalidDataException) { Check(true, "virtual_cleanup_refuses_ambiguous_port_ownership"); }
+using var observedDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
 var observedCidTarget = new HciTargetLink(Convert.FromHexString("060504030201"));
 var observedCidUsb = new FakeHciUsb();
 using var observedCidBridge = new HciUsbBridge(observedCidUsb, new HciUsbEndpoints(2, 2, 1), observedCidTarget);
 observedCidUsb.Reads.Enqueue(Convert.FromHexString("0E0B010510001B00400A000200"));
 observedCidUsb.Reads.Enqueue(Convert.FromHexString("030B0042000605040302010100"));
-await observedCidBridge.TransferAsync(usbEvent, usbDeadline.Token);
-await observedCidBridge.TransferAsync(usbEvent, usbDeadline.Token);
+await observedCidBridge.TransferAsync(usbEvent, observedDeadline.Token);
+await observedCidBridge.TransferAsync(usbEvent, observedDeadline.Token);
 var preEncryptionRequest = HciAclFraming.Encode(new HciTargetLink.Lease(0x42, 0), 1,
     L2capSignaling.Connect(255, 1, 0xff00), 8);
 await observedCidBridge.TransferAsync(usbOut with
 {
     Payload = preEncryptionRequest[0], Length = preEncryptionRequest[0].Length
-}, usbDeadline.Token);
+}, observedDeadline.Token);
 observedCidUsb.Reads.Enqueue(Convert.FromHexString("080400420001"));
-await observedCidBridge.TransferAsync(usbEvent, usbDeadline.Token);
+await observedCidBridge.TransferAsync(usbEvent, observedDeadline.Token);
 await observedCidBridge.TransferAsync(usbOut with
 {
     Payload = preEncryptionRequest[1], Length = preEncryptionRequest[1].Length
-}, usbDeadline.Token);
+}, observedDeadline.Token);
 try
 {
-    await observedCidBridge.BeginControlAsync(0x1001, 0xff00, 7, 8, 9, usbDeadline.Token);
+    await observedCidBridge.BeginControlAsync(0x1001, 0xff00, 7, 8, 9, observedDeadline.Token);
     throw new Exception("Already allocated channel accepted");
 }
 catch (InvalidOperationException)
@@ -1314,7 +1355,7 @@ catch (InvalidOperationException)
 }
 try
 {
-    await observedCidBridge.BeginControlAsync(0x1001, 0, 255, 8, 9, usbDeadline.Token);
+    await observedCidBridge.BeginControlAsync(0x1001, 0, 255, 8, 9, observedDeadline.Token);
     throw new Exception("Outstanding Windows signaling identifier accepted");
 }
 catch (InvalidOperationException)
@@ -1326,12 +1367,12 @@ var passiveReply = HciAclFraming.Encode(observedCidTarget.Current!.Value, 1,
     Convert.FromHexString("03FF0800000000FF01000000"), 8);
 var observedAclRead = usbEvent with { Endpoint = 2 };
 observedCidUsb.Reads.Enqueue(passiveReply[0]);
-await observedCidBridge.TransferAsync(observedAclRead, usbDeadline.Token);
-var activateControl = observedCidBridge.BeginControlAsync(0x1001, 0, 0, 0, 0, usbDeadline.Token);
+await observedCidBridge.TransferAsync(observedAclRead, observedDeadline.Token);
+var activateControl = observedCidBridge.BeginControlAsync(0x1001, 0, 0, 0, 0, observedDeadline.Token);
 Check(!activateControl.IsCompleted && observedCidUsb.Writes.Count == 2,
     "control_waits_for_an_inbound_pdu_already_forwarded_in_part");
 observedCidUsb.Reads.Enqueue(passiveReply[1]);
-Check((await observedCidBridge.TransferAsync(observedAclRead, usbDeadline.Token)).Input.SequenceEqual(passiveReply[1]),
+Check((await observedCidBridge.TransferAsync(observedAclRead, observedDeadline.Token)).Input.SequenceEqual(passiveReply[1]),
     "the_final_passive_fragment_is_forwarded_unchanged");
 var channelWithOutstandingWindows = await activateControl;
 Check(observedCidUsb.Writes.Last().AsSpan(14).SequenceEqual(Convert.FromHexString("FFFE")),
@@ -1340,7 +1381,7 @@ Check(observedCidUsb.Writes.Last()[9] == 254, "auto_ids_preserve_the_windows_id_
 var finalReply = HciAclFraming.Encode(observedCidTarget.Current!.Value, 1,
     Convert.FromHexString("03FF0800410000FF00000000"), 27).Single();
 observedCidUsb.Reads.Enqueue(finalReply);
-Check((await observedCidBridge.TransferAsync(observedAclRead, usbDeadline.Token)).Input.SequenceEqual(finalReply) &&
+Check((await observedCidBridge.TransferAsync(observedAclRead, observedDeadline.Token)).Input.SequenceEqual(finalReply) &&
     channelWithOutstandingWindows.State == L2capChannelState.Connecting,
     "the_final_windows_response_crosses_activation_without_rewriting_its_id");
 Console.WriteLine($"RESULT checks={checks}");
@@ -1376,8 +1417,10 @@ sealed class FakeBindingBackend : IAdapterBindingBackend
     public bool FailTakeover, FailRecovery;
     public bool UnhealthyTakeover, UnhealthyRecovery;
     public bool UnboundTakeover;
+    public AdapterDriverBinding.Compatibility Compatibility = AdapterDriverBinding.Compatibility.Compatible;
     public FakeBindingBackend() { Current = Original; }
     public AdapterDriverBinding.Snapshot Read(string instance) => Current;
+    public AdapterDriverBinding.Compatibility CheckWinUsbCompatibility(string instance) => Compatibility;
     public bool Bind(AdapterDriverBinding.Snapshot expected, string inf, Guid targetClass, string? description, ulong? version)
     {
         BeforeMutation?.Invoke();

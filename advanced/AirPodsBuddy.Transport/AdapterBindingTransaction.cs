@@ -5,6 +5,7 @@ namespace AirPodsBuddy.Transport;
 public interface IAdapterBindingBackend
 {
     AdapterDriverBinding.Snapshot Read(string instance);
+    AdapterDriverBinding.Compatibility CheckWinUsbCompatibility(string instance);
     bool Bind(AdapterDriverBinding.Snapshot expected, string inf, Guid targetClass,
         string? description, ulong? version);
 }
@@ -49,6 +50,8 @@ public sealed class AdapterBindingTransaction(string directory, IAdapterBindingB
             || !original.Started || original.Problem != 0
             || string.IsNullOrWhiteSpace(original.Description))
             throw new InvalidOperationException("Only the exact Bluetooth USB radio can be taken over");
+        if (backend.CheckWinUsbCompatibility(instance) != AdapterDriverBinding.Compatibility.Compatible)
+            throw new InvalidOperationException("The selected radio has no confirmed compatible in-box WinUSB driver");
         var journal = new Journal(1, "prepared", original);
         Save(journal); // durable baseline precedes the first device mutation
         try
@@ -166,9 +169,17 @@ public sealed class AdapterBindingTransaction(string directory, IAdapterBindingB
 public sealed class WindowsAdapterBindingBackend : IAdapterBindingBackend
 {
     public AdapterDriverBinding.Snapshot Read(string instance) => AdapterDriverBinding.Read(instance);
+    public AdapterDriverBinding.Compatibility CheckWinUsbCompatibility(string instance) =>
+        AdapterDriverBinding.ProbeInBoxWinUsb(instance);
     public bool Bind(AdapterDriverBinding.Snapshot expected, string inf, Guid targetClass, string? description, ulong? version)
     {
         if (Read(expected.Instance) != expected) throw new InvalidOperationException("Driver changed since snapshot");
+        if (inf.Equals("winusb.inf", StringComparison.OrdinalIgnoreCase))
+        {
+            if (CheckWinUsbCompatibility(expected.Instance) != AdapterDriverBinding.Compatibility.Compatible)
+                throw new InvalidOperationException("WinUSB compatibility is no longer confirmed");
+            if (Read(expected.Instance) != expected) throw new InvalidOperationException("Driver changed during compatibility check");
+        }
         return AdapterDriverBinding.Install(expected.Instance, inf, targetClass, expected.Class, description, version);
     }
 }

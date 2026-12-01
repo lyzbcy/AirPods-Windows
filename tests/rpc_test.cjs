@@ -337,6 +337,12 @@ const rpc=(...args)=>context.rpc(...args),pending=()=>vm.runInContext('Object.ke
   assert.doesNotMatch(advancedNodes.radioMenuState.textContent,/%/);
   context.setRadioStartState('Closed');assert.doesNotMatch(advancedNodes.radioMenuState.textContent,/%/);
   console.log('PASS radio_observations_and_menu_are_scoped_to_the_selected_target');
+  context.setRadioStartState('NoCompatibleWinUsb');
+  assert.match(advancedNodes.radioMenuState.textContent,/没有匹配.*未开始切换/);
+  assert.equal(advancedNodes.radioMenu.hidden,true);
+  context.setRadioStartState('WinUsbCompatibilityUnavailable');
+  assert.match(advancedNodes.radioMenuState.textContent,/尚未确认.*未开始切换/);
+  console.log('PASS winusb_compatibility_block_explains_no_change');
 
   console.log('RESULT failures=0');
 })().catch(e=>{console.error(e);process.exitCode=1});

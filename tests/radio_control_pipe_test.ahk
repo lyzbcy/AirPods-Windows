@@ -2,6 +2,21 @@
 #Include ../lib/RadioQuickControl.ahk
 
 try {
+    if A_Args.Length = 4 && A_Args[3] = "desktop-rejected" {
+        tray := Menu(), availability := [], stopped := []
+        quick := RadioQuickControl(tray, A_Args[1], Integer(A_Args[2]), available => availability.Push(available),
+            "020000000001", reason => stopped.Push(reason))
+        deadline := A_TickCount + 3000
+        while quick.stage != "closed" {
+            if A_TickCount >= deadline
+                throw Error("The startup failure did not close the pending session")
+            Sleep(15)
+        }
+        if quick.IsAvailable() || availability.Length || stopped.Length != 1 || stopped[1] != A_Args[4]
+            throw Error("The host did not preserve the explicit preflight result")
+        FileAppend("PASS " stopped[1] "`n", "*")
+        ExitApp(0)
+    }
     if A_Args.Length = 3 && (A_Args[3] = "menu" || A_Args[3] = "desktop-menu") {
         tray := Menu()
         availability := []

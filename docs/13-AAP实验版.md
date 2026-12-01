@@ -121,3 +121,9 @@ scripts/build-deploy.ps1 -UsbIpInstaller <官方x64原包> -UsbIpLicense <许可
 ## 2026-12-02 · beta.7
 
 共享 AAP 会话补齐采集 START 早到帧、失败写入、排队隔离及后续音频间隔测试。独立高级耳机麦诊断增加解码输出中断和 EOF 检测，详见 [docs/11](11-通话音频与麦克风.md)。3183 项协议/会话、7 项 WinForms 回放及 251 项传输通过。1.9.78 候选未重打；真实控制通道和耳机麦仍待验。
+
+## 2026-12-02 · 1.9.79 兼容驱动前置检查
+
+选定耳机的精确 PnP 父链映射到健康物理 BTHUSB 后，使用 Windows SetupAPI 的兼容驱动列表（SPDIT_COMPATDRIVER），限制到系统自带 winusb.inf，要求唯一通用 WINUSB 节；检查前后原始驱动快照一致。无匹配返回 NoCompatibleWinUsb，查询异常或不唯一返回 WinUsbCompatibilityUnavailable，两者在桌面会话选择阶段结束且不进入接管。事务开始前及真正绑定前重新核对，恢复原驱动不依赖 WinUSB 匹配。没有修改类、安装驱动或降低系统保护的诊断操作。
+
+本机只读实测唯一 AirPods 与唯一 USB 蓝牙适配器，返回 NoCompatibleWinUsb，前后 BTHUSB 已启动、问题码 0、驱动快照一致。依据 [微软 WinUSB 设备匹配说明](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/automatic-installation-of-winusb) 和 [兼容驱动列表 API](https://learn.microsoft.com/en-us/windows/win32/api/setupapi/nf-setupapi-setupdibuilddriverinfolist)。此前 Ready 仅代表父链和 BTHUSB 健康，新版 Ready 还要求已确认当前原样驱动的兼容匹配，真实接管、耳机控制和双工仍待验。

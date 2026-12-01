@@ -7,7 +7,7 @@ namespace AirPodsBuddy.Transport;
 // that the selected device belongs to it.
 public static class PairedUsbRadio
 {
-    public enum State { Ready, TargetAbsent, AmbiguousTarget, UnsupportedRadio }
+    public enum State { Ready, TargetAbsent, AmbiguousTarget, UnsupportedRadio, NoCompatibleWinUsb, WinUsbCompatibilityUnavailable }
     public sealed record Resolution(State Status, string? Instance = null);
 
     static readonly Guid BluetoothClass = new("e0cbf06c-cd8b-4647-bb8a-263b43f0f974");
@@ -15,6 +15,21 @@ public static class PairedUsbRadio
     [SupportedOSPlatform("windows")]
     public static Resolution Resolve(string address) => Resolve(address, () => WindowsPnp.PresentNodes("BTHENUM"),
         WindowsPnp.Ancestors, AdapterDriverBinding.Read, WindowsPnp.IsUsbIpController);
+
+    [SupportedOSPlatform("windows")]
+    public static Resolution ResolveForInBoxWinUsb(string address) =>
+        RequireInBoxWinUsb(Resolve(address), AdapterDriverBinding.ProbeInBoxWinUsb);
+
+    public static Resolution RequireInBoxWinUsb(Resolution route, Func<string, AdapterDriverBinding.Compatibility> probe)
+    {
+        if (route.Status != State.Ready || route.Instance is null) return route;
+        return probe(route.Instance) switch
+        {
+            AdapterDriverBinding.Compatibility.Compatible => route,
+            AdapterDriverBinding.Compatibility.NoMatch => new(State.NoCompatibleWinUsb),
+            _ => new(State.WinUsbCompatibilityUnavailable)
+        };
+    }
 
     public static Resolution Resolve(string address, Func<IEnumerable<string>> getPresentNodes,
         Func<string, IReadOnlyList<string>> getAncestors, Func<string, AdapterDriverBinding.Snapshot> getRadio,

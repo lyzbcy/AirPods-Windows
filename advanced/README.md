@@ -94,6 +94,19 @@ PnP route of the headset selected through `AIRPODS_BUDDY_TARGET`. It outputs
 only the check result and changes no device state. The resolver follows the
 exact `BTHENUM` instance's parents to a started USB radio using `BTHUSB`. It
 rejects ambiguous target nodes and radios beneath the USB/IP controller.
+The 1.9.79 candidate additionally queries the exact radio's compatible-driver
+list with SetupAPI, restricted to the in-box `winusb.inf`. A single generic
+WINUSB match and an unchanged healthy original snapshot are required.
+`NoCompatibleWinUsb` and `WinUsbCompatibilityUnavailable` respectively mean
+no matching generic driver and an unavailable/ambiguous observation. Both stop
+before creating a binding recovery journal or setting any device class.
+This check is repeated before any WinUSB binding; restoration of the original
+driver is still allowed independently of WinUSB compatibility.
+[Microsoft compatible-driver list](https://learn.microsoft.com/en-us/windows/win32/api/setupapi/nf-setupapi-setupdibuilddriverinfolist)
+and [in-box WinUSB matching](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/automatic-installation-of-winusb).
+The current Windows 10 USB radio returns `NoCompatibleWinUsb`; before/after
+readbacks remain healthy BTHUSB. A compatible result is only a prerequisite
+for subsequent authorized hardware testing.
 `radio-session --selected --pipe <nonce>` and `radio-mic --selected <vid> <pid>`
 repeat this lookup before the normal recovery-protected takeover. These CLI
 options remove the need to provide a raw radio instance to a future desktop

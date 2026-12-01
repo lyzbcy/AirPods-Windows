@@ -12,6 +12,7 @@ public static class AdapterDriverBinding
     public sealed record Snapshot(string Instance, string Inf, Guid Class, string Description, string Service, ulong Version,
         bool Started = true, uint Problem = 0);
     public sealed class RadioNotPresentException() : IOException("Exact physical radio is not present in the device tree");
+    public enum Compatibility { Compatible, NoMatch, Unavailable }
 
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
     static extern uint CM_Locate_DevNodeW(out uint node, string instance, uint flags);
@@ -111,6 +112,60 @@ public static class AdapterDriverBinding
     }
 
     static void Check(bool ok) { if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error()); }
+
+    // A compatible-driver list is local to this device information set.
+    // Do not change the setup class or select/install a driver during preflight.
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static Compatibility ProbeInBoxWinUsb(string instance)
+    {
+        Validate(instance, "winusb.inf");
+        try
+        {
+            var baseline = Read(instance);
+            if (!baseline.Started || baseline.Problem != 0 ||
+                !baseline.Service.Equals("BTHUSB", StringComparison.OrdinalIgnoreCase))
+                return Compatibility.Unavailable;
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", "winusb.inf");
+            if (!File.Exists(path)) return Compatibility.Unavailable;
+            var set = SetupDiCreateDeviceInfoList(IntPtr.Zero, IntPtr.Zero);
+            if (set == new IntPtr(-1)) throw new Win32Exception();
+            var dev = new DeviceData { Size = (uint)Marshal.SizeOf<DeviceData>() };
+            bool listBuilt = false;
+            try
+            {
+                Check(SetupDiOpenDeviceInfoW(set, instance, IntPtr.Zero, 0, ref dev));
+                var parameters = new InstallParameters { Size = (uint)Marshal.SizeOf<InstallParameters>(), DriverPath = "" };
+                Check(SetupDiGetDeviceInstallParamsW(set, ref dev, ref parameters));
+                parameters.Flags |= 0x10000; // DI_ENUMSINGLEINF
+                parameters.DriverPath = path;
+                Check(SetupDiSetDeviceInstallParamsW(set, ref dev, ref parameters));
+                Check(SetupDiBuildDriverInfoList(set, ref dev, 2)); // SPDIT_COMPATDRIVER
+                listBuilt = true;
+                int genericMatches = 0;
+                for (uint index = 0; ; index++)
+                {
+                    var driver = new DriverData { Size = (uint)Marshal.SizeOf<DriverData>(), Description = "", Manufacturer = "", Provider = "" };
+                    if (!SetupDiEnumDriverInfoW(set, ref dev, 2, index, ref driver))
+                    {
+                        if (Marshal.GetLastWin32Error() == 259) break;
+                        throw new Win32Exception(Marshal.GetLastWin32Error());
+                    }
+                    if (GetSection(set, ref dev, ref driver).Equals("WINUSB", StringComparison.OrdinalIgnoreCase))
+                        genericMatches++;
+                }
+                if (Read(instance) != baseline) return Compatibility.Unavailable;
+                return genericMatches switch { 0 => Compatibility.NoMatch, 1 => Compatibility.Compatible, _ => Compatibility.Unavailable };
+            }
+            finally
+            {
+                if (listBuilt) SetupDiDestroyDriverInfoList(set, ref dev, 2);
+                SetupDiDestroyDeviceInfoList(set);
+            }
+        }
+        catch (Exception failure) when (failure is Win32Exception or IOException or UnauthorizedAccessException
+            or InvalidOperationException or FormatException)
+        { return Compatibility.Unavailable; }
+    }
 
     public static bool Install(string instance, string inf, Guid targetClass, Guid originalClass, string? expectedDescription = null, ulong? expectedVersion = null)
     {

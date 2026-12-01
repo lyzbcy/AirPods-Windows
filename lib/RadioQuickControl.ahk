@@ -92,7 +92,7 @@ class RadioQuickControl {
             }
             switch this.stage {
                 case "greeting":
-                    if RegExMatch(record, '\A\{"operation":"radio-startup","state":"(RecoveryRequired|RecoveryUnavailable|TargetAbsent|AmbiguousTarget|UnsupportedRadio)"\}\z', &failure)
+                    if RegExMatch(record, '\A\{"operation":"radio-startup","state":"(RecoveryRequired|RecoveryUnavailable|TargetAbsent|AmbiguousTarget|UnsupportedRadio|NoCompatibleWinUsb|WinUsbCompatibilityUnavailable)"\}\z', &failure)
                         return this.Stop(failure[1])
                     if this.selectedTarget != "" && record = '{"operation":"radio-session","state":"select-target"}' {
                         ; Sending can fail after partially delivering the selection. From

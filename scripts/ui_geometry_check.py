@@ -249,6 +249,14 @@ with sync_playwright() as pw:
         page.evaluate("()=>window.__event('radiostopped','RecoveryRequired')")
         ok('advanced_start_uses_the_selected_peer_and_reports_pending_recovery',
            not page.locator('#radioStart').is_disabled() and '尚待恢复' in page.locator('#radioMenuState').inner_text())
+        page.evaluate("()=>window.__event('radiostopped','NoCompatibleWinUsb')")
+        ok('advance_preflight_no_compatible_driver_preserves_native_connection',
+           '没有匹配' in page.locator('#radioMenuState').inner_text() and
+           '未开始切换' in page.locator('#radioMenuState').inner_text() and not page.locator('#radioMenu').is_visible())
+        page.screenshot(path=shots/'advanced-no-compatible-driver.png')
+        page.evaluate("()=>window.__event('radiostopped','WinUsbCompatibilityUnavailable')")
+        ok('advanced_preflight_unknown_is_not_presented_as_a_match',
+           '尚未确认' in page.locator('#radioMenuState').inner_text() and not page.locator('#radioMenu').is_visible())
         assert not errors,errors
     finally:
         browser.close()
