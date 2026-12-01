@@ -1,6 +1,6 @@
 # AAP 控制实验版
 
-现状：独立实验室开发 1.10.0-beta.7，尚无兼容硬件通道、未部署 beta.7，AAP 真机未验收 ｜ 负责人：项目维护者 ｜ 最后更新时间：2026-12-02
+现状：独立实验室开发 1.10.0-beta.8，尚无兼容硬件通道、未部署 beta.8，AAP 真机未验收 ｜ 负责人：项目维护者 ｜ 最后更新时间：2026-12-02
 > 读这份文档的时机：动 `beta/`、评估降噪控制可行性之前。2026-11-25 的调研定论在文末「Winsock L2CAP 定论」一节。
 
 ## 目标与边界
@@ -127,3 +127,10 @@ scripts/build-deploy.ps1 -UsbIpInstaller <官方x64原包> -UsbIpLicense <许可
 选定耳机的精确 PnP 父链映射到健康物理 BTHUSB 后，使用 Windows SetupAPI 的兼容驱动列表（SPDIT_COMPATDRIVER），限制到系统自带 winusb.inf，要求唯一通用 WINUSB 节；检查前后原始驱动快照一致。无匹配返回 NoCompatibleWinUsb，查询异常或不唯一返回 WinUsbCompatibilityUnavailable，两者在桌面会话选择阶段结束且不进入接管。事务开始前及真正绑定前重新核对，恢复原驱动不依赖 WinUSB 匹配。没有修改类、安装驱动或降低系统保护的诊断操作。
 
 本机只读实测唯一 AirPods 与唯一 USB 蓝牙适配器，返回 NoCompatibleWinUsb，前后 BTHUSB 已启动、问题码 0、驱动快照一致。依据 [微软 WinUSB 设备匹配说明](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/automatic-installation-of-winusb) 和 [兼容驱动列表 API](https://learn.microsoft.com/en-us/windows/win32/api/setupapi/nf-setupapi-setupdibuilddriverinfolist)。此前 Ready 仅代表父链和 BTHUSB 健康，新版 Ready 还要求已确认当前原样驱动的兼容匹配，真实接管、耳机控制和双工仍待验。
+
+## 2026-12-02 · beta.8 与 1.9.82 控制接口关闭生命周期
+
+- 原实现若底层接口关闭抛错，读循环结束通知未到达，所有者可能继续等待；合成接口 EOF 后注入 IOException，在修复前等待超时（已复现）。
+- 读循环、调用者主动退出及命令超时共用同一关闭任务，真实关闭未返回时两位调用者都等待；失败仍通知一次结束、清空显示并显式保留关闭异常，不把通道结束当蓝牙驱动恢复。
+- 实验室手动断开进入忙状态、完成后解锁；关闭未确认时清除观测并显示结果，不在同一次连接操作中打开另一个会话。无兼容接口时仍不得发送任何硬件命令。
+- 3188 项协议/会话与 8 项合成真实 WinForms 窗口回放通过。Windows 主程序 1.9.82 候选复用同一会话层，未安装或发版，尚无实际硬件关闭失败、模式切换或双工听音证据。

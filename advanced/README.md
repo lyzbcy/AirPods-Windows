@@ -309,3 +309,14 @@ Before the fix the queued old request incorrectly read PCM from the new
 generation; after the fix all three requests stall, the reader count remains
 unchanged, and a fresh request returns exactly one PCM frame. The same tests
 run for both USB audio class variants. No real microphone or driver is opened.
+
+### AAP close lifecycle (Windows candidate 1.9.82 / beta.8)
+
+The shared Session gives the reader and all explicit disposers one exact close
+task. A close error is retained for the caller but no longer prevents the end
+event that releases the idle desktop pipe. The caller still waits for the
+actual close task; no success or physical driver restoration is inferred from
+the event. The real named-pipe fixture injects EOF and a failing close on a
+synthetic AAP channel; it checks that the idle owner returns in time and the
+underlying close runs only once. Physical driver recovery still requires its
+independent transaction and exact readback.

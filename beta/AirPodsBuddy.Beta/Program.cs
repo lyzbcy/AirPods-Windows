@@ -145,7 +145,13 @@ sealed class MainForm : Form
         model.SelectedIndexChanged += (_, _) => SaveModel();
         scan.Click += async (_, _) => await ScanAsync();
         connect.Click += async (_, _) => await ConnectAsync();
-        disconnect.Click += async (_, _) => await DisconnectAsync();
+        disconnect.Click += async (_, _) =>
+        {
+            if (busy || closing) return;
+            busy = true; UpdateButtons();
+            try { await DisconnectAsync(); }
+            finally { EndBusy(); }
+        };
         FormClosing += async (_, e) =>
         {
             if (shutdownDone) return;
@@ -241,9 +247,11 @@ sealed class MainForm : Form
     {
         if (devices.SelectedItem is not Device target) return;
         busy = true; UpdateButtons();
-        await DisconnectAsync();
         try
         {
+            // An unconfirmed previous close cannot open another session as
+            // part of this same action.
+            if (!await DisconnectAsync()) return;
             var next = new Session(await Task.Run(() => Driver.Open(target)));
             session = next; h2Session = experimental.Checked;
             next.Observed += report => Post(() => { if (ReferenceEquals(session, next)) Observe(report); });
@@ -252,14 +260,25 @@ sealed class MainForm : Form
             channel.Text = next.IsOpen ? "控制通道已打开；功能就绪以设备状态回读为准。" : "控制通道已经结束。";
             result.Text = "请戴上 / 取下耳机观察入耳上报；收到模式上报后才开放模式按钮。";
         }
-        catch (Exception e) { await DisconnectAsync(); SetError("打开失败", e); }
+        catch (Exception e) { if (await DisconnectAsync()) SetError("打开失败", e); }
         finally { EndBusy(); }
     }
-    async Task DisconnectAsync()
+    async Task<bool> DisconnectAsync()
     {
         var old = session; session = null;
-        if (old != null) await old.DisposeAsync();
-        ClearObservations(); channel.Text = "控制通道已关闭；未断开系统蓝牙音频。"; UpdateButtons();
+        try
+        {
+            if (old != null) await old.DisposeAsync();
+            channel.Text = "控制通道已关闭；未断开系统蓝牙音频。";
+            return true;
+        }
+        catch (Exception e)
+        {
+            channel.Text = "控制通道已终止；关闭结果未确认。";
+            SetError("关闭未确认", e);
+            return false;
+        }
+        finally { ClearObservations(); UpdateButtons(); }
     }
     void ClearObservations()
     {

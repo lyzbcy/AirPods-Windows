@@ -1120,6 +1120,32 @@ if (OperatingSystem.IsWindows())
         catch (UnauthorizedAccessException) { Check(true, "worker_refuses_an_unexpected_desktop_process_before_reading_a_selection"); }
     }
 
+    // A desktop worker waiting for its next command must be woken by the
+    // session's end even if the underlying device close reports failure.
+    string closeNonce = Guid.NewGuid().ToString("N");
+    using (var closeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
+    await using (var closePipe = LocalRadioControl.CreatePipe(closeNonce))
+    await using (var closeClient = new NamedPipeClientStream(".", "AirPodsBuddy-Radio-" + closeNonce,
+        PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification))
+    {
+        var closeChannel = new FailingCloseChannel();
+        var closeSession = new AirPodsBuddy.Beta.Session(closeChannel);
+        await closeSession.StartAsync(false, TimeSpan.FromSeconds(1));
+        var waiting = LocalRadioControl.ServeAsync(closePipe, closeSession, closeLimit.Token);
+        await closeClient.ConnectAsync(closeLimit.Token);
+        using var closeReplies = new StreamReader(closeClient, Encoding.UTF8, leaveOpen: true);
+        using var closeGreeting = JsonDocument.Parse((await closeReplies.ReadLineAsync(closeLimit.Token))!);
+        Check(closeGreeting.RootElement.GetProperty("state").GetString() == "channel-open",
+            "closing_failure_fixture_waits_on_a_real_idle_desktop_pipe");
+        closeChannel.End();
+        await waiting.WaitAsync(closeLimit.Token);
+        bool failed = false;
+        try { await closeSession.DisposeAsync(); }
+        catch (IOException) { failed = true; }
+        Check(failed && closeChannel.CloseCount == 1 && !closeSession.IsOpen && !closeLimit.IsCancellationRequested,
+            "failed_aap_close_wakes_idle_desktop_pipe_without_claiming_recovery");
+    }
+
     string nonce = Guid.NewGuid().ToString("N");
     using var pipeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
     await using var controlPipe = LocalRadioControl.CreatePipe(nonce);
@@ -1494,6 +1520,21 @@ sealed class CaptureTestClock : TimeProvider
         public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
         public void Dispose() => active = false;
         public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+    }
+}
+
+sealed class FailingCloseChannel : AirPodsBuddy.Beta.IChannel
+{
+    readonly System.Threading.Channels.Channel<byte[]> messages =
+        System.Threading.Channels.Channel.CreateUnbounded<byte[]>();
+    public int CloseCount;
+    public void End() => messages.Writer.TryWrite([]);
+    public Task WriteAsync(byte[] packet, CancellationToken token) => Task.CompletedTask;
+    public async Task<byte[]> ReadAsync(CancellationToken token) => await messages.Reader.ReadAsync(token);
+    public ValueTask DisposeAsync()
+    {
+        Interlocked.Increment(ref CloseCount);
+        return ValueTask.FromException(new IOException("Injected close failure"));
     }
 }
 

@@ -58,6 +58,16 @@ internal static class Program
                 Check(true, "partial observation window bounds");
                 await (Task)type.GetMethod("DisconnectAsync", instance)!.Invoke(form, null)!;
                 Check(!ReadLabel("battery").Text.Contains('%') && ReadLabel("age").Text.Contains("强度 —"), "disconnect clears display and observation timestamps");
+                var failingFixture = new Fixture { FailClose = true };
+                var failingSession = new Session(failingFixture);
+                type.GetField("session", instance)!.SetValue(form, failingSession);
+                await failingSession.StartAsync(false, TimeSpan.FromSeconds(1));
+                bool closed = await (Task<bool>)type.GetMethod("DisconnectAsync", instance)!.Invoke(form, null)!;
+                Check(!closed && type.GetField("session", instance)!.GetValue(form) is null &&
+                    ReadLabel("channel").Text.Contains("未确认") &&
+                    ReadLabel("result").Text.Contains("IOException") &&
+                    !ReadLabel("battery").Text.Contains('%'),
+                    "failed close clears observations and retains unconfirmed cleanup");
                 result = 0;
             }
             catch (Exception error) { Console.Error.WriteLine(error); }
@@ -73,5 +83,7 @@ sealed class Fixture : IChannel
     public Channel<byte[]> Incoming { get; } = Channel.CreateUnbounded<byte[]>();
     public Task WriteAsync(byte[] data, CancellationToken cancellation) => Task.CompletedTask;
     public async Task<byte[]> ReadAsync(CancellationToken cancellation) => await Incoming.Reader.ReadAsync(cancellation);
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public bool FailClose;
+    public ValueTask DisposeAsync() => FailClose
+        ? ValueTask.FromException(new IOException("Injected close failure")) : ValueTask.CompletedTask;
 }

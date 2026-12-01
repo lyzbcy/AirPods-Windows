@@ -17,6 +17,7 @@ public readonly record struct SessionObservation(bool ChannelOpen, NoiseMode? Mo
 public sealed class Session : IAsyncDisposable
 {
     readonly IChannel channel;
+    readonly Lazy<Task> channelClose;
     readonly CancellationTokenSource lifetime = new();
     readonly SemaphoreSlim commands = new(1, 1);
     readonly object gate = new();
@@ -38,7 +39,14 @@ public sealed class Session : IAsyncDisposable
     public bool IsOpen => Volatile.Read(ref closed) == 0 && reader != null && !reader.IsCompleted;
     public event Action<Report>? Observed;
     public event Action<string>? Ended;
-    public Session(IChannel channel) => this.channel = channel;
+    public Session(IChannel channel)
+    {
+        this.channel = channel ?? throw new ArgumentNullException(nameof(channel));
+        // The reader, command timeout, and owner can all end the session.
+        // Share the exact same close completion (including any exception).
+        channelClose = new Lazy<Task>(async () => await this.channel.DisposeAsync(),
+            LazyThreadSafetyMode.ExecutionAndPublication);
+    }
 
     public NoiseState ReadNoiseState() => ReadNoiseState(out _, out _);
 
@@ -160,7 +168,13 @@ public sealed class Session : IAsyncDisposable
             lifetime.Cancel();
             lock (gate) pending?.TrySetCanceled();
             // Close the device even on unsolicited EOF/failure, not only when the UI disconnects.
-            await channel.DisposeAsync();
+            try { await channelClose.Value; }
+            catch (Exception error)
+            {
+                // A failed close must still wake the pipe/UI owner, but is
+                // not evidence of successful cleanup or restored hardware.
+                reason += $"; 关闭结果未确认（{error.GetType().Name}，0x{error.HResult:X8}）";
+            }
             Ended?.Invoke(reason);
         }
     }
@@ -300,7 +314,12 @@ public sealed class Session : IAsyncDisposable
         Interlocked.Exchange(ref closed, 1);
         lifetime.Cancel();
         lock (gate) pending?.TrySetCanceled();
-        await channel.DisposeAsync();
-        if (reader != null) await reader;
+        try { await channelClose.Value; }
+        finally
+        {
+            // Notify the owner and finish the reader even when close failed.
+            // The caller still receives the shared close failure.
+            if (reader != null) await reader;
+        }
     }
 }

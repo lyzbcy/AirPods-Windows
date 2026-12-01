@@ -181,6 +181,42 @@ await using (var session = new Session(fake))
     Check(fake.Disposed, "unsolicited EOF cleans handle");
 }
 
+// A failed device close still has to complete the session lifecycle and
+// notify the owner. The original cleanup exception remains observable.
+fake = new FakeChannel { FailDispose = true };
+{
+    var session = new Session(fake);
+    var ended = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    session.Ended += reason => ended.TrySetResult(reason);
+    await session.StartAsync(false, TimeSpan.FromSeconds(1));
+    fake.Push([]);
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+    string reason = await ended.Task.WaitAsync(timeout.Token);
+    Check(!session.IsOpen && session.ReadObservation() == default && reason.Contains("IOException"),
+        "device_close_failure_still_notifies_owner_and_clears_observations");
+    try { await session.DisposeAsync(); Check(false, "close_failure_remains_visible_to_disposer"); }
+    catch (IOException) { Check(true, "close_failure_remains_visible_to_disposer"); }
+    Check(fake.DisposeCount == 1, "failed_device_close_is_not_repeated");
+}
+
+{
+    var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    fake = new FakeChannel { DisposeBarrier = release.Task };
+    var session = new Session(fake);
+    int ended = 0;
+    session.Ended += _ => Interlocked.Increment(ref ended);
+    await session.StartAsync(false, TimeSpan.FromSeconds(1));
+    var first = session.DisposeAsync().AsTask();
+    var second = session.DisposeAsync().AsTask();
+    await Until(() => Volatile.Read(ref fake.DisposeCount) == 1);
+    Check(!first.IsCompleted && !second.IsCompleted && ended == 0 && !session.IsOpen,
+        "owner_waits_for_the_real_close_completion");
+    release.SetResult();
+    await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(1));
+    Check(fake.DisposeCount == 1 && ended == 1 && !session.IsOpen,
+        "simultaneous_disposers_share_one_close_and_one_end_notification");
+}
+
 fake = new FakeChannel();
 await using (var session = new Session(fake))
 {
@@ -376,7 +412,10 @@ sealed class FakeChannel : IChannel
     public readonly List<byte[]> Writes = new();
     public bool Disposed;
     public bool FailWrites;
+    public bool FailDispose;
+    public int DisposeCount;
     public Task? WriteBarrier;
+    public Task? DisposeBarrier;
     public void Push(byte[] packet) => incoming.Writer.TryWrite(packet);
     public Task WriteAsync(byte[] packet, CancellationToken token)
     {
@@ -386,5 +425,11 @@ sealed class FakeChannel : IChannel
         return WriteBarrier?.WaitAsync(token) ?? Task.CompletedTask;
     }
     public async Task<byte[]> ReadAsync(CancellationToken token) => await incoming.Reader.ReadAsync(token);
-    public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }
+    public async ValueTask DisposeAsync()
+    {
+        Interlocked.Increment(ref DisposeCount);
+        if (DisposeBarrier is not null) await DisposeBarrier;
+        Disposed = true;
+        if (FailDispose) throw new IOException("Injected close failure");
+    }
 }
