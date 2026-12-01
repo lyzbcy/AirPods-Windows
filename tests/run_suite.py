@@ -25,9 +25,11 @@ commands = [
     ('strict_gate', ['python', 'tests/strict_gate.py', '--self-test']),
     ('release_precheck', ['python', 'tests/release_precheck_test.py']),
     ('package_windows_release', ['python', 'tests/package_windows_release_test.py']),
+    ('candidate_source_audit', ['python', 'tests/candidate_source_audit_test.py']),
     ('audio_sessions', ['python', 'tests/audio_sessions.py', '--self-test']),
     ('duplex_call_observation', ['python', 'tests/duplex_call_observation.py', '--self-test']),
     ('motion_intent', ['python', 'tests/motion_intent_test.py']),
+    ('radio_wait_state', ['python', 'tests/run_ahk.py', 'tests/radio_wait_state_test.ahk']),
     ('wpods_stereo_capture', ['python', 'tests/run_ahk.py', 'tests/wpods_stereo_capture_test.ahk']),
     ('target_endpoint', ['python', 'tests/target_endpoint_test.py']),
     ('audio', ['python', 'tests/run_ahk.py', 'tests/audio_routing_test.ahk']),
@@ -41,7 +43,7 @@ commands = [
     ('pet_ready_race', ['python', 'tests/pet_ready_race_test.py']),
     ('pet_reentrancy', ['python', 'tests/pet_reentrancy_test.py']),
 ]
-for name, script in [('windows','windows_regression.ps1'), ('update_health','update_health_test.ps1'), ('ks_backend','ks_backend_test.ps1'), ('mic_migration','mic_migration_test.ps1'), ('adapter_event_summary','adapter_event_summary_test.ps1'), ('os_battery_probe','os_battery_probe_test.ps1'), ('wpods_setup','wpods_setup_test.ps1'), ('usbip_setup','usbip_setup_test.ps1')]:
+for name, script in [('windows','windows_regression.ps1'), ('update_health','update_health_test.ps1'), ('ks_backend','ks_backend_test.ps1'), ('mic_migration','mic_migration_test.ps1'), ('adapter_event_summary','adapter_event_summary_test.ps1'), ('os_battery_probe','os_battery_probe_test.ps1'), ('radio_driver_compatibility','radio_driver_compatibility_test.ps1'), ('wpods_setup','wpods_setup_test.ps1'), ('usbip_setup','usbip_setup_test.ps1')]:
     commands.append((name, ['powershell','-NoProfile','-ExecutionPolicy','Bypass','-File','tests/'+script]))
 records = []
 for name, command in commands:
