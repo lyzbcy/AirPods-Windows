@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>HeadphoneMotionProbe</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.lyzbcy.airpodsbuddy.motionprobe</string>
+    <key>CFBundleName</key>
+    <string>HeadphoneMotionProbe</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSMotionUsageDescription</key>
+    <string>经你主动启动后短时观察已连接耳机的姿态回调，用于确认动作数据是否可用。</string>
+</dict>
+</plist>

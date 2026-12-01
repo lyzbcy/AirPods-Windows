@@ -1,6 +1,6 @@
 # 06 · Mac 版方案
 
-现状：实验端，未做真机验收 ｜ 负责人：项目维护者 ｜ 最后更新时间：2026-11-25
+现状：实验端，未做真机验收 ｜ 负责人：项目维护者 ｜ 最后更新时间：2026-12-02
 
 > 读这份文档的时机：要开发/构建/调试 Mac 版时。Windows 版不用读。
 
@@ -61,3 +61,7 @@
 
 - Windows 输出设备锁定（对应 AudioRouter）：等用户确认 Windows 也需要
 - AHK 侧"看门狗"等价物：轮询 + BluetoothSetServiceState 重连
+
+## 2026-12-02 独立耳机姿态实验
+
+新增独立 Mac 观察工具源码和 app bundle 构建入口（最低 macOS 14.0；原菜单栏产品 macOS 13 不受影响），主动启动、权限检查、回调断流自动停止、15 秒上限，仅输出脱敏姿态统计。Windows 上已完成 37 项姿态意图合成回归、plist 解析及 POSIX shell 语法检查。Mac Swift 编译、实际耳机姿态、充电盒及 Windows 数据源仍待确认。详见 [实验入口](../mac/experiments/README.md)。

@@ -27,6 +27,7 @@ commands = [
     ('package_windows_release', ['python', 'tests/package_windows_release_test.py']),
     ('audio_sessions', ['python', 'tests/audio_sessions.py', '--self-test']),
     ('duplex_call_observation', ['python', 'tests/duplex_call_observation.py', '--self-test']),
+    ('motion_intent', ['python', 'tests/motion_intent_test.py']),
     ('wpods_stereo_capture', ['python', 'tests/run_ahk.py', 'tests/wpods_stereo_capture_test.ahk']),
     ('target_endpoint', ['python', 'tests/target_endpoint_test.py']),
     ('audio', ['python', 'tests/run_ahk.py', 'tests/audio_routing_test.ahk']),
