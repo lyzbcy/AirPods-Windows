@@ -40,6 +40,12 @@ try {
     Check("reject_battery_out_of_range", !RadioQuickControl.ParseStatus(StrReplace(extended, '"leftBattery":100', '"leftBattery":101')))
     Check("reject_unknown_ear_role", !RadioQuickControl.ParseStatus(StrReplace(extended, '"InEar"', '"Left"')))
     Check("reject_adaptive_level_outside_adaptive_mode", !RadioQuickControl.ParseStatus(StrReplace(extended, '"Adaptive"', '"Anc"')))
+    stamp := "1796180000"
+    Check("battery_age_first_minute", RadioQuickControl.ReportAge(stamp, 1796180059) = "1 分钟内上报")
+    Check("battery_age_minutes", RadioQuickControl.ReportAge(stamp, 1796180600) = "10 分钟前上报")
+    Check("battery_age_hours", RadioQuickControl.ReportAge(stamp, 1796187200) = "2 小时前上报")
+    Check("battery_age_days", RadioQuickControl.ReportAge(stamp, 1796352800) = "2 天前上报")
+    Check("future_or_missing_report_age_not_live", RadioQuickControl.ReportAge(stamp, 1796179999) = "上报时间待核" && RadioQuickControl.ReportAge("null", 1796180000) = "")
     before := FixtureRadio()
     before.Stop()
     Check("closed_before_target_selection", before.stopEvents[1] = "Closed")

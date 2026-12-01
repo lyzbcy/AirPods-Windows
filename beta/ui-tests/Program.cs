@@ -45,6 +45,9 @@ internal static class Program
                 await session.StartAsync(false, TimeSpan.FromSeconds(1));
                 await Deliver(Convert.FromHexString("04000400040003040164010102010002010801640201"), 1);
                 Check(ReadLabel("battery").Text.Contains("左耳 100% · 右耳 0% · 盒 100%"), "component layout and live zero");
+                Check(System.Text.RegularExpressions.Regex.IsMatch(ReadLabel("battery").Text,
+                    @"\d{2}-\d{2} \d{2}:\d{2}:\d{2}") && ReadLabel("battery").Text.Contains("最近上报"),
+                    "battery_report_keeps_date_and_time_instead_of_claiming_live_value");
                 await Deliver(Convert.FromHexString("0400040006000101"), 2);
                 await Deliver([.. Protocol.SetNoise(NoiseMode.Adaptive), .. Protocol.SetAdaptiveLevel(100)], 4);
                 Check(ReadLabel("adaptiveStatus").Text.Contains("100%"), "new adaptive strength");

@@ -1827,14 +1827,29 @@ function finishUsbIp(d){
   refreshUsbIpStatus(['installed','existing'].includes(d?.code)?'':messages[d?.code]||'安装任务未完成。');
 }
 let radioMenuRevision=0,radioBundleAvailable=false,radioStarting=false,radioStopping=false,radioStopWaitLong=false,radioSessionActive=false,radioViewTarget='';
-function radioObservationText(observation){
+function radioReportAge(value,now=Math.floor(Date.now()/1000)){
+  if(!Number.isInteger(value)||value<=0)return '';
+  const age=now-value;
+  if(!Number.isFinite(age)||age<0)return '上报时间待核';
+  if(age<60)return '1 分钟内上报';
+  if(age<3600)return Math.floor(age/60)+' 分钟前上报';
+  if(age<86400)return Math.floor(age/3600)+' 小时前上报';
+  return Math.floor(age/86400)+' 天前上报';
+}
+function radioObservationText(observation,now=Math.floor(Date.now()/1000)){
   if(!observation?.channelOpen)return '';
   const percent=value=>Number.isInteger(value)&&value>=0&&value<=100?value+'%':'未知';
-  const stamp=value=>Number.isInteger(value)&&value>0?new Date(value*1000).toLocaleTimeString('zh-CN',{hour12:false}):'';
+  const stamp=value=>{
+    const age=radioReportAge(value,now);
+    if(!age||age==='上报时间待核')return age;
+    const time=new Date(value*1000).toLocaleString('zh-CN',{
+      month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+    return time+' · '+age;
+  };
   const ear=value=>({InEar:'入耳',Out:'未入耳',InCase:'盒内'})[value]||'未知';
   const battery=stamp(observation.batteryAt),wear=stamp(observation.earsAt);
-  return (battery?'\n电量（'+battery+' 上报） 左 '+percent(observation.leftBattery)+' · 右 '+percent(observation.rightBattery)+' · 盒 '+percent(observation.caseBattery):'\n电量：等待设备上报')
-    +(wear?'\n佩戴（'+wear+' 上报） 主耳 '+ear(observation.primaryEar)+' · 副耳 '+ear(observation.secondaryEar):'');
+  return (battery?'\n电量（'+battery+'） 左 '+percent(observation.leftBattery)+' · 右 '+percent(observation.rightBattery)+' · 盒 '+percent(observation.caseBattery):'\n电量：等待设备上报')
+    +(wear?'\n佩戴（'+wear+'） 主耳 '+ear(observation.primaryEar)+' · 副耳 '+ear(observation.secondaryEar):'');
 }
 function setRadioMenuState(available,info=null){
   ++radioMenuRevision;

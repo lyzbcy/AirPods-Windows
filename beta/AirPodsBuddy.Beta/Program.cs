@@ -306,7 +306,7 @@ sealed class MainForm : Form
             var (levels, receivedAt) = batterySession.ReadBatteryState();
             static string Percent(byte? value) => value.HasValue ? $"{value}%" : "未知";
             battery.Text = levels is null ? "电量：等待设备上报" :
-                $"电量（{receivedAt?.ToLocalTime():HH:mm:ss} 上报）\n左耳 {Percent(levels.Left)} · 右耳 {Percent(levels.Right)} · 盒 {Percent(levels.Case)}";
+                $"电量（{receivedAt?.ToLocalTime():MM-dd HH:mm:ss} 最近上报）\n左耳 {Percent(levels.Left)} · 右耳 {Percent(levels.Right)} · 盒 {Percent(levels.Case)}";
         }
         if (report is Noise or AdaptiveNoise && session is { } noiseSession)
         {
@@ -321,7 +321,7 @@ sealed class MainForm : Form
     }
     void UpdateObservationTimes()
     {
-        static string Stamp(DateTimeOffset? value) => value?.ToLocalTime().ToString("HH:mm:ss") ?? "—";
+        static string Stamp(DateTimeOffset? value) => value?.ToLocalTime().ToString("MM-dd HH:mm:ss") ?? "—";
         age.Text = $"入耳 {Stamp(lastEar)} · 模式 {Stamp(lastNoise)}\n强度 {Stamp(lastAdaptive)}（最近上报）";
     }
     async Task ChangeAdaptiveAsync()

@@ -35,6 +35,8 @@ try {
             throw Error("The quick menu did not display the earbud's reported level")
         if !InStr(quick.batteryHint, "左 100% · 右 0% · 盒 未知") || !InStr(quick.earsHint, "主 入耳 · 副 盒内")
             throw Error("The quick menu did not display the reported battery and wear state")
+        if !InStr(quick.batteryHint, "上报") || !InStr(quick.earsHint, "上报")
+            throw Error("The quick menu omitted the age of the reported state")
         flags := DllCall("user32\GetMenuState", "ptr", quick.menu.Handle, "uint", 3, "uint", 0x400, "uint")
         if flags = 0xffffffff || !(flags & 8)
             throw Error("The quick menu did not check the reported Adaptive mode")

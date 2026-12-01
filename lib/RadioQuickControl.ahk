@@ -223,10 +223,10 @@ class RadioQuickControl {
         mode := fields.mode, observedLevel := fields.level
         this.observation := fields.extended ? record : "null"
         batteryHint := fields.extended && fields.batteryAt != "null"
-            ? "电量（最近上报） 左 " fields.left " · 右 " fields.right " · 盒 " fields.caseBattery
+            ? "电量（" RadioQuickControl.ReportAge(fields.batteryAt) "） 左 " fields.left " · 右 " fields.right " · 盒 " fields.caseBattery
             : "电量 · 等待设备上报"
         earsHint := fields.extended && fields.earsAt != "null"
-            ? "佩戴（最近上报） 主 " fields.primary " · 副 " fields.secondary
+            ? "佩戴（" RadioQuickControl.ReportAge(fields.earsAt) "） 主 " fields.primary " · 副 " fields.secondary
             : "佩戴 · 等待设备上报"
         if batteryHint != this.batteryHint {
             this.menu.Rename(this.batteryHint, batteryHint)
@@ -266,6 +266,28 @@ class RadioQuickControl {
             this.NotifyAvailability(true)
         }
         return true
+    }
+
+    ; Reports may be event-driven, not periodic. Show their age, not an
+    ; invented expiry or current value. Minute/hour buckets avoid menu churn.
+    static ReportAge(stamp, nowUnix := "") {
+        if stamp = "null"
+            return ""
+        try {
+            if nowUnix = ""
+                nowUnix := DateDiff(A_NowUTC, "19700101000000", "Seconds")
+            age := nowUnix - Integer(stamp)
+            if age < 0
+                return "上报时间待核"
+            if age < 60
+                return "1 分钟内上报"
+            if age < 3600
+                return Floor(age / 60) " 分钟前上报"
+            if age < 86400
+                return Floor(age / 3600) " 小时前上报"
+            return Floor(age / 86400) " 天前上报"
+        } catch
+            return "上报时间待核"
     }
 
     ; The worker sends fixed-schema ASCII JSON; never pass unidentified fields to the UI.

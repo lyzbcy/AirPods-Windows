@@ -197,8 +197,8 @@ with sync_playwright() as pw:
             if(cmd==='stopembeddedradio'){calls.push([cmd]);return true}
             if(cmd==='radiomenustatus')return radioMenuFixture;
             if(cmd==='radiosessioninfo')return {active:radioMenuFixture,matches:radioMenuFixture,available:radioMenuFixture,
-              observation:radioMenuFixture?{channelOpen:true,leftBattery:100,rightBattery:0,caseBattery:null,batteryAt:1796180000,
-                primaryEar:'InEar',secondaryEar:'InCase',earsAt:1796180001}:null};
+              observation:radioMenuFixture?{channelOpen:true,leftBattery:100,rightBattery:0,caseBattery:null,batteryAt:Math.floor(Date.now()/1000)-172800,
+                primaryEar:'InEar',secondaryEar:'InCase',earsAt:Math.floor(Date.now()/1000)-600}:null};
             if(cmd==='radiomenu'){calls.push([cmd]);return radioMenuFixture}
             return previousRpc(cmd,...args);
           };openAdvanced()}""")
@@ -227,6 +227,9 @@ with sync_playwright() as pw:
         page.evaluate("()=>{radioMenuFixture=true;window.__event('radiomenu',true)}")
         page.wait_for_function("()=>document.getElementById('radioMenuState').textContent.includes('左 100% · 右 0% · 盒 未知')")
         ok('advanced_observation_displays_zero_and_unknown', '主耳 入耳 · 副耳 盒内' in page.locator('#radioMenuState').inner_text())
+        report=page.locator('#radioMenuState').inner_text()
+        ok('advanced_observation_marks_battery_and_wear_report_age',
+           '2 天前上报' in report and '10 分钟前上报' in report)
         page.screenshot(path=shots/'advanced-observed.png')
         page.locator('#radioMenu').click()
         page.wait_for_function("()=>calls.some(c=>c[0]==='radiomenu')")

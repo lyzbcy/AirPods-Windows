@@ -337,6 +337,17 @@ const rpc=(...args)=>context.rpc(...args),pending=()=>vm.runInContext('Object.ke
   assert.doesNotMatch(advancedNodes.radioMenuState.textContent,/%/);
   context.setRadioStartState('Closed');assert.doesNotMatch(advancedNodes.radioMenuState.textContent,/%/);
   console.log('PASS radio_observations_and_menu_are_scoped_to_the_selected_target');
+  const stamp=1796180000;
+  assert.equal(context.radioReportAge(stamp,stamp+59),'1 分钟内上报');
+  assert.equal(context.radioReportAge(stamp,stamp+600),'10 分钟前上报');
+  assert.equal(context.radioReportAge(stamp,stamp+7200),'2 小时前上报');
+  assert.equal(context.radioReportAge(stamp,stamp+172800),'2 天前上报');
+  assert.equal(context.radioReportAge(stamp,stamp-1),'上报时间待核');
+  assert.equal(context.radioReportAge(null,stamp),'');
+  const aged=context.radioObservationText({...observation,batteryAt:stamp,earsAt:stamp+600},stamp+1200);
+  assert.match(aged,/20 分钟前上报/);assert.match(aged,/10 分钟前上报/);
+  assert.match(aged,/右 0%/);
+  console.log('PASS radio_reports_show_age_without_faking_freshness');
   context.setRadioStartState('NoCompatibleWinUsb');
   assert.match(advancedNodes.radioMenuState.textContent,/没有匹配.*未开始切换/);
   assert.equal(advancedNodes.radioMenu.hidden,true);
