@@ -81,15 +81,20 @@ def fixture(folder):
         if mode == 'connect':
             row['ksRequests'] = [1]
             (gate / filename).write_text('INFO bluetooth worker connect address=AABBCCDDEEFF requested=1 ksTrace=x\n', encoding='utf-8')
-        else:
-            (gate / filename).write_text('RESULT ok\n', encoding='utf-8')
-        row['logSha256'] = sha((gate / filename).read_bytes())
-        if mode == 'inspect':
+        elif mode == 'inspect':
             disconnected = phase in ('after-disconnect', 'delayed-disconnect')
             row.update({'link': 0 if disconnected else 1,
                         'renderState': 8 if disconnected else 1,
                         'outputRoles': ['other'] * 3 if disconnected else [render] * 3,
                         'micRoles': mic})
+            text = (f'BLUETOOTH X connected={row["link"]} address={address}\n'
+                    f'BEFORE 0 state={row["renderState"]} X {render}\n'
+                    + ''.join(f'DEFAULT 0/{i} {row["outputRoles"][i]}\n'
+                              f'DEFAULT 1/{i} {row["micRoles"][i]}\n' for i in range(3)))
+            (gate / filename).write_text(text, encoding='utf-8')
+        else:
+            (gate / filename).write_text('RESULT ok\n', encoding='utf-8')
+        row['logSha256'] = sha((gate / filename).read_bytes())
         rows.append(row)
     results = gate / 'results.json'
     results.write_text(json.dumps(rows), encoding='utf-8')
@@ -184,6 +189,46 @@ with tempfile.TemporaryDirectory() as tmp:
     connect_row['logSha256'] = sha(log.read_bytes())
     rows_file.write_text(json.dumps(rows), encoding='utf-8')
     proof['resultsSha256'] = sha(rows_file.read_bytes())
+    proof_file.write_text(json.dumps(proof), encoding='utf-8')
+
+    last_row = rows[-1]
+    last_log = gate / last_row['file']
+    original = last_log.read_text(encoding='utf-8')
+    def inspect_case(name, text):
+        last_log.write_text(text, encoding='utf-8')
+        last_row['logSha256'] = sha(last_log.read_bytes())
+        rows_file.write_text(json.dumps(rows), encoding='utf-8')
+        proof['resultsSha256'] = sha(rows_file.read_bytes())
+        proof_file.write_text(json.dumps(proof), encoding='utf-8')
+        check(name, fails(lambda: guard.verify_gate(gate, package)))
+    inspect_case('strict_gate_rejects_missing_raw_readback', 'RESULT ok\n')
+    inspect_case('strict_gate_rejects_inconsistent_raw_readback',
+                 original.replace('connected=1', 'connected=0'))
+    inspect_case('strict_gate_rejects_duplicate_default_role',
+                 original + 'DEFAULT 1/0 original\n')
+    inspect_case('strict_gate_rejects_incomplete_default_roles',
+                 original.replace('DEFAULT 1/2 original\n', ''))
+    inspect_case('strict_gate_rejects_readback_for_a_different_target',
+                 original.replace('AABBCCDDEEFF', 'AABBCCDDEEEE'))
+    inspect_case('strict_gate_rejects_inconsistent_microphone_roles',
+                 original.replace('DEFAULT 1/0 original', 'DEFAULT 1/0 other'))
+    # Restore the healthy fixture before the independent failure tests.
+    last_log.write_text(original, encoding='utf-8')
+    last_row['logSha256'] = sha(last_log.read_bytes())
+    rows_file.write_text(json.dumps(rows), encoding='utf-8')
+    proof['resultsSha256'] = sha(rows_file.read_bytes())
+    proof_file.write_text(json.dumps(proof), encoding='utf-8')
+    check('strict_gate_recovers_valid_complete_evidence',
+          guard.verify_gate(gate, package)['cycles'] == 5)
+    settings_file = Path(proof['settings'])
+    settings_bytes = settings_file.read_bytes()
+    settings_file.write_bytes(b'auto_mic_switch=1\nmic_restore_pending=0\n')
+    proof['settingsSha256'] = sha(settings_file.read_bytes())
+    proof_file.write_text(json.dumps(proof), encoding='utf-8')
+    check('strict_gate_requires_mic_off_fixture',
+          fails(lambda: guard.verify_gate(gate, package)))
+    settings_file.write_bytes(settings_bytes)
+    proof['settingsSha256'] = sha(settings_bytes)
     proof_file.write_text(json.dumps(proof), encoding='utf-8')
 
     rows[-1]['exit'] = 5

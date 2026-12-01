@@ -41,6 +41,16 @@ def verified_hash(value, field):
     return value
 
 
+def readback_parser():
+    # Both strict success and historical failure must use the same parser as
+    # the actual source-level gate, rather than trusting summary rows.
+    spec = importlib.util.spec_from_file_location(
+        'strict_gate_readback_parser', ROOT / 'tests/strict_gate.py')
+    parser = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(parser)
+    return parser
+
+
 def verify_gate(folder, package):
     folder = Path(folder)
     proof = json.loads((folder / 'gate-pass.json').read_text(encoding='utf-8'))
@@ -65,7 +75,11 @@ def verify_gate(folder, package):
     settings = Path(proof.get('settings', ''))
     require(settings.is_file() and verified_hash(proof.get('settingsSha256'), 'gate settings') == digest(settings),
             'gate settings changed or missing')
+    prefs = dict(line.split('=', 1) for line in settings.read_text(encoding='utf-8-sig').splitlines() if '=' in line)
+    require(prefs.get('auto_mic_switch') == '0' and prefs.get('mic_restore_pending', '0') == '0',
+            'gate settings do not disable automatic microphone switching and migration')
     require(isinstance(rows, list) and len(rows) == 31, 'gate must contain baseline plus 30 cycle phases')
+    parser = readback_parser()
     expected = [(0, 'baseline', 'inspect')]
     expected += [(cycle, phase, phase if phase in ('connect', 'disconnect') else 'inspect')
                  for cycle in range(1, 6) for phase in PHASES]
@@ -81,17 +95,20 @@ def verify_gate(folder, package):
                 f'gate phase log missing: {filename}')
         require(verified_hash(row.get('logSha256'), f'{filename} log') == digest(folder / filename),
                 f'gate phase log changed after pass: {filename}')
+        log = (folder / filename).read_text(encoding='utf-8')
         if mode == 'connect':
-            log = (folder / filename).read_text(encoding='utf-8')
-            requests = [int(value) for value in re.findall(
-                r'^INFO bluetooth worker connect\b.*?\brequested=(\d+)\s', log, re.MULTILINE)]
+            requests = parser.parse_connect_requests(log)
             require(row.get('ksRequests') in ([1], [1, 1]) and requests == row['ksRequests'],
                     f'production connect request budget violated: {cycle}')
         if mode != 'inspect':
             continue
-        require(row.get('link') in (0, 1) and row.get('renderState') in (1, 8),
+        parsed = parser.parse_inspect(log, address, render)
+        require(type(row.get('link')) is int and type(row.get('renderState')) is int
+                and all(row.get(key) == value for key, value in parsed.items()),
+                f'inspected state differs from raw readback: {cycle}-{phase}')
+        require(parsed['link'] in (0, 1) and parsed['renderState'] in (1, 8),
                 f'invalid inspected link/endpoint state: {cycle}-{phase}')
-        output, mic = row.get('outputRoles'), row.get('micRoles')
+        output, mic = parsed['outputRoles'], parsed['micRoles']
         require(isinstance(output, list) and len(output) == 3
                 and isinstance(mic, list) and len(mic) == 3,
                 f'missing default roles: {cycle}-{phase}')
@@ -188,10 +205,7 @@ def verify_historical_readback_failure(folder, rows, failure_text):
             and re.fullmatch(r'\{0\.0\.0\.00000000\}\.\{[0-9a-fA-F-]{36}\}', output[0]),
             'historical baseline lacks exact default render')
     render = output[0]
-    parser_spec = importlib.util.spec_from_file_location(
-        'strict_gate_readback_parser', ROOT / 'tests/strict_gate.py')
-    parser = importlib.util.module_from_spec(parser_spec)
-    parser_spec.loader.exec_module(parser)
+    parser = readback_parser()
     baseline_mic = first.get('micRoles')
     require(isinstance(baseline_mic, list) and len(baseline_mic) == 3,
             'historical baseline lacks microphone roles')

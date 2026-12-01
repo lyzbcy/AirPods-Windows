@@ -43,7 +43,10 @@ def parse_inspect(output, address, render):
             state = int(match.group(1))
         match = re.match(r'DEFAULT ([01])/([012]) (\S+)$', line)
         if match:
-            defaults[int(match.group(1))][int(match.group(2))] = match.group(3)
+            flow, role = int(match.group(1)), int(match.group(2))
+            if role in defaults[flow]:
+                raise ValueError('duplicate default endpoint role in inspect output')
+            defaults[flow][role] = match.group(3)
     if link is None or state is None or any(len(defaults[f]) != 3 for f in (0, 1)):
         raise ValueError('inspect output missing exact link, render or default roles')
     return {'link': link, 'renderState': state,
