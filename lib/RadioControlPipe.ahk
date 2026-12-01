@@ -78,7 +78,7 @@ class RadioControlPipe {
     Send(command) {
         if !this.handle || this.awaiting
             throw Error("Wait for the current radio response")
-        if !RegExMatch(command, "\A(?:status|quit|anc|transparency|adaptive|off|level (?:[0-9]{1,2}|100))\z")
+        if !RegExMatch(command, "\A(?:status(?: extended)?|quit|anc|transparency|adaptive|off|level (?:[0-9]{1,2}|100))\z")
             throw ValueError("Invalid radio control command")
         this.WriteLine(command)
     }

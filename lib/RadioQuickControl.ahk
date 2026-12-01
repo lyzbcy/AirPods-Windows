@@ -15,15 +15,23 @@ class RadioQuickControl {
     process := 0
     nextPoll := 0
     channelOpened := false
+    selectionIssued := false
     quitSent := false
     endReason := ""
+    waitingNotified := false
+    extendedStatus := true
+    observation := "null"
+    batteryHint := "电量 · 等待设备上报"
+    earsHint := "佩戴 · 等待设备上报"
 
-    __New(parent, nonce, pid, onAvailability := false, selectedTarget := "", onStopped := false) {
+    __New(parent, nonce, pid, onAvailability := false, selectedTarget := "", onStopped := false, onWaiting := false) {
         this.parent := parent
         this.onAvailability := onAvailability
         this.selectedTarget := selectedTarget
+        this.sessionTarget := selectedTarget
         this.desktopOwned := selectedTarget != ""
         this.onStopped := onStopped
+        this.onWaiting := onWaiting
         this.pipe := RadioControlPipe(nonce, pid)
         this.process := DllCall("kernel32\OpenProcess", "uint", 0x100000, "int", false, "uint", pid, "ptr")
         if !this.process
@@ -39,6 +47,10 @@ class RadioQuickControl {
         for level in this.levels
             this.levelMenu.Add(level "%", ObjBindMethod(this, "Select", "level " level))
         this.menu.Add("自适应档位", this.levelMenu)
+        this.menu.Add(this.batteryHint, (*) => 0)
+        this.menu.Disable(this.batteryHint)
+        this.menu.Add(this.earsHint, (*) => 0)
+        this.menu.Disable(this.earsHint)
         this.tick := ObjBindMethod(this, "Poll")
         this.deadline := A_TickCount + 45000
         SetTimer(this.tick, 100)
@@ -65,7 +77,7 @@ class RadioQuickControl {
                 if exited
                     return this.Stop()
                 if A_TickCount >= this.nextPoll
-                    this.Request("status", "status")
+                    this.RequestStatus()
                 return
             }
             if A_TickCount >= this.deadline
@@ -83,6 +95,9 @@ class RadioQuickControl {
                     if RegExMatch(record, '\A\{"operation":"radio-startup","state":"(RecoveryRequired|RecoveryUnavailable|TargetAbsent|AmbiguousTarget|UnsupportedRadio)"\}\z', &failure)
                         return this.Stop(failure[1])
                     if this.selectedTarget != "" && record = '{"operation":"radio-session","state":"select-target"}' {
+                        ; Sending can fail after partially delivering the selection. From
+                        ; this point only a verified end receipt can claim recovery.
+                        this.selectionIssued := true
                         this.pipe.SelectTarget(this.selectedTarget)
                         this.selectedTarget := ""
                         return
@@ -90,23 +105,31 @@ class RadioQuickControl {
                     if this.selectedTarget != ""
                         return this.Stop()
                     if record != '{"operation":"radio-session","state":"channel-open"}'
-                        return this.Stop()
+                        return this.FailSession()
                     this.channelOpened := true
-                    this.Request("status", "status")
+                    this.RequestStatus()
                 case "command":
-                    this.Request("status", "status")
+                    this.RequestStatus()
                 case "status":
+                    if this.extendedStatus && record = '{"operation":"radio-control","state":"invalid-command"}' {
+                        this.extendedStatus := false
+                        return this.RequestStatus()
+                    }
                     if !this.UpdateMenu(record)
-                        return this.Stop()
+                        return this.FailSession()
                     this.stage := "ready"
                     this.nextPoll := A_TickCount + 2000
             }
         } catch {
-            if this.channelOpened {
-                this.RequestEnd()
-                this.pipe.Close()
-            } else this.Stop()
+            this.FailSession()
         }
+    }
+
+    FailSession() {
+        if this.channelOpened || this.selectionIssued {
+            this.RequestEnd()
+            this.pipe.Close()
+        } else this.Stop()
     }
 
     Request(command, stage) {
@@ -115,12 +138,16 @@ class RadioQuickControl {
         this.deadline := A_TickCount + 6500
     }
 
+    RequestStatus() {
+        this.Request(this.extendedStatus ? "status extended" : "status", "status")
+    }
+
     Select(command, *) {
         if this.stage != "ready"
             return
         try this.Request(command, "command")
         catch
-            this.Stop()
+            this.FailSession()
     }
 
     ShowAt(x, y) {
@@ -146,11 +173,15 @@ class RadioQuickControl {
         if this.stage = "closed" || this.stage = "stopping"
             return false
         this.stage := "stopping"
+        this.observation := "null"
+        this.stoppingDeadline := A_TickCount + 7000
         this.selectedTarget := ""
         if !this.desktopOwned || !this.channelOpened
             this.pipe.Close()
         if !this.displaying
             this.RemoveMenu()
+        if this.onWaiting
+            try this.onWaiting.Call("Stopping")
         return true
     }
 
@@ -176,13 +207,35 @@ class RadioQuickControl {
         }
         if exited
             this.Stop(this.endReason)
+        else if !this.waitingNotified && A_TickCount >= this.stoppingDeadline {
+            ; A pending synchronous PnP call can outlast the worker's timeout.
+            ; Retain the process/session and report waiting, never a recovery receipt.
+            this.waitingNotified := true
+            if this.onWaiting
+                try this.onWaiting.Call("RecoveryWaiting")
+        }
     }
 
     UpdateMenu(record) {
-        pattern := '\A\{"operation":"radio-state","channelOpen":true,"observedMode":(null|"Off"|"Anc"|"Transparency"|"Adaptive"),"observedLevel":(null|[0-9]{1,3})\}\z'
-        if !RegExMatch(record, pattern, &fields) || (fields[2] != "null" && Integer(fields[2]) > 100)
+        fields := RadioQuickControl.ParseStatus(record)
+        if !fields
             return false
-        mode := Trim(fields[1], '"'), observedLevel := fields[2]
+        mode := fields.mode, observedLevel := fields.level
+        this.observation := fields.extended ? record : "null"
+        batteryHint := fields.extended && fields.batteryAt != "null"
+            ? "电量（最近上报） 左 " fields.left " · 右 " fields.right " · 盒 " fields.caseBattery
+            : "电量 · 等待设备上报"
+        earsHint := fields.extended && fields.earsAt != "null"
+            ? "佩戴（最近上报） 主 " fields.primary " · 副 " fields.secondary
+            : "佩戴 · 等待设备上报"
+        if batteryHint != this.batteryHint {
+            this.menu.Rename(this.batteryHint, batteryHint)
+            this.batteryHint := batteryHint
+        }
+        if earsHint != this.earsHint {
+            this.menu.Rename(this.earsHint, earsHint)
+            this.earsHint := earsHint
+        }
         nextHint := this.modes.Has(mode) ? "耳机回报 " this.modes[mode][1] : "等待耳机回报"
         if mode = "Adaptive" && observedLevel != "null"
             nextHint .= " · " observedLevel "%"
@@ -192,6 +245,10 @@ class RadioQuickControl {
         }
         for key, action in this.modes {
             this.menu.Uncheck(action[1])
+            if this.modes.Has(mode)
+                this.menu.Enable(action[1])
+            else
+                this.menu.Disable(action[1])
             if key = mode
                 this.menu.Check(action[1])
         }
@@ -211,6 +268,33 @@ class RadioQuickControl {
         return true
     }
 
+    ; The worker sends fixed-schema ASCII JSON; never pass unidentified fields to the UI.
+    static ParseStatus(record) {
+        number := '(null|0|[1-9][0-9]?|100)'
+        stamp := '(null|[1-9][0-9]{0,10})'
+        ear := '(null|"InEar"|"Out"|"InCase")'
+        base := '\A\{"operation":"radio-state","channelOpen":true,"observedMode":(null|"Off"|"Anc"|"Transparency"|"Adaptive"),"observedLevel":' number
+        tail := ',"leftBattery":' number ',"rightBattery":' number ',"caseBattery":' number ',"batteryAt":' stamp
+            . ',"primaryEar":' ear ',"secondaryEar":' ear ',"earsAt":' stamp
+        if !RegExMatch(record, base '(?:' tail ')?\}\z', &m)
+            return false
+        mode := Trim(m[1], '"')
+        if m[2] != "null" && mode != "Adaptive"
+            return false
+        value := {mode:mode,level:m[2],extended:m[3] != ""}
+        if !value.extended
+            return value
+        if (m[6] = "null" && (m[3] != "null" || m[4] != "null" || m[5] != "null"))
+            || (m[9] = "null" ? (m[7] != "null" || m[8] != "null") : (m[7] = "null" || m[8] = "null"))
+            return false
+        EarText(state) => state = '"InEar"' ? "入耳" : state = '"Out"' ? "未入耳" : "盒内"
+        Percent(state) => state = "null" ? "未知" : state "%"
+        value.left := Percent(m[3]), value.right := Percent(m[4]), value.caseBattery := Percent(m[5])
+        value.batteryAt := m[6], value.earsAt := m[9]
+        value.primary := EarText(m[7]), value.secondary := EarText(m[8])
+        return value
+    }
+
     Stop(reason := "", *) {
         if this.stage = "closed"
             return
@@ -219,6 +303,7 @@ class RadioQuickControl {
             this.DeleteProp("tick")
         }
         this.stage := "closed"
+        this.observation := "null"
         this.selectedTarget := ""
         if this.visible
             this.NotifyAvailability(false)
@@ -230,7 +315,7 @@ class RadioQuickControl {
             this.process := 0
         }
         if reason = ""
-            reason := this.desktopOwned && this.channelOpened ? "RecoveryUnconfirmed" : "Closed"
+            reason := this.desktopOwned && (this.channelOpened || this.selectionIssued) ? "RecoveryUnconfirmed" : "Closed"
         if this.onStopped
             try this.onStopped.Call(reason)
     }

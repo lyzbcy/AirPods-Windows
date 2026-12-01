@@ -976,6 +976,18 @@ Check(!levelResult.Matched && levelResult.RequestedLevel == 55 && levelResult.Ob
 int writesBeforeStatus = appUsb.Writes.Count;
 Check(bridgeAap.ReadNoiseState() == new AirPodsBuddy.Beta.NoiseState(true, AirPodsBuddy.Beta.NoiseMode.Adaptive, 58) &&
     appUsb.Writes.Count == writesBeforeStatus, "bridge_status_reports_the_peer_level_without_sending_traffic");
+QueueAppFrame(0x43, Convert.FromHexString("040004000400030401640101020100020108014F0401"));
+QueueAppFrame(0x43, Convert.FromHexString("0400040006000002"));
+QueueAppFrame(0x45, [6]);
+await appBridge.TransferAsync(appIn, usbDeadline.Token);
+using (var observationDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+    while (bridgeAap.ReadObservation().Ears is null)
+        await Task.Delay(5, observationDeadline.Token);
+var observation = bridgeAap.ReadObservation();
+Check(observation.Battery is { Left: 100, Right: 0, Case: null } &&
+    observation.Ears is { Primary: AirPodsBuddy.Beta.EarState.InEar, Secondary: AirPodsBuddy.Beta.EarState.InCase } &&
+    observation.BatteryReceivedAt.HasValue && observation.EarsReceivedAt.HasValue &&
+    appUsb.Writes.Count == writesBeforeStatus, "bridge_observes_battery_and_ear_roles_without_writes");
 if (OperatingSystem.IsWindows())
 {
     Check(WindowsPnp.ReadInstallQueue() is WindowsPnp.InstallQueueState.Idle or WindowsPnp.InstallQueueState.Pending,
@@ -1036,6 +1048,15 @@ if (OperatingSystem.IsWindows())
     using var status = JsonDocument.Parse((await replies.ReadLineAsync(pipeLimit.Token))!);
     Check(status.RootElement.GetProperty("observedLevel").GetInt32() == 58 &&
         appUsb.Writes.Count == writesBeforeStatus, "local_pipe_returns_actual_readback_without_a_bluetooth_write");
+    await controlClient.WriteAsync("status extended\n"u8.ToArray(), pipeLimit.Token);
+    using var extended = JsonDocument.Parse((await replies.ReadLineAsync(pipeLimit.Token))!);
+    var values = extended.RootElement;
+    Check(values.GetProperty("leftBattery").GetInt32() == 100 && values.GetProperty("rightBattery").GetInt32() == 0 &&
+        values.GetProperty("caseBattery").ValueKind == JsonValueKind.Null &&
+        values.GetProperty("batteryAt").GetInt64() == observation.BatteryReceivedAt!.Value.ToUnixTimeSeconds() &&
+        values.GetProperty("primaryEar").GetString() == "InEar" && values.GetProperty("secondaryEar").GetString() == "InCase" &&
+        values.GetProperty("earsAt").GetInt64() == observation.EarsReceivedAt!.Value.ToUnixTimeSeconds() &&
+        appUsb.Writes.Count == writesBeforeStatus, "local_pipe_extended_status_returns_atomic_observation_without_radio_write");
     await controlClient.WriteAsync("radio-probe\n"u8.ToArray(), pipeLimit.Token);
     using var rejected = JsonDocument.Parse((await replies.ReadLineAsync(pipeLimit.Token))!);
     Check(rejected.RootElement.GetProperty("state").GetString() == "invalid-command" &&
@@ -1116,6 +1137,7 @@ if (OperatingSystem.IsWindows() && args.Length is 2 or 3)
     }
 }
 await bridgeAap.DisposeAsync();
+Check(bridgeAap.ReadObservation() == default, "closed_radio_session_discards_all_observations");
 Check(appUsb.Writes.Last().AsSpan(8).SequenceEqual(disconnectSignal),
     "disposing_aap_session_sends_l2cap_disconnect_on_physical_usb");
 var importUsb = new FakeHciUsb();

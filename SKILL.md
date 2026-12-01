@@ -80,13 +80,13 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 | 界面 / 小精灵 / 托盘 | 已实现：整窗开盒（1.9.59 起为真实转轴，原生裁剪逐帧跟随）、V4 精灵演出、托盘快捷弹层与悬浮卡；真机窗口未验 | `webui/`、`lib/TrayPopup.ahk`、[docs/16](16-视觉与设计规范.md) | `tests/rpc_test.cjs`、`tests/pet_popup_test.cjs`、`tests/tray_popup_test.cjs`、`scripts/ui_geometry_check.py`、`scripts/ui_case_motion_check.py` |
 | AI-Native | 已实现：Agent 并排窗口与接口说明 | `AI_NATIVE.md`、`webui/agent.html` | `tests/agent_help_test.cjs` |
 | 软件中心适配 | 产品 ID `airpods-buddy`、便携 ZIP；描述文件在根目录。权威软件中心工程严格自查 36 项通过；生产 scanInstalled 补搜受管目录；在内存删除关联/来源/回执后恢复 1.9.50 真实路径，状态文件不变，不伪造正式发行回执 | `launcher-adapter.json` | 启动器适配 Skill 的 `check_adapter.py --strict` |
-| 系统电量 | 独立工具已核对本机指定目标节点和容器均无值；Beta.6 已实现 AAP 左右耳和盒已知/未知及上报时间，尚无真实设备报告；主程序不展示 | `scripts/probe-os-battery.ps1`、`beta/`、[docs/13](docs/13-AAP实验版.md)、[docs/14](docs/14-竞品对标与高级能力路线.md) | `tests/os_battery_probe_test.ps1`、`dotnet run --project beta/tests -c Release`、`dotnet run --project beta/ui-tests -c Release` |
+| 系统电量 | 独立工具已核对本机指定目标节点和容器均无值；Beta.6 已实现 AAP 三组件电量及上报时间；1.9.78 候选经同目标会话接入高级页及原生菜单，尚无真实设备报告 | `scripts/probe-os-battery.ps1`、`beta/`、[docs/13](docs/13-AAP实验版.md)、[docs/14](docs/14-竞品对标与高级能力路线.md) | `tests/os_battery_probe_test.ps1`、`dotnet run --project beta/tests -c Release`、`dotnet run --project beta/ui-tests -c Release`、`advanced/tests` |
 | Mac 菜单栏版 | 实验端，独立 CI | `mac/`、[docs/06](docs/06-Mac版方案.md) | 真机另验 |
 
 未完成项：严格五轮冷连接与更多型号；长时通话稳定性；AAP 控制（等可信的已签名驱动通道）；立体声麦集成版真机验证；更新器的镜像下载线路；软件中心发布后目录/网页同步；公开发版需当次授权。
 
 ## 当前状态
-- 版本：Windows 正式和本机运行 **1.9.77**（公网 ZIP、EXE 哈希及启动版本一致；EXE-only 更新后旁置 build-manifest 仍是 1.9.72，不能单凭它判断实际版本；1.9.76 用户确认实际听音与 V4 动画，1.9.77 新反馈服务实际文本与合成附件确认，未重新实听）；独立实验室开发 **1.10.0-beta.6**；详见 [docs/roadmap.md](docs/roadmap.md)。
+- 版本：Windows 正式和本机运行 **1.9.77**（公网 ZIP、EXE 哈希及启动版本一致；EXE-only 更新后旁置 build-manifest 仍是 1.9.72，不能单凭它判断实际版本；1.9.76 用户确认实际听音与 V4 动画，1.9.77 新反馈服务实际文本与合成附件确认，未重新实听）；本地候选 **1.9.78** 已构建打包未部署；独立实验室开发 **1.10.0-beta.6**；详见 [docs/roadmap.md](docs/roadmap.md)。
 
 
 

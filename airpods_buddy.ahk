@@ -18,7 +18,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\PetDesktopMotion.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.77"
+APP_VERSION   := "1.9.78"
 FEEDBACK_RELAY := "https://111.231.25.152:8443/airpods-feedback/feedback"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
@@ -622,9 +622,10 @@ PetOpenRadioMenu() {
     finally showing := false
 }
 
-RadioMenuAvailable() {
+RadioMenuAvailable(key := "") {
     global trayRadioSession
     return IsSet(trayRadioSession) && trayRadioSession.IsAvailable()
+        && (key = "" || trayRadioSession.sessionTarget = key)
 }
 
 ShowRadioMenu() {
@@ -633,6 +634,22 @@ ShowRadioMenu() {
         return
     pointer := TrayMouse()
     trayRadioSession.ShowAt(pointer.x, pointer.y)
+}
+
+RadioSessionInfo(key := "") {
+    global trayRadioSession
+    session := IsSet(trayRadioSession) ? trayRadioSession : 0
+    active := IsObject(session) && session.stage != "closed"
+    matches := active && key != "" && session.sessionTarget = key
+    available := matches && session.IsAvailable()
+    return '{"active":' (active ? "true" : "false") ',"matches":' (matches ? "true" : "false")
+        . ',"available":' (available ? "true" : "false") ',"observation":' (available ? session.observation : "null") '}'
+}
+
+ShowTargetRadioMenu(key) {
+    global trayRadioSession
+    if IsSet(trayRadioSession) && key != "" && trayRadioSession.sessionTarget = key
+        ShowRadioMenu()
 }
 
 StartEmbeddedRadioSession(key) {
@@ -653,7 +670,8 @@ StartEmbeddedRadioSession(key) {
         pid := EmbeddedRadioWorker.Start(nonce, DllCall("GetCurrentProcessId", "uint"))
         trayRadioSession := RadioQuickControl(A_TrayMenu, nonce, pid,
             available => PushEvent("radiomenu", available ? "true" : "false"), key,
-            reason => PushEvent("radiostopped", JsonStr(reason)))
+            reason => PushEvent("radiostopped", JsonStr(reason)),
+            reason => PushEvent("radiowaiting", JsonStr(reason)))
         return "Starting"
     } catch {
         LogMsg("Embedded radio worker could not start", "WARN")
@@ -670,6 +688,13 @@ StopEmbeddedRadioSession(*) {
 EndEmbeddedRadioSession() {
     global trayRadioSession
     return IsSet(trayRadioSession) && trayRadioSession.RequestEnd()
+}
+
+RadioWaitStatus() {
+    global trayRadioSession
+    if IsSet(trayRadioSession) && trayRadioSession.stage = "stopping"
+        return trayRadioSession.waitingNotified ? "RecoveryWaiting" : "Stopping"
+    return ""
 }
 
 StartRadioRecoveryCheck(id) {
@@ -1930,7 +1955,7 @@ WebMessageHandler(core, args) {
         return
     }
     ; Lid tracking sends a shape update every few frames of the open/close motion; log the resting modes only.
-    if (cmd != "statuspoll" && !(cmd = "windowshape" && InStr(arg1, "lid") = 1)) {
+    if (cmd != "statuspoll" && cmd != "radiosessioninfo" && !(cmd = "windowshape" && InStr(arg1, "lid") = 1)) {
         eventSummary := "rpc: " cmd " id=" id " args=" Max(0, parts.Length - 2)
         if cmd = "connect" || cmd = "disconnect" || cmd = "reconnect" || cmd = "remove"
             eventSummary .= " target=" DiagnosticAlias("device", arg1)
@@ -1957,14 +1982,20 @@ WebMessageHandler(core, args) {
         case "advancedstatus":    Reply(id, FileExist(AdvancedLabPath()) ? "true" : "false")
         case "openadvanced":      Reply(id, OpenAdvancedControl() ? "true" : "false")
         case "radiomenustatus":    Reply(id, RadioMenuAvailable() ? "true" : "false")
+        case "radiosessioninfo":    Reply(id, RadioSessionInfo(arg1))
+        case "radiowaitstatus":    Reply(id, JsonStr(RadioWaitStatus()))
         case "radioworker":        Reply(id, EmbeddedRadioWorker.Available() ? "true" : "false")
         case "startembeddedradio": Reply(id, JsonStr(StartEmbeddedRadioSession(arg1)))
         case "stopembeddedradio":  Reply(id, EndEmbeddedRadioSession() ? "true" : "false")
         case "confirmradiorecovery": StartRadioRecoveryCheck(id)
         case "radiomenu":
-            available := RadioMenuAvailable()
-            if available
-                SetTimer(ShowRadioMenu, -1)
+            available := RadioMenuAvailable(arg1)
+            if available {
+                if arg1 = ""
+                    SetTimer(ShowRadioMenu, -1)
+                else
+                    SetTimer(ShowTargetRadioMenu.Bind(arg1), -1)
+            }
             Reply(id, available ? "true" : "false")
         case "winmin":            AgentHide(), myGui.Hide(), Reply(id, "true")   ; 最小化即缩托盘：不占任务栏（初心），随时托盘唤出
         case "winclose":          AgentHide(), myGui.Hide(), Reply(id, "true")
@@ -2821,8 +2852,10 @@ ValidBridgeArgs(cmd, parts) {
     argc := parts.Length - 2
     if (argc = 1 && parts[3] = "")
         argc := 0
-    if cmd = "usbipstatus" || cmd = "radiomenustatus" || cmd = "radiomenu" || cmd = "radioworker" || cmd = "stopembeddedradio" || cmd = "confirmradiorecovery"
+    if cmd = "usbipstatus" || cmd = "radiomenustatus" || cmd = "radiowaitstatus" || cmd = "radioworker" || cmd = "stopembeddedradio" || cmd = "confirmradiorecovery"
         return argc = 0
+    if cmd = "radiosessioninfo" || cmd = "radiomenu"
+        return argc = 0 || (argc = 1 && RegExMatch(parts[3], "\A[0-9A-F]{12}\z") != 0)
     if cmd = "startembeddedradio"
         return argc = 1 && RegExMatch(parts[3], "\A[0-9A-F]{12}\z") != 0
     if cmd = "setprio" {

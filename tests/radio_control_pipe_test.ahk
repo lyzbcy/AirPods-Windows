@@ -18,6 +18,8 @@ try {
         }
         if !InStr(quick.hint, "58%")
             throw Error("The quick menu did not display the earbud's reported level")
+        if !InStr(quick.batteryHint, "左 100% · 右 0% · 盒 未知") || !InStr(quick.earsHint, "主 入耳 · 副 盒内")
+            throw Error("The quick menu did not display the reported battery and wear state")
         flags := DllCall("user32\GetMenuState", "ptr", quick.menu.Handle, "uint", 3, "uint", 0x400, "uint")
         if flags = 0xffffffff || !(flags & 8)
             throw Error("The quick menu did not check the reported Adaptive mode")
@@ -40,6 +42,8 @@ try {
         if quick.IsAvailable() || quick.stage != "closed" || availability.Length != expectedAvailabilityCount
             || !availability[1] || (selection = "" && availability[2])
             throw Error("Stopping the session left stale quick controls")
+        if quick.observation != "null"
+            throw Error("Stopping the session retained a previous observation")
         FileAppend("PASS AutoHotkey tray menu follows the active worker`n", "*")
         ExitApp(0)
     }

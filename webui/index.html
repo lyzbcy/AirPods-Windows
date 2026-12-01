@@ -871,7 +871,7 @@
       <b>本机 USB/IP 驱动</b><span id="usbipInstallState" role="status"></span>
       <div><button class="btn" id="usbipInstall" hidden onclick="installUsbIp()">安装内置 USB/IP 驱动</button></div>
       <div><button class="btn" id="usbipRecovery" hidden onclick="confirmRadioRecovery()">复查蓝牙恢复</button></div>
-      <span id="radioMenuState" role="status"></span>
+      <span id="radioMenuState" role="status" style="white-space:pre-line"></span>
       <div><button class="btn" id="radioMenu" hidden onclick="openRadioMenu()">调整降噪与通透</button></div>
       <div><button class="btn" id="radioStart" hidden onclick="startRadioControl()">启动降噪控制</button></div>
       <div><button class="btn" id="radioStop" hidden onclick="stopRadioControl()">结束降噪控制</button></div>
@@ -1073,7 +1073,8 @@ function rpc(cmd,...args){
 }
 window.__rpc=(id,data)=>{const p=pending[id];if(p){clearTimeout(p.timer);delete pending[id];p.resolve(data)}};
 window.__event=(name,data)=>{
-  if(name==='radiomenu'){setRadioMenuState(data===true);return}
+  if(name==='radiomenu'){if(data===true)refreshRadioMenu();else setRadioMenuState(false);return}
+  if(name==='radiowaiting'){setRadioStartState(data);return}
   if(name==='radiostopped'){
     setRadioStartState(data);
     if(!usbIpInstalling)refreshUsbIpStatus();
@@ -1802,28 +1803,57 @@ function finishUsbIp(d){
   usbIpInstalling=false;
   refreshUsbIpStatus(['installed','existing'].includes(d?.code)?'':messages[d?.code]||'安装任务未完成。');
 }
-let radioMenuRevision=0,radioBundleAvailable=false,radioStarting=false,radioStopping=false;
-function setRadioMenuState(available){
+let radioMenuRevision=0,radioBundleAvailable=false,radioStarting=false,radioStopping=false,radioStopWaitLong=false,radioSessionActive=false,radioViewTarget='';
+function radioObservationText(observation){
+  if(!observation?.channelOpen)return '';
+  const percent=value=>Number.isInteger(value)&&value>=0&&value<=100?value+'%':'未知';
+  const stamp=value=>Number.isInteger(value)&&value>0?new Date(value*1000).toLocaleTimeString('zh-CN',{hour12:false}):'';
+  const ear=value=>({InEar:'入耳',Out:'未入耳',InCase:'盒内'})[value]||'未知';
+  const battery=stamp(observation.batteryAt),wear=stamp(observation.earsAt);
+  return (battery?'\n电量（'+battery+' 上报） 左 '+percent(observation.leftBattery)+' · 右 '+percent(observation.rightBattery)+' · 盒 '+percent(observation.caseBattery):'\n电量：等待设备上报')
+    +(wear?'\n佩戴（'+wear+' 上报） 主耳 '+ear(observation.primaryEar)+' · 副耳 '+ear(observation.secondaryEar):'');
+}
+function setRadioMenuState(available,info=null){
   ++radioMenuRevision;
+  radioSessionActive=info?.active===true||available;
   document.getElementById('radioMenu').hidden=!available;
   if(available)radioStarting=false;
-  const canStart=radioBundleAvailable&&!available&&!radioStopping;
+  const otherTarget=radioSessionActive&&info?.matches===false;
+  const canStart=radioBundleAvailable&&!radioSessionActive&&!radioStopping;
   document.getElementById('radioStart').hidden=!canStart;
   document.getElementById('radioStart').disabled=radioStarting;
-  document.getElementById('radioStop').hidden=!available&&!radioStarting&&!radioStopping;
+  document.getElementById('radioStop').hidden=!radioSessionActive&&!radioStarting&&!radioStopping;
   document.getElementById('radioStop').disabled=radioStopping;
-  document.getElementById('radioMenuState').textContent=available?'耳机控制通道已连接。':
-    radioStopping?'正在结束控制会话…':radioStarting?'正在等待耳机控制通道…':canStart?'启动时蓝牙可能短暂断开。':'当前没有可用的耳机控制会话。';
+  document.getElementById('radioMenuState').textContent=available?'当前耳机控制通道已连接。'+radioObservationText(info?.observation):
+    radioStopWaitLong?'Windows 驱动操作仍未返回。原蓝牙恢复尚未确认，请勿重复启动；请等待或检查驱动恢复状态。':
+    radioStopping?'正在结束控制会话…':otherTarget?'另一副耳机的控制会话正在运行，请先结束该会话。':
+    radioStarting||radioSessionActive?'正在等待耳机控制通道…':canStart?'启动时蓝牙可能短暂断开。':'当前没有可用的耳机控制会话。';
 }
 async function refreshRadioMenu(){
+  const target=orbTarget()?.id||'';
+  if(target!==radioViewTarget){
+    radioViewTarget=target;
+    setRadioMenuState(false,{active:radioSessionActive,matches:false});
+    document.getElementById('radioStart').disabled=true;
+  }
   const revision=++radioMenuRevision;
-  const [available,bundled]=await Promise.all([rpc('radiomenustatus').catch(()=>false),rpc('radioworker').catch(()=>false)]);
-  radioBundleAvailable=bundled===true;
-  if(revision===radioMenuRevision)setRadioMenuState(available===true);
+  const [info,bundled,waitState]=await Promise.all([rpc('radiosessioninfo',target).catch(()=>null),rpc('radioworker').catch(()=>false),rpc('radiowaitstatus').catch(()=>'' )]);
+  if(revision===radioMenuRevision&&target===(orbTarget()?.id||'')){
+    radioBundleAvailable=bundled===true;
+    if(waitState==='Stopping'||waitState==='RecoveryWaiting')setRadioStartState(waitState);
+    else if(info&&typeof info.active==='boolean')setRadioMenuState(info.available===true&&info.matches===true,info);
+    else if(radioStopping)setRadioStartState(radioStopWaitLong?'RecoveryWaiting':'Stopping');
+    else {
+      setRadioMenuState(false,{active:radioSessionActive,matches:false});
+      document.getElementById('radioStart').disabled=true;
+      document.getElementById('radioMenuState').textContent='控制会话状态尚未确认，请重新查看。';
+    }
+  }
 }
 function setRadioStartState(result){
   radioStarting=result==='Starting'||result==='Busy';
-  radioStopping=result==='Stopping';
+  radioStopWaitLong=result==='RecoveryWaiting';
+  radioStopping=result==='Stopping'||radioStopWaitLong;
   setRadioMenuState(false);
   const messages={AdministratorRequired:'请以管理员身份打开小助手，再启动降噪控制。',
     TargetAbsent:'请先选中并连接 AirPods。',AmbiguousTarget:'无法确认选中耳机使用的蓝牙适配器。',
@@ -1831,7 +1861,7 @@ function setRadioStartState(result){
     RecoveryUnavailable:'无法确认蓝牙驱动恢复状态。',MissingWorker:'当前版本未内置控制组件。',
     LaunchFailed:'控制组件未能启动。',Closed:'耳机控制会话已结束。',
     Restored:'控制已结束，原蓝牙驱动已确认恢复。',NoChange:'控制已结束，未开始切换蓝牙驱动。',
-    RecoveryUnconfirmed:'控制已结束，原蓝牙驱动的恢复结果还未确认。'};
+    RecoveryUnconfirmed:'控制已结束，但原蓝牙驱动恢复仍未确认。请先检查恢复状态；外置蓝牙适配器若仍未恢复，可退出控制后拔插该适配器再检查，勿反复启动。'};
   if(messages[result])document.getElementById('radioMenuState').textContent=messages[result];
 }
 async function startRadioControl(){
@@ -1851,7 +1881,8 @@ async function stopRadioControl(){
   }
 }
 async function openRadioMenu(){
-  if(await rpc('radiomenu').catch(()=>false)!==true)refreshRadioMenu();
+  const target=orbTarget()?.id;
+  if(!target||await rpc('radiomenu',target).catch(()=>false)!==true)refreshRadioMenu();
 }
 async function openAdvanced(){
   openModal('mAdvanced');
@@ -1984,7 +2015,7 @@ function applyPolledDevices(d){
   rpc('getmicmode').then(mode=>{if(Object.hasOwn(MIC_LABELS,mode)){micSavedMode=mode;renderOrb()}},()=>{});
   document.getElementById('ver').textContent='v'+v;
   refreshList();syncWindowShape();
-  let pollBusy=false;setInterval(async()=>{if(pollBusy||document.hidden)return;pollBusy=true;try{applyPolledDevices(parseList(await rpc('statuspoll')))}catch(e){document.getElementById('badge').textContent='状态待刷新'}finally{pollBusy=false}},4000);
+  let pollBusy=false;setInterval(async()=>{if(pollBusy||document.hidden)return;pollBusy=true;try{applyPolledDevices(parseList(await rpc('statuspoll')));if(radioSessionActive&&document.getElementById('mAdvanced').classList.contains('open'))await refreshRadioMenu()}catch(e){document.getElementById('badge').textContent='状态待刷新'}finally{pollBusy=false}},4000);
   setInterval(renderProgress,1000);
 })();
 </script>

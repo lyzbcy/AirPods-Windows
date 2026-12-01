@@ -300,6 +300,43 @@ const rpc=(...args)=>context.rpc(...args),pending=()=>vm.runInContext('Object.ke
   assert.equal(labLaunch.disabled,false);assert.match(labStatus.textContent,/先检测兼容驱动/);assert.equal(launchCalls,0);
   await context.launchAdvanced();assert.equal(launchCalls,1);
   console.log('PASS advanced_lab_requires_explicit_launch_and_never_claims_driver');
+  context.rpc=async cmd=>cmd==='radioworker';await context.refreshRadioMenu();
+  context.setRadioStartState('Stopping');assert.equal(advancedNodes.radioStart.hidden,true);
+  context.setRadioStartState('RecoveryWaiting');
+  assert.equal(advancedNodes.radioStart.hidden,true);assert.equal(advancedNodes.radioStop.disabled,true);
+  assert.match(advancedNodes.radioMenuState.textContent,/仍未返回.*恢复尚未确认/);
+  await context.refreshRadioMenu();assert.match(advancedNodes.radioMenuState.textContent,/仍未返回.*恢复尚未确认/);
+  context.setRadioStartState('RecoveryUnconfirmed');assert.match(advancedNodes.radioMenuState.textContent,/恢复仍未确认/);
+  context.setRadioStartState('Restored');assert.match(advancedNodes.radioMenuState.textContent,/已确认恢复/);
+  context.rpc=async cmd=>cmd==='radiowaitstatus'?'RecoveryWaiting':cmd==='radioworker';await context.refreshRadioMenu();
+  assert.match(advancedNodes.radioMenuState.textContent,/仍未返回.*恢复尚未确认/);
+  assert.equal(advancedNodes.radioStart.hidden,true);
+  console.log('PASS stalled_radio_wait_remains_unconfirmed_and_blocks_restart');
+
+  context.setRadioStartState('Closed');
+  let target='020000000001';
+  context.orbTarget=()=>({id:target,apple:true,connected:true});
+  const observation={channelOpen:true,leftBattery:100,rightBattery:0,caseBattery:null,batteryAt:1796180000,
+    primaryEar:'InEar',secondaryEar:'InCase',earsAt:1796180001};
+  let menuTarget='';
+  context.rpc=async(cmd,key)=>{
+    if(cmd==='radioworker')return true;
+    if(cmd==='radiosessioninfo')return {active:true,matches:key==='020000000001',available:key==='020000000001',
+      observation:key==='020000000001'?observation:null};
+    if(cmd==='radiomenu'){menuTarget=key;return key==='020000000001'}
+    return '';
+  };
+  await context.refreshRadioMenu();
+  assert.match(advancedNodes.radioMenuState.textContent,/左 100% · 右 0% · 盒 未知/);
+  assert.match(advancedNodes.radioMenuState.textContent,/主耳 入耳 · 副耳 盒内/);
+  await context.openRadioMenu();assert.equal(menuTarget,target);
+  target='020000000002';await context.refreshRadioMenu();
+  assert.equal(advancedNodes.radioMenu.hidden,true);
+  assert.equal(advancedNodes.radioStart.hidden,true);assert.equal(advancedNodes.radioStop.hidden,false);
+  assert.match(advancedNodes.radioMenuState.textContent,/另一副耳机/);
+  assert.doesNotMatch(advancedNodes.radioMenuState.textContent,/%/);
+  context.setRadioStartState('Closed');assert.doesNotMatch(advancedNodes.radioMenuState.textContent,/%/);
+  console.log('PASS radio_observations_and_menu_are_scoped_to_the_selected_target');
 
   console.log('RESULT failures=0');
 })().catch(e=>{console.error(e);process.exitCode=1});

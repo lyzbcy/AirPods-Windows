@@ -167,6 +167,19 @@ public static class LocalRadioControl
 
     public static async Task<string> ExecuteAsync(string line, Session session, TimeSpan timeout, CancellationToken cancellation = default)
     {
+        if (line == "status extended")
+        {
+            var snapshot = session.ReadObservation();
+            return JsonSerializer.Serialize(new
+            {
+                operation = "radio-state", channelOpen = snapshot.ChannelOpen,
+                observedMode = snapshot.Mode?.ToString(), observedLevel = snapshot.AdaptiveLevel,
+                leftBattery = snapshot.Battery?.Left, rightBattery = snapshot.Battery?.Right,
+                caseBattery = snapshot.Battery?.Case, batteryAt = snapshot.BatteryReceivedAt?.ToUnixTimeSeconds(),
+                primaryEar = snapshot.Ears?.Primary.ToString(), secondaryEar = snapshot.Ears?.Secondary.ToString(),
+                earsAt = snapshot.EarsReceivedAt?.ToUnixTimeSeconds()
+            });
+        }
         if (line == "status")
         {
             var state = session.ReadNoiseState();

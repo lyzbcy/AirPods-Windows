@@ -196,6 +196,9 @@ with sync_playwright() as pw:
             if(cmd==='startembeddedradio'){calls.push([cmd,...args]);return 'Starting'}
             if(cmd==='stopembeddedradio'){calls.push([cmd]);return true}
             if(cmd==='radiomenustatus')return radioMenuFixture;
+            if(cmd==='radiosessioninfo')return {active:radioMenuFixture,matches:radioMenuFixture,available:radioMenuFixture,
+              observation:radioMenuFixture?{channelOpen:true,leftBattery:100,rightBattery:0,caseBattery:null,batteryAt:1796180000,
+                primaryEar:'InEar',secondaryEar:'InCase',earsAt:1796180001}:null};
             if(cmd==='radiomenu'){calls.push([cmd]);return radioMenuFixture}
             return previousRpc(cmd,...args);
           };openAdvanced()}""")
@@ -222,6 +225,9 @@ with sync_playwright() as pw:
         ok('advanced_install_result_reports_restart_without_claiming_controls',
            '要求重启' in driver_status.inner_text() and not page.locator('#usbipInstall').is_visible())
         page.evaluate("()=>{radioMenuFixture=true;window.__event('radiomenu',true)}")
+        page.wait_for_function("()=>document.getElementById('radioMenuState').textContent.includes('左 100% · 右 0% · 盒 未知')")
+        ok('advanced_observation_displays_zero_and_unknown', '主耳 入耳 · 副耳 盒内' in page.locator('#radioMenuState').inner_text())
+        page.screenshot(path=shots/'advanced-observed.png')
         page.locator('#radioMenu').click()
         page.wait_for_function("()=>calls.some(c=>c[0]==='radiomenu')")
         page.locator('#radioStop').click()
@@ -233,7 +239,7 @@ with sync_playwright() as pw:
            '已确认恢复' in page.locator('#radioMenuState').inner_text())
         page.evaluate("()=>window.__event('radiostopped','RecoveryUnconfirmed')")
         ok('ending_control_with_unconfirmed_recovery_presents_unknown',
-           '还未确认' in page.locator('#radioMenuState').inner_text())
+           '仍未确认' in page.locator('#radioMenuState').inner_text())
         page.evaluate("()=>{radioMenuFixture=false;window.__event('radiomenu',false)}")
         ok('advanced_menu_opens_for_a_live_session_and_hides_on_close',
            not page.locator('#radioMenu').is_visible() and page.locator('#radioStart').is_visible())

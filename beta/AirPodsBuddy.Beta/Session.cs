@@ -11,6 +11,8 @@ public interface IChannel : IAsyncDisposable
 public readonly record struct NoiseState(bool ChannelOpen, NoiseMode? Mode, byte? AdaptiveLevel);
 // The peer reports primary/secondary roles only; these are not physical left/right.
 public readonly record struct EarObservation(bool ChannelOpen, Ears? Latest, DateTimeOffset? ReceivedAt);
+public readonly record struct SessionObservation(bool ChannelOpen, NoiseMode? Mode, byte? AdaptiveLevel,
+    BatteryLevels? Battery, DateTimeOffset? BatteryReceivedAt, Ears? Ears, DateTimeOffset? EarsReceivedAt);
 
 public sealed class Session : IAsyncDisposable
 {
@@ -61,6 +63,13 @@ public sealed class Session : IAsyncDisposable
     {
         lock (gate)
             return IsOpen ? new(true, observedEars, earsReceivedAt) : default;
+    }
+
+    public SessionObservation ReadObservation()
+    {
+        lock (gate)
+            return IsOpen ? new(true, observedMode, observedAdaptiveLevel, batteryLevels,
+                batteryReceivedAt, observedEars, earsReceivedAt) : default;
     }
 
     public async Task StartAsync(bool enableH2, TimeSpan timeout, CancellationToken cancellation = default)

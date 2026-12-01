@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 source=(ROOT/'airpods_buddy.ahk').read_text(encoding='utf-8-sig')
 # The background-job library is read as well, for the progress forwarding it owns.
 source+=(ROOT/'lib/BackgroundJobs.ahk').read_text(encoding='utf-8-sig')
-names=['DoAction','BeginDeviceOp','OpCurrent','SetOpState','CanRoute','ProbeDeviceRender','StateProbeCurrent','FindDevByName','ValidEndpointId','AtomicWriteText','SavePriority','LoadPriority','SettingRead','SettingWrite','MicPreferenceSet','MicModeGet','MicModeSet','Join','SortDevices','DevLess','DeviceSortKey','IsAppleDevice','DeviceAudioState','DeviceProgressJson','BuildDevicesJson','StartLinkVerify','StartDownVerify','DeviceKey','DeviceLabel','JsonStr','FinishBluetoothAction','DaysSince','ValidBridgeArgs','AutostartEnabled','AutostartSet','WatchAudioRoutes','JobProgressJson']
+names=['DoAction','BeginDeviceOp','OpCurrent','SetOpState','CanRoute','ProbeDeviceRender','StateProbeCurrent','FindDevByName','ValidEndpointId','AtomicWriteText','SavePriority','LoadPriority','SettingRead','SettingWrite','MicPreferenceSet','MicModeGet','MicModeSet','Join','SortDevices','DevLess','DeviceSortKey','IsAppleDevice','DeviceAudioState','DeviceProgressJson','BuildDevicesJson','StartLinkVerify','StartDownVerify','DeviceKey','DeviceLabel','JsonStr','FinishBluetoothAction','DaysSince','ValidBridgeArgs','AutostartEnabled','AutostartSet','WatchAudioRoutes','JobProgressJson','RadioSessionInfo','RadioMenuAvailable']
 body=r'''
 #Requires AutoHotkey v2.0
 #SingleInstance Off
@@ -165,6 +165,12 @@ Check("mic_mode_bridge_only_accepts_fixed_choices", ValidBridgeArgs("getmicmode"
 Check("retired_wpods_guide_commands_rejected", !ValidBridgeArgs("getwpodsstatus", ["getwpodsstatus","1",""]) && !ValidBridgeArgs("openwpodsguide", ["openwpodsguide","1",""]) && !ValidBridgeArgs("openwpodsdownload", ["openwpodsdownload","1",""]))
 Check("advanced_status_read_only_bridge_accepts_no_argument", ValidBridgeArgs("advancedstatus", ["advancedstatus","1",""]))
 Check("usbip_status_and_radio_menu_cross_the_real_bridge_without_arguments", ValidBridgeArgs("usbipstatus", ["usbipstatus","1",""]) && ValidBridgeArgs("radiomenustatus", ["radiomenustatus","1",""]) && ValidBridgeArgs("radiomenu", ["radiomenu","1",""]) && !ValidBridgeArgs("radiomenu", ["radiomenu","1","anc"]))
+Check("targeted_radio_observation_requires_valid_device_key", ValidBridgeArgs("radiosessioninfo", ["radiosessioninfo","1","001122334455"]) && ValidBridgeArgs("radiomenu", ["radiomenu","1","001122334455"]) && !ValidBridgeArgs("radiosessioninfo", ["radiosessioninfo","1","fake.exe"]) && !ValidBridgeArgs("radiomenu", ["radiomenu","1","001122334455","AABBCCDDEEFF"]))
+trayRadioSession := {stage:"ready", sessionTarget:"001122334455", observation:'{"leftBattery":0}', IsAvailable:(*) => true}
+Check("matching_radio_target_gets_observation", InStr(RadioSessionInfo("001122334455"), '"matches":true,"available":true,"observation":{"leftBattery":0}') && RadioMenuAvailable("001122334455"))
+Check("other_radio_target_cannot_get_observation_or_menu", InStr(RadioSessionInfo("AABBCCDDEEFF"), '"matches":false,"available":false,"observation":null') && !RadioMenuAvailable("AABBCCDDEEFF"))
+trayRadioSession.stage := "closed"
+Check("closed_radio_target_drops_observation", RadioSessionInfo("001122334455") = '{"active":false,"matches":false,"available":false,"observation":null}')
 Check("embedded_radio_bridge_only_accepts_one_device_key", ValidBridgeArgs("startembeddedradio", ["startembeddedradio","1","001122334455"]) && !ValidBridgeArgs("startembeddedradio", ["startembeddedradio","1","fake.exe"]) && !ValidBridgeArgs("startembeddedradio", ["startembeddedradio","1","001122334455","fake.exe"]))
 Check("embedded_radio_stop_bridge_has_no_arguments", ValidBridgeArgs("stopembeddedradio", ["stopembeddedradio","1",""]) && !ValidBridgeArgs("stopembeddedradio", ["stopembeddedradio","1","other"]))
 Check("driver_recovery_check_bridge_has_no_arguments", ValidBridgeArgs("confirmradiorecovery", ["confirmradiorecovery","1",""]) && !ValidBridgeArgs("confirmradiorecovery", ["confirmradiorecovery","1","other"]))
