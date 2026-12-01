@@ -52,3 +52,7 @@
 ## 2026-12-02 功能树整理候选 v1（待审核）
 
 [三态图](case-feature-tree-v1-pending.png) · [接手简报及真值映射](case-feature-tree-v1-brief.md)。保留原获批开盒形态，探索普通连接与实验高级功能分层。示例状态非实机，未接入客户端。
+
+## 姿态意图 · 离线交互实验（2026-12-02）
+
+[打开合成预览](motion-intent-preview.html)（下载后浏览器直接打开）。数据取自实际 Python 意图算法的两组固定合成轨迹，支持播放、暂停、拖动时间轴、场景切换、光标轨迹及单次滚动。不接入真实耳机、不接管操作系统输入、不联网，不代表产品 UI 决策或硬件支持。通过 `python advanced/motion_preview.py --output reference/design/motion-intent-preview.html` 再生成、`python scripts/motion_preview_check.py` 核对浏览器交互与产物一致性。

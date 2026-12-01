@@ -30,6 +30,7 @@ commands = [
     ('audio_sessions', ['python', 'tests/audio_sessions.py', '--self-test']),
     ('duplex_call_observation', ['python', 'tests/duplex_call_observation.py', '--self-test']),
     ('motion_intent', ['python', 'tests/motion_intent_test.py']),
+    ('motion_preview', ['python', 'tests/motion_preview_test.py']),
     ('radio_wait_state', ['python', 'tests/run_ahk.py', 'tests/radio_wait_state_test.ahk']),
     ('wpods_stereo_capture', ['python', 'tests/run_ahk.py', 'tests/wpods_stereo_capture_test.ahk']),
     ('target_endpoint', ['python', 'tests/target_endpoint_test.py']),

@@ -1,0 +1,81 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AirPods 小助手 · 姿态意图实验</title>
+<style>
+:root{color-scheme:light;--ink:#362a1d;--muted:#827158;--paper:#fffaf0;--gold:#f1b93b;--line:#eadcc3}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font-family:system-ui,"Microsoft YaHei",sans-serif;background:radial-gradient(circle at 15% 2%,#fff7da,#f5f0e7 65%);min-height:100vh}
+main{max-width:1060px;margin:auto;padding:24px 18px 36px}
+header{display:flex;justify-content:space-between;gap:18px;align-items:center;margin:0 0 22px}
+h1{font-size:clamp(23px,3vw,35px);margin:0 0 4px}p{margin:.45em 0;color:var(--muted)}
+.badge{font-weight:700;background:#fff0bc;border:1px solid #e8cb78;border-radius:99px;padding:8px 14px;white-space:nowrap;font-size:13px}
+.panel{border:1px solid var(--line);border-radius:22px;background:#fffdf5de;box-shadow:0 10px 30px #6b532514;padding:18px}
+.switches,.controls{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+button{font:inherit;border:1px solid var(--line);border-radius:13px;background:#fffdf7;color:var(--ink);padding:9px 16px;cursor:pointer}
+button[aria-pressed=true],button.primary{background:linear-gradient(#ffdf81,#f5c349);border-color:#edbc4a;font-weight:700}
+button:focus-visible,input:focus-visible{outline:3px solid #b98115;outline-offset:2px}
+.columns{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(250px,1fr);gap:16px;margin-top:16px}
+.window{min-height:330px;position:relative;border-radius:19px;border:1px solid #e8d9bd;background:linear-gradient(140deg,#fff,#fff3d1);overflow:hidden}
+.window-bar{position:absolute;top:0;left:0;right:0;padding:14px 16px;background:#ffffffad;border-bottom:1px solid var(--line);font-size:13px;color:#6a5537;font-weight:700;z-index:3}
+.screen{position:absolute;inset:46px 0 0;overflow:hidden}
+.target{position:absolute;border:1px dashed #d6bf91;width:54px;height:54px;border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%);opacity:.65}
+.track{position:absolute;inset:0;width:100%;height:100%}
+.pointer{position:absolute;left:50%;top:50%;width:16px;height:16px;background:#b67c08;border:2px solid white;border-radius:50%;box-shadow:0 0 0 5px #eebd4940;transform:translate(-50%,-50%);z-index:2}
+.cards{position:absolute;inset:16px;display:grid;place-items:center}
+.card{width:min(72%,230px);height:100%;background:linear-gradient(145deg,#ffe28b,#f2c44d);border-radius:18px;border:1px solid #e4ae37;display:flex;align-items:center;justify-content:center;flex-direction:column;box-shadow:0 9px 18px #a774271f}
+.card b{font-size:32px}.card span{font-size:13px;color:#6b4d22}.screen[hidden],.cards[hidden],[hidden]{display:none!important}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.stat{padding:11px;background:#fff9e8;border:1px solid #f0e3c7;border-radius:15px;min-width:0}
+.stat span{display:block;font-size:12px;color:var(--muted)}.stat strong{font-size:22px;display:block;margin-top:4px}
+#state{font-weight:700;border-left:3px solid var(--gold);padding:8px 10px;background:#fff7df;border-radius:0 9px 9px 0;margin:12px 0}
+#note{font-size:14px;min-height:42px}
+.timeline{margin-top:16px}.time-row{display:flex;gap:12px;align-items:center}input[type=range]{accent-color:#c38b20;flex:1;min-width:0}
+#time{font-variant-numeric:tabular-nums;min-width:70px;text-align:right;font-weight:700}
+.markers{position:relative;height:20px;margin:2px 77px 0 2px}.marker{position:absolute;top:5px;width:2px;height:10px;background:#bc8b31;opacity:.7}
+small{color:var(--muted);display:block;line-height:1.6}
+@media(max-width:760px){header{align-items:flex-start;flex-direction:column}.columns{grid-template-columns:1fr}.window{min-height:300px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>耳机姿态 · 意图预览</h1><p>使用当前 Python 意图算法生成的合成轨迹。可拖动时间轴复核误触保护。</p></div><span class="badge">合成数据 · 未接入硬件</span></header>
+<section class="panel">
+<div class="switches" role="group" aria-label="实验场景"><button id="cursor" aria-pressed="true">光标移动</button><button id="scroll" aria-pressed="false">单次滚动</button><span id="scenarioHint"></span></div>
+<div class="columns">
+<div class="window" aria-label="模拟操作区域">
+<div class="window-bar" id="screenTitle">模拟屏幕（非系统鼠标）</div>
+<div class="screen" id="cursorScene"><div class="target"></div><svg class="track" viewBox="0 0 600 280" preserveAspectRatio="none"><polyline id="path" points="" fill="none" stroke="#b67c08" stroke-width="1.5" opacity=".5"/></svg><div class="pointer" id="pointer"></div></div>
+<div class="screen" id="scrollScene" hidden><div class="cards"><div class="card"><b id="card">1</b><span>模拟内容卡片（非抖音）</span></div></div></div>
+</div>
+<div><div class="stats">
+<div class="stat"><span>偏航 yaw</span><strong id="yaw">0°</strong></div><div class="stat"><span>俯仰 pitch</span><strong id="pitch">0°</strong></div>
+<div class="stat"><span>光标意图 dx / dy</span><strong id="delta">0 / 0</strong></div><div class="stat"><span>导航意图</span><strong id="scrollIntent">0</strong></div>
+</div><div id="state" role="status"></div><p id="note"></p><small id="position"></small></div>
+</div>
+<div class="timeline">
+<div class="controls"><button class="primary" id="play" aria-pressed="false">播放</button><button id="reset">回到起点</button><span id="held"></span></div>
+<div class="time-row"><input id="seek" type="range" min="0" value="0" step="1" aria-label="合成轨迹时间轴"><span id="time">0.00 s</span></div>
+<div class="markers" id="markers"></div><small>时间点与输出均来自实际 Python 算法，不在网页中重新编造。未播放时没有循环；隐藏页面自动暂停。</small>
+</div>
+</section>
+</main>
+<script>
+const model=/*TRACE_PAYLOAD*/;
+const $=id=>document.getElementById(id);
+const stateNames={stopped:'已退出 · 无意图',calibrating:'正在校准',armed:'已准备 · 允许意图','waiting-neutral':'等待中立 · 不触发'};
+const noteNames={calibrate:'保持中立并按住开关，完成稳定校准。',tilt:'保持倾斜，光标按时间积分移动。',released:'松开独立开关，立即停止输出。','rehold-tilted':'倾斜时重新按住，先回中立才能恢复。',neutral:'回到中立，重新获得操作许可。','tilt-again':'重新启用后向另一方向移动。','no-callback':'没有新姿态回调，超过看门狗时限时退出。','hold-down':'向下保持：仅一次导航，不连续触发。','hold-up':'回中立后反向保持：另一次导航。','orthogonal-tilt':'横向转头会拒绝滚动。','source-changed':'收到其他合成来源，立即退出。'};
+let mode='cursor',rows=model.scenarios.cursor,index=0,playing=false,timer=null;
+function stop(){playing=false;if(timer!==null){clearTimeout(timer);timer=null}$('play').textContent='播放';$('play').setAttribute('aria-pressed','false')}
+function render(){const r=rows[index];$('seek').value=index;$('time').textContent=(r.ms/1000).toFixed(2)+' s';$('yaw').textContent=r.yaw+'°';$('pitch').textContent=r.pitch+'°';$('delta').textContent=r.intent.dx+' / '+r.intent.dy;$('scrollIntent').textContent=r.intent.scroll;$('state').textContent=stateNames[r.state];$('note').textContent=noteNames[r.note];$('held').textContent=r.held?'独立开关：按住':'独立开关：松开';$('position').textContent='累积局部位移 '+r.position[0]+' / '+r.position[1]+' px · 导航累计 '+r.scrollPosition;
+if(mode==='cursor'){const scale=.85;const point=rr=>[300+rr.position[0]*scale,140+rr.position[1]*scale];const [px,py]=point(r);$('pointer').style.left=px/6+'%';$('pointer').style.top=py/2.8+'%';$('path').setAttribute('points',rows.slice(0,index+1).map(rr=>point(rr).join(',')).join(' '))}
+else $('card').textContent=String(2+r.scrollPosition);
+}
+function select(next){stop();mode=next;rows=model.scenarios[next];index=0;for(const n of ['cursor','scroll'])$(n).setAttribute('aria-pressed',String(n===mode));$('cursorScene').hidden=mode!=='cursor';$('scrollScene').hidden=mode!=='scroll';$('screenTitle').textContent=mode==='cursor'?'模拟屏幕（非系统鼠标）':'模拟内容卡片（无应用输入）';$('scenarioHint').textContent=mode==='cursor'?' · 按住—松开—回中立—断流':' · 倾斜一次—保持—回中立—反向';$('seek').max=rows.length-1;$('markers').replaceChildren();for(let i=0;i<rows.length;i++){if((i&&rows[i].note!==rows[i-1].note)||rows[i].intent.scroll){const m=document.createElement('i');m.className='marker';m.style.left=100*i/(rows.length-1)+'%';m.title=noteNames[rows[i].note];$('markers').append(m)}}render()}
+function tick(){timer=null;if(!playing)return;if(index>=rows.length-1){stop();return}const delay=rows[index+1].ms-rows[index].ms;timer=setTimeout(()=>{index++;render();tick()},Math.max(0,delay))}
+$('play').onclick=()=>{if(playing){stop();return}if(index===rows.length-1){index=0;render()}playing=true;$('play').textContent='暂停';$('play').setAttribute('aria-pressed','true');tick()};
+$('seek').oninput=e=>{stop();index=Number(e.target.value);render()};$('reset').onclick=()=>{stop();index=0;render()};
+$('cursor').onclick=()=>select('cursor');$('scroll').onclick=()=>select('scroll');document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+select('cursor');
+</script>
+</body></html>

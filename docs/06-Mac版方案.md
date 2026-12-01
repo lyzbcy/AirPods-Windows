@@ -65,3 +65,5 @@
 ## 2026-12-02 独立耳机姿态实验
 
 新增独立 Mac 观察工具源码和 app bundle 构建入口（最低 macOS 14.0；原菜单栏产品 macOS 13 不受影响），主动启动、权限检查、回调断流自动停止、15 秒上限，仅输出脱敏姿态统计。Windows 上已完成 37 项姿态意图合成回归、plist 解析及 POSIX shell 语法检查。Mac Swift 编译、实际耳机姿态、充电盒及 Windows 数据源仍待确认。详见 [实验入口](../mac/experiments/README.md)。
+
+已补充 [姿态意图离线预览](../reference/design/motion-intent-preview.html)：合成轨迹来自 Python 意图层，浏览器可拖动时间轴核对光标及单次滚动，没有外部请求及输入注入。该证据不替代 Mac API 编译或姿态源确认。
