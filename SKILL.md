@@ -24,7 +24,7 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 - `assets/`：`airpods-brand.png/.ico`（程序、窗口、托盘同源图标）、`brand-tray-*.ico`、`make_brand_tray_icons.py`、`align_pet_sheets.py`；新演出候选用 `prepare_pet_sequence.py` 处理完整人物轮廓，真实边缘裁切默认拒绝，显式剔除时记录源序号，跑步可用较宽格子避免人物缩小，详见 reference/design/pet-chase-performance-brief.md。
 - `tests/`：离线套件。`verification/`：本机原始验收证据，不提交，只上传脱敏回执。
 - `docs/`：知识库，先读 `docs/agent.md`。`reference/`：深度资料（`history/`、`maintenance/`、`design/`、`verification/`）。
-- `advanced/`：独立 USB/IP 本机传输、WinUSB 与驱动恢复事务组件，源码与验证入口见 advanced/README.md；当前尚缺接管守护与 HCI/AAP 后端，尚未物理接管。
+- `advanced/`：独立 USB/IP 本机传输、WinUSB 与驱动恢复事务组件，源码与验证入口见 advanced/README.md；已具备合成后端及 HCI/AAP、USB/IP、关闭/恢复事务回归；兼容物理通道和真机接管仍未验收。
 - `beta/`：独立 AAP 控制实验室。`mac/`：Mac 实验端。`streamdeck-plugin/`：继承自上游，不随主程序验收。
 - `tools/`：本机构建工具（不入库）。`dist/`：临时构建，只保留最新两个 `build-*` 与正式版归档，不入库。
 - 根文件：`AGENTS.md`（协作入口）、`AI_NATIVE.md`、`CHANGELOG.md`、`HANDOFF.md`、`README.md`、`launcher-adapter.json`（软件中心适配描述）、`THIRD_PARTY_NOTICES.md`、`RELEASE_NOTES_*.md`、`AirPods小助手.bat`（从源码启动；旧诊断与无声批处理已归档）。
@@ -79,7 +79,7 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 |---|---|---|---|
 | 一键连接（KS） | 已实现；AirPods 冷连接在通用 USB 适配器上 4 次成功（独立实验 1 次 + 已安装产品 3 次），用户实听确认 1 次。1.9.41 复测两轮完整通过，第 3 轮失败；其他型号未验收 | `scripts/KsBluetooth.cs`、[docs/09](docs/09-Windows连接方案选型.md) | `tests/ks_backend_test.ps1`、`tests/ks_retry_behavior.py` |
 | 通话与麦克风 | 部分实现：默认不切麦、通话中不做播放探测；10 秒真机录音会话验证 1 次。长时通话、多应用争用未验收；只读观察器支持指定 PID 的限时采样（不录音、不替代实听） | `lib/AudioRouting.ahk`、[docs/11](docs/11-通话音频与麦克风.md) | `tests/call_audio_test.py`、`python tests/duplex_call_observation.py --self-test`（17 项） |
-| 降噪 / 通透 / 自适应 | 未实现。调研确认 Windows 微软蓝牙栈的用户态打不开 AAP 的 L2CAP 通道，所有竞品都靠内核驱动；实验室只有协议与 UI 门控 | `beta/`、[docs/13](docs/13-AAP实验版.md)、[docs/14](docs/14-竞品对标与高级能力路线.md) | `dotnet run --project beta/tests -c Release`（3193 项，beta.10） |
+| 降噪 / 通透 / 自适应 | 协议、共享控制会话及快捷 UI 已实现并完成离线回归；微软原生 Classic 用户态无法直接打开 AAP L2CAP，本机无已验证兼容控制通道，真机模式切换及实听未验收 | `beta/`、[docs/13](docs/13-AAP实验版.md)、[docs/14](docs/14-竞品对标与高级能力路线.md) | `dotnet run --project beta/tests -c Release`（3193 项，beta.10） |
 | 高音质耳机麦 | 1.9.75 移除 WPods 安装与运行路径；独立 beta.7 新增采集早到帧、音频与解码停滞检测，1.9.81 USB 录音提交代次隔离，快速关麦再开时旧排队与零带宽请求不读新 PCM；真实双工待验；旧偏好不自动切麦 | [docs/11](docs/11-通话音频与麦克风.md) / advanced/ | `beta/tests`、`advanced/tests`、`--aac-eld-probe`（公开样本，见 advanced/README.md） |
 | 自动更新 | 已实现：每日首次查新、点击强制查新、绑定目标、SHA-256、事务替换、健康回执、失败回退；新版确认后只留最近几份回退（1.9.39 起，尚待真实升级验收） | `scripts/UpdateCore.psm1`、[docs/08](docs/08-更新与后台任务.md) | `tests/update_health_test.ps1`（19 项，1.9.80 候选） |
 | 日志与排障模式 | 已实现：队列、批写、轮转、七天、脱敏、详细开关 | `lib/Diagnostics.ahk`、[docs/10](docs/10-诊断日志与隐私.md) | `tests/diagnostics_test.py`、`tests/standards_logging_test.py` |

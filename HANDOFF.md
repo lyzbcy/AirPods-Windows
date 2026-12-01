@@ -1,15 +1,10 @@
-# AirPods 小助手 · 当前交接（2026-11-25）
+# AirPods 小助手 · 当前交接（2026-12-02）
 
-先读仓库根 [SKILL.md](SKILL.md)、[AGENTS.md](AGENTS.md) 与[文档导航](docs/agent.md)，以[项目进度](docs/roadmap.md)核对当前部署和待办，**不要复用旧版交接里的硬编码个人路径**。
+开工读 [SKILL.md](SKILL.md)、AGENTS.md 与 [文档导航](docs/agent.md)。**现状与待办只看 [roadmap](docs/roadmap.md) 顶部；本页是本次收口快照。** 不从 dist 或旧安装旁置清单推断运行版本。
 
-- 主程序：AutoHotkey v2 / WebView2 / Core Audio / KS。源码 1.9.40 已构建、未安装；本机运行 1.9.38；公开正式 1.9.24。Mac 独立；高级控制独立实验室 1.10.0-beta.2。
-- 开发目录已按产品名改名；文档入口是 `docs/agent.md`，待办只在 `docs/roadmap.md`，深度资料在 `reference/`。
-- 关键已证事实：旧 stereo 单请求两 USB 位置冷连接失败；HFP 单请求试验与已安装 v1.9.36 实际冷连接成功，用户确认听到声音，三默认输入角色保持。HFP 仅引导链路，不等于 HFP 高保真；短时实机 capture 1ch/8kHz、应用观察 active 并不扰动通话。严格五轮、其他型号与长时通话仍未通过。
-- 高级控制实验室有模式与 Adaptive Level 协议、会话/超时/回读、UI 测试；本机 0 AAP 接口，不自动装驱动或接管当前唯一适配器。参考[实验版与真机矩阵](docs/13-AAP实验版.md)、[竞品对标](docs/14-竞品对标与高级能力路线.md)；GPL 实现不直接并入 MIT 主程序。
-- 新开盒 UI、精灵、品牌、托盘悬浮和右键弹层已实装，按产品真实状态显示，不假报播放。原生菜单保留回退，隐藏停止/释放资源。
-- 本地以实际进程 Path、启动版本和 build-manifest 哈希核对安装；构建 `scripts/build-deploy.ps1`，全量离线 `python tests/run_suite.py --output <私有临时结果目录>`。保留真实安装设置与回退，不从 dist 推断当前版。
-- 隐私：保留匿名状态/阶段与用户同意的适配器事件摘要；不把原始聊天、设备名/地址、个人路径、反馈密钥、用户截图上传。已迁移旧反馈密钥到本地配置，缺失不采集。历史失败不能改写为通过。
-- 开发分支及确切公开版独立；公开 Release 必须获得当前版本授权，之后页面、软件中心和最新资产回读。目录与旧构建清理以所有者本地回执为准。
-- 调研定论：降噪 / 通透 / 自适应和高音质耳机麦在 Windows 上都必须有内核驱动，不装驱动做不到；不要把时间花在 Winsock 或 WinRT 上，细节与来源见 [竞品对标](docs/14-竞品对标与高级能力路线.md)。
-- 进行中的设计任务：「降噪 / 通透」说明一图流（1.9.40 首版）等有生图能力的模型接手，先读 [接手简报](reference/design/noise-explainer-brief.md)；视觉规则在 [docs/16](docs/16-视觉与设计规范.md)。
-- 最近证据：[2026-11-26 维护记录](reference/maintenance/maintenance-20261126.md)、[晚间维护记录](reference/maintenance/maintenance-20261125-evening.md)；更早的见 [日间维护记录](reference/maintenance/maintenance-20261125.md)。下一步先看待办里标 P0 的几项，不反复打扰用户做相同的蓝牙实验。
+- 正式及当前进程 **1.9.77**；未发布的 Windows 候选 **1.9.85**、独立实验室 **1.10.0-beta.10**。见 [本轮验收和交接矩阵](reference/maintenance/maintenance-20261202-offline-handoff.md)：有具体 ZIP、源码、工作进程回执和测试成绩。
+- 真机优先级：降噪/通透 → 高品质耳机麦通话 → 三组件电量 → 入耳 → 耳机/盒姿态实验。已具备离线实现与安全边界，不代表物理功能已成功，本机无验证通过的兼容控制通道。
+- 候选继承 USB/IP 已签名依赖与自研工作进程、会话门禁、恢复事务；不自动安装或绑定驱动。没有确认通道不开放高级控制。高品质通话必须同次真实耳机麦及立体声听音，不能用端点格式替代。
+- [三态功能树](reference/design/case-feature-tree-v1-brief.md)待所有者批准。独立[姿态交互回放](reference/design/motion-intent-preview.html)是合成算法证据，不接管输入。原获批开盒形态与 V4 精灵为现行基线。
+- `python tests/run_suite.py --output <私有临时目录>`；独立 Beta、传输、UI 及构建工具见 SKILL。先核对真实进程路径、精确 EXE 与日志。未通过严格五轮、未授权安装/发布，不宣称已完成。
+- 私人日志、设备名/地址、密钥、原始反馈不入库；公开 Release 需当前版本明确授权，其后同步产品页/软件中心/帮助页并回读链接与哈希。
