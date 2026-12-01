@@ -1,0 +1,77 @@
+using System.Reflection;
+using System.Threading.Channels;
+using AirPodsBuddy.Beta;
+
+// Replay synthetic reports in the real form without probing or opening a driver.
+internal static class Program
+{
+    [STAThread]
+    static int Main()
+    {
+        ApplicationConfiguration.Initialize();
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(Session).Assembly.GetType("AirPodsBuddy.Beta.MainForm", true)!;
+        using var form = (Form)Activator.CreateInstance(type, true)!;
+        form.ShowInTaskbar = false;
+        form.Opacity = 0;
+        var fixture = new Fixture();
+        var session = new Session(fixture);
+        int result = 1;
+        Label ReadLabel(string field) => (Label)type.GetField(field, instance)!.GetValue(form)!;
+        void Check(bool passed, string label)
+        {
+            if (!passed) throw new InvalidOperationException(label);
+            Console.WriteLine("PASS " + label);
+        }
+        void CheckBounds() => type.GetMethod("CheckBounds", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [form]);
+
+        form.Shown += async (_, _) =>
+        {
+            try
+            {
+                type.GetField("session", instance)!.SetValue(form, session);
+                int received = 0;
+                session.Observed += report => form.BeginInvoke(() =>
+                {
+                    type.GetMethod("Observe", instance)!.Invoke(form, [report]);
+                    received++;
+                });
+                async Task Deliver(byte[] batch, int expected)
+                {
+                    fixture.Incoming.Writer.TryWrite(batch);
+                    using var timeout = new CancellationTokenSource(3000);
+                    while (received < expected) await Task.Delay(5, timeout.Token);
+                }
+                await session.StartAsync(false, TimeSpan.FromSeconds(1));
+                await Deliver(Convert.FromHexString("04000400040003040164010102010002010801640201"), 1);
+                Check(ReadLabel("battery").Text.Contains("左耳 100% · 右耳 0% · 盒 100%"), "component layout and live zero");
+                await Deliver(Convert.FromHexString("0400040006000101"), 2);
+                await Deliver([.. Protocol.SetNoise(NoiseMode.Adaptive), .. Protocol.SetAdaptiveLevel(100)], 4);
+                Check(ReadLabel("adaptiveStatus").Text.Contains("100%"), "new adaptive strength");
+                CheckBounds();
+                Check(true, "populated window bounds");
+                await Deliver([.. Protocol.SetNoise(NoiseMode.Transparency), .. Protocol.SetAdaptiveLevel(35)], 6);
+                Check(ReadLabel("noise").Text.Contains("通透") && !ReadLabel("adaptiveStatus").Text.Contains('%'), "ignored late level in transparency");
+                await Deliver(Convert.FromHexString("040004000400010201580201"), 7);
+                Check(ReadLabel("battery").Text.Contains("左耳 未知 · 右耳 88% · 盒 未知"), "partial report replaces old values");
+                CheckBounds();
+                Check(true, "partial observation window bounds");
+                await (Task)type.GetMethod("DisconnectAsync", instance)!.Invoke(form, null)!;
+                Check(!ReadLabel("battery").Text.Contains('%') && ReadLabel("age").Text.Contains("强度 —"), "disconnect clears display and observation timestamps");
+                result = 0;
+            }
+            catch (Exception error) { Console.Error.WriteLine(error); }
+            finally { form.Close(); }
+        };
+        Application.Run(form);
+        return result;
+    }
+}
+
+sealed class Fixture : IChannel
+{
+    public Channel<byte[]> Incoming { get; } = Channel.CreateUnbounded<byte[]>();
+    public Task WriteAsync(byte[] data, CancellationToken cancellation) => Task.CompletedTask;
+    public async Task<byte[]> ReadAsync(CancellationToken cancellation) => await Incoming.Reader.ReadAsync(cancellation);
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

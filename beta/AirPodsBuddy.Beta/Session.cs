@@ -9,6 +9,8 @@ public interface IChannel : IAsyncDisposable
 }
 
 public readonly record struct NoiseState(bool ChannelOpen, NoiseMode? Mode, byte? AdaptiveLevel);
+// The peer reports primary/secondary roles only; these are not physical left/right.
+public readonly record struct EarObservation(bool ChannelOpen, Ears? Latest, DateTimeOffset? ReceivedAt);
 
 public sealed class Session : IAsyncDisposable
 {
@@ -20,7 +22,13 @@ public sealed class Session : IAsyncDisposable
     TaskCompletionSource<Report>? pending;
     Type? pendingType;
     NoiseMode? observedMode;
+    long adaptivePeriod;
     byte? observedAdaptiveLevel;
+    DateTimeOffset? modeReceivedAt, levelReceivedAt;
+    BatteryLevels? batteryLevels;
+    DateTimeOffset? batteryReceivedAt;
+    Ears? observedEars;
+    DateTimeOffset? earsReceivedAt;
     Channel<IReadOnlyList<ReadOnlyMemory<byte>>>? microphone;
     bool microphoneAccepting;
     bool h2Enabled;
@@ -30,10 +38,29 @@ public sealed class Session : IAsyncDisposable
     public event Action<string>? Ended;
     public Session(IChannel channel) => this.channel = channel;
 
-    public NoiseState ReadNoiseState()
+    public NoiseState ReadNoiseState() => ReadNoiseState(out _, out _);
+
+    public NoiseState ReadNoiseState(out DateTimeOffset? modeTime, out DateTimeOffset? levelTime)
     {
         lock (gate)
-            return IsOpen ? new(true, observedMode, observedAdaptiveLevel) : default;
+        {
+            bool open = IsOpen;
+            modeTime = open ? modeReceivedAt : null;
+            levelTime = open ? levelReceivedAt : null;
+            return open ? new(true, observedMode, observedAdaptiveLevel) : default;
+        }
+    }
+
+    public (BatteryLevels? Levels, DateTimeOffset? ReceivedAt) ReadBatteryState()
+    {
+        lock (gate)
+            return IsOpen ? (batteryLevels, batteryReceivedAt) : default;
+    }
+
+    public EarObservation ReadEarState()
+    {
+        lock (gate)
+            return IsOpen ? new(true, observedEars, earsReceivedAt) : default;
     }
 
     public async Task StartAsync(bool enableH2, TimeSpan timeout, CancellationToken cancellation = default)
@@ -77,13 +104,37 @@ public sealed class Session : IAsyncDisposable
                 {
                     lock (gate)
                     {
+                        if (report is BatteryLevels levels)
+                        {
+                            batteryLevels = levels;
+                            batteryReceivedAt = DateTimeOffset.UtcNow;
+                        }
+                        if (report is Ears ears)
+                        {
+                            observedEars = ears;
+                            earsReceivedAt = DateTimeOffset.UtcNow;
+                        }
                         if (report is Noise noise)
                         {
+                            if (observedMode == NoiseMode.Adaptive && noise.Mode != NoiseMode.Adaptive)
+                            {
+                                adaptivePeriod++;
+                                if (pendingType == typeof(AdaptiveNoise))
+                                    pending?.TrySetException(new IOException("Adaptive mode ended before level readback"));
+                            }
                             observedMode = noise.Mode;
-                            if (noise.Mode != NoiseMode.Adaptive) observedAdaptiveLevel = null;
+                            modeReceivedAt = DateTimeOffset.UtcNow;
+                            if (noise.Mode != NoiseMode.Adaptive)
+                            {
+                                observedAdaptiveLevel = null;
+                                levelReceivedAt = null;
+                            }
                         }
                         if (report is AdaptiveNoise adaptive && observedMode == NoiseMode.Adaptive)
+                        {
                             observedAdaptiveLevel = adaptive.Level;
+                            levelReceivedAt = DateTimeOffset.UtcNow;
+                        }
                         if (pendingType?.IsInstanceOfType(report) == true &&
                             (report is not AdaptiveNoise || observedMode == NoiseMode.Adaptive))
                             pending?.TrySetResult(report);
@@ -188,18 +239,28 @@ public sealed class Session : IAsyncDisposable
         try
         {
             if (!IsOpen) throw new IOException("Control channel is closed");
+            long periodAtWrite = 0;
             if (adaptiveOnly)
             {
                 lock (gate)
+                {
                     if (observedMode != NoiseMode.Adaptive)
                         throw new InvalidOperationException("Adaptive mode has not been observed");
+                    periodAtWrite = adaptivePeriod;
+                }
             }
             operationStarted = true;
             await channel.WriteAsync(packet, limit.Token);
             // Conservative boundary: only observations AFTER completed write count.
             // No protocol transaction ID exists; this is state observation, not an attributed ACK.
             var wait = new TaskCompletionSource<Report>(TaskCreationOptions.RunContinuationsAsynchronously);
-            lock (gate) { pending = wait; pendingType = typeof(T); }
+            lock (gate)
+            {
+                if (adaptiveOnly && adaptivePeriod != periodAtWrite)
+                    throw new IOException("Adaptive mode ended during the level write");
+                pending = wait;
+                pendingType = typeof(T);
+            }
             try { return (T)await wait.Task.WaitAsync(limit.Token); }
             finally { lock (gate) { pending = null; pendingType = null; } }
         }

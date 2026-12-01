@@ -7,6 +7,8 @@ public abstract record Report;
 public sealed record Ears(EarState Primary, EarState Secondary) : Report;
 public sealed record Noise(NoiseMode Mode) : Report;
 public sealed record AdaptiveNoise(byte Level) : Report;
+// Only the components present and available in this notification have a percentage.
+public sealed record BatteryLevels(byte? Left, byte? Right, byte? Case) : Report;
 
 public static class Protocol
 {
@@ -53,12 +55,36 @@ public static class Protocol
                 if (bytes.Length < 7 || bytes[6] > 3) break;
                 length = 7 + 5 * bytes[6];
                 if (bytes.Length < length) break;
-                // Skip battery packets without interpreting private metadata or device identity.
+                if (DecodeBattery(bytes[7..length]) is { } battery) result.Add(battery);
             }
             else break;
             bytes = bytes[length..];
         }
         return result;
+    }
+
+    static BatteryLevels? DecodeBattery(ReadOnlySpan<byte> entries)
+    {
+        byte? left = null, right = null, chargingCase = null;
+        int seen = 0;
+        while (!entries.IsEmpty)
+        {
+            var entry = entries[..5];
+            entries = entries[5..];
+            if (entry[1] != 1 || entry[4] != 1) return null;
+            int component = entry[0];
+            if (component is not (2 or 4 or 8)) continue;
+            if ((seen & component) != 0) return null;
+            seen |= component;
+            byte? percent = entry[3] is 1 or 2 && entry[2] <= 100 ? entry[2] : null;
+            switch (component)
+            {
+                case 2: right = percent; break;
+                case 4: left = percent; break;
+                case 8: chargingCase = percent; break;
+            }
+        }
+        return seen == 0 ? null : new BatteryLevels(left, right, chargingCase);
     }
 }
 

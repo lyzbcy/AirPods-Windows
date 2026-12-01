@@ -1,9 +1,12 @@
 using System.Text.Json;
+using System.Reflection;
 
 namespace AirPodsBuddy.Beta;
 
 static class Program
 {
+    internal static string BuildVersion => typeof(Program).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "unknown";
     [STAThread]
     static int Main(string[] args)
     {
@@ -13,7 +16,7 @@ static class Program
             try
             {
                 int count = Driver.Probe().Count;
-                File.WriteAllText(args[1], JsonSerializer.Serialize(new { version = "1.10.0-beta.3", interfaces = count, opened = false, settingsChanged = false }));
+                File.WriteAllText(args[1], JsonSerializer.Serialize(new { version = BuildVersion, interfaces = count, opened = false, settingsChanged = false }));
                 return 0;
             }
             catch (Exception e)
@@ -56,15 +59,15 @@ sealed class MainForm : Form
     readonly Label identity = new() { Text = "型号：未知", AutoSize = true, MaximumSize = new Size(740, 0) };
     readonly Label ears = new() { Text = "入耳状态：未知（等待设备上报）", AutoSize = true };
     readonly Label noise = new() { Text = "降噪模式：未知（等待设备上报）", AutoSize = true };
+    readonly Label battery = new() { Text = "电量：等待设备上报", AutoSize = true };
     readonly WarmSlider adaptiveLevel = new() { Value = 50, Width = 240, Height = 34, Enabled = false };
     readonly Button applyAdaptive = new WarmButton() { Text = "应用自适应强度", AutoSize = true, Enabled = false };
     readonly Label adaptiveStatus = new() { Text = "强度：未取得设备上报", AutoSize = true };
     readonly Label adaptiveDraft = new() { Text = "待应用：50%", AutoSize = true };
-    readonly Label age = new() { Text = "状态为最后观测，不是实时保证。", AutoSize = true };
+    readonly Label age = new() { Text = "最近上报：尚未收到", AutoSize = true };
     readonly Label result = new() { Text = "先连接系统蓝牙；然后检测并明确选择目标控制设备。", AutoSize = true, MaximumSize = new Size(740, 0), ForeColor = Color.FromArgb(40, 90, 160) };
     readonly Dictionary<NoiseMode, Button> modes = new();
     readonly Dictionary<string, string> preferences;
-    readonly System.Windows.Forms.Timer ticker = new() { Interval = 1000 };
     static string PreferenceFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AirPodsBuddyBeta", "models.json");
     Session? session;
     DateTimeOffset? lastEar, lastNoise, lastAdaptive;
@@ -77,8 +80,8 @@ sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "AirPods 小助手 · 控制实验室 1.10.0-beta.3";
-        ClientSize = new Size(820, 700); MinimumSize = new Size(820, 700);
+        Text = $"AirPods 小助手 · 控制实验室 {Program.BuildVersion}";
+        ClientSize = new Size(820, 720); MinimumSize = new Size(820, 720);
         StartPosition = FormStartPosition.CenterScreen; FormBorderStyle = FormBorderStyle.None;
         AutoScaleMode = AutoScaleMode.None;
         Font = new Font("Microsoft YaHei UI", 14, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -117,8 +120,8 @@ sealed class MainForm : Form
         Section(left,"目标型号","仅是协议策略，不代表硬件认证");
         Add(left,model);Add(left,identity);
         experimental.MaximumSize=new Size(340,0);Add(left,experimental);Row(left,connect,disconnect);Add(left,channel);
-        Section(right,"02  ·  状态与控制","先取得设备回读，才解锁控制");
-        Add(right,ears);Add(right,noise);Add(right,age);
+        Add(right,new Label { Text="设备状态与控制", AutoSize=true, Font=new Font(Font.FontFamily,17,FontStyle.Bold,GraphicsUnit.Pixel) });
+        Add(right,ears);Add(right,battery);Add(right,noise);Add(right,age);
         var buttons = new List<Control>();
         foreach (var (modeValue, label) in new[] { (NoiseMode.Off, "关闭降噪"), (NoiseMode.Anc, "降噪"), (NoiseMode.Transparency, "通透"), (NoiseMode.Adaptive, "自适应") })
         {
@@ -143,19 +146,13 @@ sealed class MainForm : Form
         scan.Click += async (_, _) => await ScanAsync();
         connect.Click += async (_, _) => await ConnectAsync();
         disconnect.Click += async (_, _) => await DisconnectAsync();
-        ticker.Tick += (_, _) =>
-        {
-            string Elapsed(DateTimeOffset? value) => value.HasValue ? $"{(int)(DateTimeOffset.UtcNow - value.Value).TotalSeconds} 秒前" : "从未收到";
-            age.Text = $"最近入耳上报：{Elapsed(lastEar)}；最近模式上报：{Elapsed(lastNoise)}；强度：{Elapsed(lastAdaptive)}（非实时保证）";
-        };
-        ticker.Start();
         FormClosing += async (_, e) =>
         {
             if (shutdownDone) return;
             e.Cancel = true;
             if (busy) { closeRequested = true; Enabled = false; return; }
             if (closing) return;
-            closing = true; Enabled = false; ticker.Stop();
+            closing = true; Enabled = false;
             await DisconnectAsync();
             shutdownDone = true; Close();
         };
@@ -174,7 +171,7 @@ sealed class MainForm : Form
             Add(panel,new Label {Text=note,AutoSize=true,ForeColor=Color.FromArgb(143,117,78)});
         }
         void Add(FlowLayoutPanel panel,Control control) {
-            control.Margin=new Padding(0,0,0,6);
+            control.Margin=new Padding(0,0,0,4);
             if(control is Label label){label.MaximumSize=new Size(340,0);label.AutoSize=true;}
             panel.Controls.Add(control);
         }
@@ -267,28 +264,46 @@ sealed class MainForm : Form
     void ClearObservations()
     {
         receivedNoise = false; observedMode = null; lastEar = lastNoise = lastAdaptive = null;
+        battery.Text = "电量：等待设备上报";
+        UpdateObservationTimes();
         adaptiveStatus.Text = "强度：未取得设备上报";
         ears.Text = "入耳状态：未知（等待设备上报）"; noise.Text = "降噪模式：未知（等待设备上报）";
     }
     void Observe(Report report)
     {
-        if (report is Ears ear)
+        if (report is Ears && session is { } current)
         {
+            var snapshot = current.ReadEarState();
             string State(EarState value) => value switch { EarState.InEar => "入耳", EarState.Out => "未入耳", _ => "在盒内" };
-            ears.Text = $"入耳状态：主耳机 {State(ear.Primary)} · 副耳机 {State(ear.Secondary)}";
-            lastEar = DateTimeOffset.UtcNow;
+            // UI dispatch can be delayed; show the latest actual receive timestamp,
+            // rather than making an old queued event look newly observed.
+            ears.Text = snapshot.Latest is { } ear
+                ? $"入耳状态（最近上报）：主耳机 {State(ear.Primary)} · 副耳机 {State(ear.Secondary)}"
+                : "入耳状态：未知（等待设备上报）";
+            lastEar = snapshot.ReceivedAt;
         }
-        if (report is Noise modeValue)
+        if (report is BatteryLevels && session is { } batterySession)
         {
-            noise.Text = "降噪模式（设备上报）：" + ModeName(modeValue.Mode);
-            receivedNoise = true; observedMode = modeValue.Mode; lastNoise = DateTimeOffset.UtcNow;
+            var (levels, receivedAt) = batterySession.ReadBatteryState();
+            static string Percent(byte? value) => value.HasValue ? $"{value}%" : "未知";
+            battery.Text = levels is null ? "电量：等待设备上报" :
+                $"电量（{receivedAt?.ToLocalTime():HH:mm:ss} 上报）\n左耳 {Percent(levels.Left)} · 右耳 {Percent(levels.Right)} · 盒 {Percent(levels.Case)}";
         }
-        if (report is AdaptiveNoise level)
+        if (report is Noise or AdaptiveNoise && session is { } noiseSession)
         {
-            adaptiveStatus.Text = $"设备上报强度：{level.Level}%";
-            lastAdaptive = DateTimeOffset.UtcNow;
+            var state = noiseSession.ReadNoiseState(out lastNoise, out lastAdaptive);
+            observedMode = state.Mode;
+            receivedNoise = state.Mode.HasValue;
+            noise.Text = state.Mode is { } mode ? "降噪模式（设备上报）：" + ModeName(mode) : "降噪模式：未知（等待设备上报）";
+            adaptiveStatus.Text = state.AdaptiveLevel is { } level ? $"设备上报强度：{level}%" : "强度：未取得设备上报";
         }
+        UpdateObservationTimes();
         UpdateButtons();
+    }
+    void UpdateObservationTimes()
+    {
+        static string Stamp(DateTimeOffset? value) => value?.ToLocalTime().ToString("HH:mm:ss") ?? "—";
+        age.Text = $"入耳 {Stamp(lastEar)} · 模式 {Stamp(lastNoise)}\n强度 {Stamp(lastAdaptive)}（最近上报）";
     }
     async Task ChangeAdaptiveAsync()
     {
@@ -347,7 +362,7 @@ sealed class MainForm : Form
         await ScanAsync();
         if (session != null || modes.Values.Any(x => x.Enabled) || applyAdaptive.Enabled || adaptiveLevel.Enabled) throw new InvalidOperationException("Unexpected hardware access or enabled mode controls");
         CheckBounds(this);
-        return $"UI_SMOKE_PASS layoutContained=true version=1.10.0-beta.3 hardwareOpened=false interfaces={devices.Items.Count} modeButtonsEnabled=0 adaptiveEnabled=false";
+        return $"UI_SMOKE_PASS layoutContained=true version={Program.BuildVersion} hardwareOpened=false interfaces={devices.Items.Count} modeButtonsEnabled=0 adaptiveEnabled=false";
     }
 }
 

@@ -1,10 +1,11 @@
-# AirPods 小助手 控制实验室 · 1.10.0-beta.2
+# AirPods 小助手 控制实验室 · 1.10.0-beta.6
 
-这是 Windows x64 **独立的控制功能实验包**，不是正式版替换包。版本字段在 `AirPodsBuddy.Beta/AirPodsBuddy.Beta.csproj`。当前主应用本机候选 1.9.38、公开正式版 1.9.24。本包尚未公开发布。
+这是 Windows x64 **独立的控制功能实验包**。版本字段在 `AirPodsBuddy.Beta/AirPodsBuddy.Beta.csproj`。Windows 主应用正式版 1.9.77，实验室 beta.6 源码已构建、尚未安装或公开发布。
 
 ## 已实现的代码
 
 - AAP 入耳状态订阅与展示：入耳 / 未入耳 / 在盒内，主副耳不冒充左右耳。首版仅观察，**不自动暂停或恢复媒体**。
+- AAP 左耳、右耳、盒电量分别显示有效百分比或未知，并标注报告时间；断开后清空。
 - 关闭 / 降噪 / 通透命令；自适应为 H2 可选实验。需先收到设备模式上报、选定支持的策略型号，再开放按钮。
 - 每次模式写入等待最多 4 秒的新模式上报；匹配、回读不一致、超时、中断分别显示。写成功不是切换成功，新上报也不能证明因果。超时后关闭控制会话，防止旧回包用于下一次命令。
 - 型号按设备及父节点名称推测；未知保留未知。可以手动指定 Pro / Pro 2 / Pro 3 / AirPods 4 ANC / Max。手动设置按设备接口的本地哈希保存。**名称推测不是读取硬件型号，也不是功能认证**。
@@ -23,12 +24,13 @@
 
 ## 当前验收状态
 
-本次离线协议 / 会话检查 3115 项通过，独立本机安装、自包含 EXE、UI smoke 见脱敏 docs/13。历史证据不当作当前结果。本机只读 probe 发现 **0 个兼容接口**；没有打开硬件通道。**Pro 3 的入耳上报、降噪 / 通透实听、自适应与驱动兼容均未真机验收**。底层公开协议样本来自 Pro 2，不能据此承诺 Pro 3 兼容。当前不是面向全部粉丝的硬件验证完成版。
+本次离线协议 / 会话检查 3176 项、真实隐藏窗口合成回放 7 项通过，UI smoke 发现 **0 个兼容接口**；没有打开硬件通道。Pro 3 的入耳、三组件电量、降噪 / 通透实听、自适应与驱动兼容均未真机验收。底层公开协议样本来自 Pro 2，Pro 3 兼容待核对。详见 docs/13。
 
 ## 开发与回退
 
 ```powershell
 & 'C:\Program Files\dotnet\dotnet.exe' run --project beta/tests -c Release
+& 'C:\Program Files\dotnet\dotnet.exe' run --project beta/ui-tests -c Release
 & 'C:\Program Files\dotnet\dotnet.exe' build beta/AirPodsBuddy.Beta -c Release
 # 无 UI 的只读探测，报告不含名称、地址、序列号或原始报文：
 .\AirPodsBuddy.Beta.exe --probe C:\Temp\aap-probe.json

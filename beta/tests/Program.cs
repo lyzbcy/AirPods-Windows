@@ -39,7 +39,18 @@ try { Protocol.SetAdaptiveLevel(101); Check(false,"invalid adaptive high"); } ca
 
 Check(Protocol.Decode(Hex("040004001D000400040006000000")).Count == 0, "metadata never rescanned as ear report");
 Check(Protocol.Decode(Hex("04000400060000010400040009000D02000000")).Count == 2, "coalesced known records");
-Check(Protocol.Decode(Hex("0400040004000102016402010400040006000000")).Single() is Ears, "skip bounded battery");
+var combined = Protocol.Decode(Hex("0400040004000102016402010400040006000000"));
+Check(combined.SequenceEqual(new Report[] { new BatteryLevels(null, 100, null), new Ears(EarState.InEar, EarState.InEar) }),
+    "bounded battery and following ear report both decode");
+var allCells = Hex("04000400040003080100020104016301010201640201");
+Check(Protocol.Decode(allCells).Single() == new BatteryLevels(99, 100, 0), "component IDs determine sides; zero is a valid connected level");
+for (int cut = 0; cut < allCells.Length; cut++)
+    Check(Protocol.Decode(allCells.AsSpan(0, cut)).Count == 0, "no partial battery record");
+foreach (string entry in new[] { "08014F0401", "0801000001", "0801410F01", "0801650101" })
+    Check(Protocol.Decode(Hex("04000400040001" + entry)).Single() == new BatteryLevels(null, null, null),
+        "disconnected, unknown, or out-of-range component has no percentage");
+foreach (string body in new[] { "00", "0204013102010401320201", "010801010202", "010802010201", "010101640201" })
+    Check(Protocol.Decode(Hex("040004000400" + body)).Count == 0, "malformed or unattributed battery does not create an observation");
 Check(Protocol.Decode(Hex("040004000400FF0400040006000000")).Count == 0, "invalid battery cannot spoof ears");
 var random = new Random(21);
 for (int i = 0; i < 3000; i++) { byte[] data = new byte[random.Next(0, 512)]; random.NextBytes(data); Check(Protocol.Decode(data).Count == 0, "random noise ignored"); }
@@ -50,6 +61,49 @@ Check(!Models.SupportsNoise("其他 / 未知"), "unknown not granted controls");
 Check(!Models.SupportsAdaptive("AirPods Pro") && Models.SupportsAdaptive("AirPods Pro 3"), "model capability gate");
 
 var fake = new FakeChannel();
+await using (var batterySession = new Session(fake))
+{
+    await batterySession.StartAsync(false, TimeSpan.FromSeconds(1));
+    Check(batterySession.ReadBatteryState() == default, "subscription alone has no battery values");
+    fake.Push(allCells);
+    await Until(() => batterySession.ReadBatteryState().Levels is { Left: 99, Right: 100, Case: 0 });
+    var first = batterySession.ReadBatteryState();
+    Check(first.ReceivedAt.HasValue, "battery observation carries the actual receipt time");
+    fake.Push(allCells[..^1]);
+    fake.Push(Protocol.SetNoise(NoiseMode.Anc));
+    await Until(() => batterySession.ReadNoiseState().Mode == NoiseMode.Anc);
+    Check(batterySession.ReadBatteryState() == first, "truncated report cannot refresh a prior timestamp");
+    fake.Push(Hex("04000400040002020126020108014F0401"));
+    await Until(() => batterySession.ReadBatteryState().Levels == new BatteryLevels(null, 38, null));
+    Check(batterySession.ReadBatteryState().ReceivedAt >= first.ReceivedAt, "missing left and disconnected case are cleared by next report");
+    await batterySession.DisposeAsync();
+    Check(batterySession.ReadBatteryState() == default, "closed session discards battery evidence");
+}
+
+fake = new FakeChannel();
+await using (var earSession = new Session(fake))
+{
+    Check(earSession.ReadEarState() == default, "closed channel has no ear observation");
+    await earSession.StartAsync(false, TimeSpan.FromSeconds(1));
+    Check(earSession.ReadEarState() == new EarObservation(true, null, null), "open channel alone never proves wear state");
+    fake.Push(Hex("0400040006000001"));
+    await Until(() => earSession.ReadEarState().Latest is not null);
+    var firstEar = earSession.ReadEarState();
+    Check(firstEar.Latest == new Ears(EarState.InEar, EarState.Out) && firstEar.ReceivedAt.HasValue, "actual report records primary and secondary roles and time");
+    fake.Push(Hex("0400040006000200"));
+    await Until(() => earSession.ReadEarState().Latest == new Ears(EarState.InCase, EarState.InEar));
+    var latestEar = earSession.ReadEarState();
+    Check(latestEar.ReceivedAt >= firstEar.ReceivedAt, "new observation replaces the previous report and timestamp");
+    fake.Push(Hex("0400040006000301"));
+    // The valid noise report acts as a barrier behind the invalid ear report.
+    fake.Push(Protocol.SetNoise(NoiseMode.Anc));
+    await Until(() => earSession.ReadNoiseState().Mode == NoiseMode.Anc);
+    Check(earSession.ReadEarState() == latestEar, "invalid ear state cannot overwrite or refresh the latest valid report");
+    await earSession.DisposeAsync();
+    Check(earSession.ReadEarState() == default, "closed channel suppresses previously observed wear state");
+}
+
+fake = new FakeChannel();
 await using (var session = new Session(fake))
 {
     int reports = 0;
@@ -140,6 +194,8 @@ await using (var session = new Session(fake))
     await Until(() => Volatile.Read(ref seen) >= 2);
     Check(session.ReadNoiseState() == new NoiseState(true, NoiseMode.Adaptive, 50),
         "status reads the subscribed adaptive report");
+    session.ReadNoiseState(out var modeAt, out var levelAt);
+    Check(modeAt.HasValue && levelAt.HasValue, "observations retain reception time for delayed UI work");
     var request = session.ChangeAdaptiveLevelAsync(50, TimeSpan.FromSeconds(1));
     await Task.Delay(25);
     Check(!request.IsCompleted, "old adaptive readback rejected");
@@ -157,6 +213,8 @@ await using (var session = new Session(fake))
     await Until(() => Volatile.Read(ref seen) >= reportsBeforeModeChange + 2);
     Check(session.ReadNoiseState() == new NoiseState(true, NoiseMode.Anc, null),
         "leaving adaptive clears the level and later level reports cannot populate it");
+    session.ReadNoiseState(out var ancAt, out levelAt);
+    Check(ancAt.HasValue && levelAt is null, "late strength cannot refresh its display time after leaving adaptive");
     fake.Push(Protocol.SetNoise(NoiseMode.Adaptive));
     await Until(() => session.ReadNoiseState().Mode == NoiseMode.Adaptive);
     Check(session.ReadNoiseState().AdaptiveLevel is null,
@@ -164,6 +222,23 @@ await using (var session = new Session(fake))
     try { await session.ChangeAdaptiveLevelAsync(75, TimeSpan.FromMilliseconds(50)); Check(false, "adaptive timeout"); }
     catch (OperationCanceledException) { Check(!session.IsOpen && fake.Disposed, "adaptive timeout closes session"); }
     Check(session.ReadNoiseState() == default, "closed session suppresses old readback");
+}
+
+foreach (bool holdWrite in new[] { false, true })
+{
+    fake = new FakeChannel();
+    await using var session = new Session(fake);
+    await session.StartAsync(true, TimeSpan.FromSeconds(1));
+    fake.Push(Protocol.SetNoise(NoiseMode.Adaptive));
+    await Until(() => session.ReadNoiseState().Mode == NoiseMode.Adaptive);
+    var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    if (holdWrite) fake.WriteBarrier = write.Task;
+    var request = session.ChangeAdaptiveLevelAsync(48, TimeSpan.FromSeconds(2));
+    fake.Push([.. Protocol.SetNoise(NoiseMode.Anc), .. Protocol.SetNoise(NoiseMode.Adaptive), .. Protocol.SetAdaptiveLevel(48)]);
+    if (holdWrite) await Until(() => session.ReadNoiseState().AdaptiveLevel == 48);
+    write.SetResult();
+    try { await request; Check(false, "a later Adaptive period must never confirm an earlier write"); }
+    catch (IOException) { Check(!session.IsOpen, "an interrupted Adaptive period ends the ambiguous command session"); }
 }
 
 byte[] micPacket = [.. Hex("0400040058000100"), .. new byte[14],
@@ -234,13 +309,14 @@ sealed class FakeChannel : IChannel
     public readonly List<byte[]> Writes = new();
     public bool Disposed;
     public bool FailWrites;
+    public Task? WriteBarrier;
     public void Push(byte[] packet) => incoming.Writer.TryWrite(packet);
     public Task WriteAsync(byte[] packet, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (FailWrites) throw new IOException("Injected write failure");
         lock (Writes) Writes.Add(packet.ToArray());
-        return Task.CompletedTask;
+        return WriteBarrier?.WaitAsync(token) ?? Task.CompletedTask;
     }
     public async Task<byte[]> ReadAsync(CancellationToken token) => await incoming.Reader.ReadAsync(token);
     public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }
