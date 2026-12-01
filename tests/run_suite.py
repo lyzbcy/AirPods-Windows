@@ -26,6 +26,7 @@ commands = [
     ('release_precheck', ['python', 'tests/release_precheck_test.py']),
     ('package_windows_release', ['python', 'tests/package_windows_release_test.py']),
     ('candidate_source_audit', ['python', 'tests/candidate_source_audit_test.py']),
+    ('radio_worker_build', ['python', 'tests/radio_worker_build_test.py']),
     ('audio_sessions', ['python', 'tests/audio_sessions.py', '--self-test']),
     ('duplex_call_observation', ['python', 'tests/duplex_call_observation.py', '--self-test']),
     ('motion_intent', ['python', 'tests/motion_intent_test.py']),

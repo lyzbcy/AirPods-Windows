@@ -173,4 +173,15 @@ with tempfile.TemporaryDirectory(prefix='AirPodsBuddy_package_test_') as temp:
     check('standalone_release_rejects_missing_pinned_resources', rejects(lambda: packager.package(build, base / 'fake-receipt', root))
           and not (base / 'fake-receipt').exists())
 
+    # The old package proof is intentionally historical. New version builds
+    # must include a worker source receipt, even when PE resource checks pass.
+    source.write_text('APP_VERSION := "1.9.84"\n', encoding='utf-8')
+    new_manifest['version']='1.9.84'
+    new_manifest['source']=packager.digest(source)
+    new_manifest['inputs']['airpods_buddy.ahk']=new_manifest['source']
+    manifest_path.write_text(json.dumps(new_manifest),encoding='utf-8')
+    with patch.object(packager,'verify_required_bundle',return_value={'embeddedResources':{}}):
+        check('future_version_rejects_missing_worker_source_receipt',
+              rejects(lambda:packager.verify_build(build,root)))
+
 print(f'RESULT failures=0 tests={passes}')

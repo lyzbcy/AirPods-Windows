@@ -20,6 +20,7 @@ ASSET = 'AirPodsBuddy-Windows.zip'
 EXE = 'AirPodsBuddy.exe'
 SHA256 = re.compile(r'[0-9A-F]{64}')
 BUNDLE_REQUIRED_FROM = (1, 9, 74)
+WORKER_PROVENANCE_REQUIRED_FROM = (1, 9, 84)
 BUNDLE_SCRIPT = 'scripts/bundle-usbip-experiment.py'
 VERSION = re.compile(r'APP_VERSION\s*:=\s*"([^"]+)"')
 STATIC_INPUTS = (
@@ -78,6 +79,23 @@ def verify_required_bundle(build_dir: Path, root: Path, exe_hash: str) -> dict:
     return {'receiptSha256': digest(receipt_path), 'embeddedResources': hashes}
 
 
+def verify_worker_provenance(build_dir: Path, root: Path, expected: str, bundle: dict) -> str:
+    receipt_path = build_dir / 'bundled/worker-build-manifest.json'
+    if not isinstance(expected, str) or not SHA256.fullmatch(expected) or digest(receipt_path) != expected:
+        raise ValueError('worker provenance receipt missing or changed')
+    spec = importlib.util.spec_from_file_location('radio_worker_provenance', root / 'scripts/radio-worker-build.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    receipt = module.validate_receipt(root, json.loads(receipt_path.read_text(encoding='utf-8-sig')))
+    resources = bundle['embeddedResources']
+    for artifact, resource in (('DriverTool.exe','AIRPODS_RADIO_WORKER_X64'),
+                               ('dotnet-LICENSE.txt','AIRPODS_DOTNET_LICENSE'),
+                               ('dotnet-THIRD-PARTY-NOTICES.txt','AIRPODS_DOTNET_NOTICES')):
+        if receipt['artifacts'][artifact].lower() != resources[resource]:
+            raise ValueError('bundled worker or runtime license differs from provenance')
+    return expected
+
+
 def verify_build(build_dir: Path, root: Path) -> dict:
     manifest_path = build_dir / 'build-manifest.json'
     manifest = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
@@ -109,6 +127,10 @@ def verify_build(build_dir: Path, root: Path) -> dict:
     if digest(build_dir / EXE) != exe_hash:
         raise ValueError('build exe differs from manifest')
     bundle = verify_required_bundle(build_dir, root, exe_hash) if requires_bundle(version.group(1)) else None
+    proof = manifest.get('workerProvenanceSha256')
+    future_version = tuple(int(x) for x in version.group(1).split('.')) >= WORKER_PROVENANCE_REQUIRED_FROM
+    if bundle and (proof is not None or future_version):
+        bundle['workerProvenanceSha256'] = verify_worker_provenance(build_dir, root, proof, bundle)
     return {'manifestSha256': digest(manifest_path), 'exeSha256': exe_hash,
             'sourceSha256': source_hash, 'inputs': inputs, 'version': version.group(1), 'bundle': bundle}
 

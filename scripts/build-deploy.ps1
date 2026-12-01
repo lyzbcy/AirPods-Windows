@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([string]$UsbIpInstaller='', [string]$UsbIpLicense='', [string]$RadioWorkerDirectory='', [switch]$Deploy,[string]$Destination=(Join-Path ([Environment]::GetFolderPath('Desktop')) 'AirPodsBuddy'))
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
@@ -10,6 +10,13 @@ try {
     if (!(Test-Path $compiler) -or !(Test-Path $base)) {throw 'Build tools missing; installed application untouched'}
     if ([bool]$UsbIpInstaller -ne [bool]$UsbIpLicense) {throw 'Both USB/IP installer and licence are required'}
     if ($RadioWorkerDirectory -and !$UsbIpInstaller) {throw 'The radio worker requires a USB/IP bundle'}
+    $workerProofHash=''
+    if ($RadioWorkerDirectory) {
+        $RadioWorkerDirectory=(Resolve-Path -LiteralPath $RadioWorkerDirectory).Path
+        & python -I (Join-Path $PSScriptRoot 'radio-worker-build.py') verify --worker-dir $RadioWorkerDirectory
+        if ($LASTEXITCODE -ne 0) {throw 'Build the radio worker with a current source receipt first'}
+        $workerProofHash=(Get-FileHash -LiteralPath (Join-Path $RadioWorkerDirectory 'worker-build-manifest.json')).Hash
+    }
     # Snapshot every source/embedded resource/tool consumed by Ahk2Exe after
     # the UI build. Do not deploy an exe assembled from drifting inputs.
     $inputPaths=@('airpods_buddy.ahk','webui\agent.html','webui\agent_built.html','webui\index.html','webui\index_built.html',
@@ -51,17 +58,37 @@ try {
         if ($RadioWorkerDirectory) { $workerArgs=@('--worker-dir', $RadioWorkerDirectory) }
         & python -I (Join-Path $PSScriptRoot 'bundle-usbip-experiment.py') --build-dir $build --installer $UsbIpInstaller --license $UsbIpLicense --output-dir $bundle @workerArgs
         if ($LASTEXITCODE -ne 0) {throw 'USB/IP package verification failed'}
+        if ($RadioWorkerDirectory) {
+            & python -I (Join-Path $PSScriptRoot 'radio-worker-build.py') verify --worker-dir $RadioWorkerDirectory
+            if ($LASTEXITCODE -ne 0) {throw 'Radio worker source or artifact changed during build'}
+            $workerProof=Join-Path $RadioWorkerDirectory 'worker-build-manifest.json'
+            if ((Get-FileHash -LiteralPath $workerProof).Hash -ne $workerProofHash) {throw 'Radio worker receipt changed'}
+            $proof=Get-Content -LiteralPath $workerProof -Raw -Encoding UTF8 | ConvertFrom-Json
+            $embedded=Get-Content -LiteralPath (Join-Path $bundle 'bundle-receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($proof.artifacts.'DriverTool.exe' -ne $embedded.embeddedResources.AIRPODS_RADIO_WORKER_X64) {
+                throw 'Embedded radio worker differs from source receipt'
+            }
+            Copy-Item -LiteralPath $workerProof -Destination (Join-Path $bundle 'worker-build-manifest.json')
+        }
         Copy-Item -LiteralPath (Join-Path $bundle 'AirPodsBuddy-USBIP-experiment.exe') -Destination $candidate -Force
     }
     $hash=(Get-FileHash -LiteralPath $candidate).Hash
     $version=[regex]::Match((Get-Content airpods_buddy.ahk -Raw),'APP_VERSION\s*:=\s*"([^"]+)"').Groups[1].Value
-    @{version=$version;sha256=$hash;source=$inputs['airpods_buddy.ahk'];inputs=$inputs;builtAt=(Get-Date).ToString('o')}|ConvertTo-Json -Depth 8|Set-Content (Join-Path $build 'build-manifest.json') -Encoding UTF8
+    $finalManifest=@{version=$version;sha256=$hash;source=$inputs['airpods_buddy.ahk'];inputs=$inputs;builtAt=(Get-Date).ToString('o')}
+    if ($workerProofHash) {$finalManifest.workerProvenanceSha256=$workerProofHash}
+    $finalManifest|ConvertTo-Json -Depth 8|Set-Content (Join-Path $build 'build-manifest.json') -Encoding UTF8
     Write-Output ('BUILD_OK='+$candidate+' SHA256='+$hash)
     # Old candidates are reproducible from source; keep the two newest so one rollback copy stays.
     Get-ChildItem (Join-Path $root 'dist') -Directory | Where-Object {$_.Name -cmatch '^build-[0-9a-f]{32}$' -and $_.FullName -ne $build} |
         Sort-Object LastWriteTimeUtc -Descending | Select-Object -Skip 1 |
         ForEach-Object {try {Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop}catch {Write-Warning ('Old build kept: '+$_.Exception.Message)}}
     if ($Deploy) {
+        if ($workerProofHash) {
+            & python -I (Join-Path $PSScriptRoot 'radio-worker-build.py') verify --worker-dir $RadioWorkerDirectory
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath (Join-Path $RadioWorkerDirectory 'worker-build-manifest.json')).Hash -ne $workerProofHash) {
+                throw 'Radio worker provenance changed before deployment'
+            }
+        }
         foreach($relative in $inputs.Keys) {
             if ((Get-FileHash -LiteralPath (Join-Path $root $relative) -Algorithm SHA256).Hash -ne $inputs[$relative]) {
                 throw "Build input changed before deployment: $relative"

@@ -101,7 +101,7 @@ def compare(root: Path, expected: set[str], committed: dict[str, bytes],
     return result
 
 
-def audit(build: Path, archive: Path, root: Path, worktree: Path) -> dict:
+def audit(build: Path, archive: Path, root: Path, worktree: Path, worker_dir: Path | None = None) -> dict:
     spec = importlib.util.spec_from_file_location('candidate_packager', root / 'scripts/package-windows-release.py')
     packager = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(packager)
@@ -117,6 +117,20 @@ def audit(build: Path, archive: Path, root: Path, worktree: Path) -> dict:
     worker = compare(root, workers, blobs)
     failures = any(group[key] for group in (desktop, worker)
                    for key in ('missingCommitted', 'missingLocal', 'different'))
+    local_rebuild_matches = False
+    if worker_dir is not None:
+        if not verified['bundle']:
+            raise ValueError('candidate has no embedded worker to compare')
+        spec = importlib.util.spec_from_file_location('audit_worker_build', root/'scripts/radio-worker-build.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        receipt = module.verify_directory(root,worker_dir)
+        resources = verified['bundle']['embeddedResources']
+        local_rebuild_matches = all(receipt['artifacts'][artifact].lower()==resources[resource]
+            for artifact,resource in (('DriverTool.exe','AIRPODS_RADIO_WORKER_X64'),
+                                      ('dotnet-LICENSE.txt','AIRPODS_DOTNET_LICENSE'),
+                                      ('dotnet-THIRD-PARTY-NOTICES.txt','AIRPODS_DOTNET_NOTICES')))
+        failures = failures or not local_rebuild_matches
     return {
         'status': 'candidate_source_mismatch' if failures else 'candidate_source_parity',
         'version': verified['version'], 'commit': commit, 'zipSha256': zip_hash,
@@ -124,6 +138,8 @@ def audit(build: Path, archive: Path, root: Path, worktree: Path) -> dict:
         'desktop': desktop, 'worker': worker, 'workerSourcesCompared': bool(workers),
         # The packager verifies the actual worker resource hash, but the
         # current receipt does not independently bind that binary to Git.
+        'workerBuildReceiptVerified': bool(verified['bundle'] and verified['bundle'].get('workerProvenanceSha256')),
+        'workerLocalRebuildMatchesEmbedded': local_rebuild_matches,
         'workerBinarySourceProvenanceProven': False,
         'bitReproducibilityProven': False, 'hardwareAcceptanceProven': False,
         'readOnly': True,
@@ -136,10 +152,11 @@ def main():
     p.add_argument('--zip', type=Path, required=True)
     p.add_argument('--worktree', type=Path, required=True)
     p.add_argument('--source-root', type=Path, default=ROOT)
+    p.add_argument('--worker-dir', type=Path, help='optional separately rebuilt worker plus local source receipt')
     args = p.parse_args()
     try:
         result = audit(args.build_dir.resolve(), args.zip.resolve(), args.source_root.resolve(),
-                       args.worktree.resolve())
+                       args.worktree.resolve(), args.worker_dir.resolve() if args.worker_dir else None)
         print(json.dumps(result, ensure_ascii=True, indent=2))
         return 0 if result['status'] == 'candidate_source_parity' else 3
     except (ValueError, OSError, KeyError, subprocess.SubprocessError):

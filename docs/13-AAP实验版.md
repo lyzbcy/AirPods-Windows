@@ -13,12 +13,13 @@
 python -I scripts/bundle-usbip-experiment.py --build-dir <带构建清单的目录> --installer <官方x64原包> --license <许可原文> --output-dir <尚未创建的输出目录>
 ```
 
-本地候选可把同次开发构建的 x64 工作进程一并内置。用 .NET 8 SDK 发布，然后把发布所用 `Microsoft.NETCore.App.Runtime.win-x64` 包中的 `LICENSE.TXT` 和 `THIRD-PARTY-NOTICES.TXT` 原样复制进输出目录，文件名分别用 `dotnet-LICENSE.txt`、`dotnet-THIRD-PARTY-NOTICES.txt`。实际包版本可在 `advanced/DriverTool/obj/project.assets.json` 的 `downloadDependencies` 中核对。
+本地候选可以内置同次编译的 x64 工作进程。2026-12-02 起采用本地构建回执工具；先在可信 .NET 8 SDK 下恢复目标 win-x64 的依赖（如本地尚无缓存，按原有依赖规范恢复），再执行：
 
-```powershell
-dotnet publish advanced/DriverTool -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o <工作进程输出目录>
-scripts/build-deploy.ps1 -UsbIpInstaller <官方x64原包> -UsbIpLicense <许可原文> -RadioWorkerDirectory <工作进程输出目录>
-```
+    python scripts/radio-worker-build.py build --dotnet <本机dotnet.exe> --worker-dir <尚未创建的输出目录>
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-deploy.ps1 -UsbIpInstaller <官方x64原包> -UsbIpLicense <许可原文> -RadioWorkerDirectory <上述工作进程目录>
+
+工具比对编译前后 38 项实际 C# 项目/链接源文件、恢复元数据，固定自包含发布参数，并从实际解析的 .NET Runtime pack 原样提取许可，生成 worker-build-manifest.json。构建入口在编译前、内嵌后、实际授权部署前复核回执。1.9.84 及以后打包必须具备该回执；既有 1.9.83 历史候选无需重打，不事后补造原始构建记录。见 docs/08。
+
 
 工作进程与 .NET 许可原文会读回核对哈希。`Export-UsbIpRadioWorker` 可从受信任的候选 EXE 提取并校验，要求目标目录已经存在，且其中没有同名文件。提取器只写文件。后续的提权启动器必须使用管理员保护的目录，并将 .NET 的原生库解包目录放在同一信任边界内。
 

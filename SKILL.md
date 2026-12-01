@@ -46,6 +46,8 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 
 独立数据源补证：scripts/probe-radio-driver-compatibility.ps1 仅读已授权的精确目标系统兼容列表；advanced/BleObservation 使用 WinRT 严格匹配已配对设备的 Public 公开广播（默认不执行），合成自测独立，不能将广播存在当作左右耳/盒电量或入耳证据。
 
+高级工作进程构建：先用 scripts/radio-worker-build.py build 生成本机源码/恢复/二进制回执，再传给 build-deploy.ps1；未来 1.9.84 起打包拒绝缺失或不一致回执，历史旧包不修改。详见 docs/13、docs/08。
+
 候选源码一致性：用 scripts/audit-candidate-source.py 从隔离分支实际 Git commit 比对已构建源文件和当前工作进程源码；文本换行差别单列，二进制逐字节，禁止将无差异说成 bit-reproducible 或真机通过。见 [docs/08](docs/08-更新与后台任务.md)。
 
 发版证据经验：严格通过与历史失败都用同一采集器解析原始逐阶段日志、核对精确目标/端点/六角色与汇总；日志哈希正确不代表内容完整。仅有历史失败或静态包均不是用户实听或当次发布授权。见 [docs/08](docs/08-更新与后台任务.md)（60 项预检回归；此轮 40 套 880 项全量离线通过）。
