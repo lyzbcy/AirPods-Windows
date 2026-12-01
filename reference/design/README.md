@@ -48,3 +48,7 @@
 - [通话麦克风一图流（四站）](mic-flow-1959.png)
 
 1.9.57–1.9.58 并行会话的留档：[开合分帧](case-motion-1957-frames.png)、[配置一图流](mic-flow-1957.png)、[Win10 一图流](mic-flow-1958.png)。
+
+## 2026-12-02 功能树整理候选 v1（待审核）
+
+[三态图](case-feature-tree-v1-pending.png) · [接手简报及真值映射](case-feature-tree-v1-brief.md)。保留原获批开盒形态，探索普通连接与实验高级功能分层。示例状态非实机，未接入客户端。
