@@ -116,6 +116,14 @@ function startChase() {
   select('run');
 }
 
+function startRemovalWait() {
+  turn = null;
+  if (shownSheet === 'catch' && displayed >= 29 && !reduced) {
+    bridge = range(displayed,28).filter((frame,index) => index%2 === 0 || frame === 28);
+    select('grip');
+  } else select('tug');
+}
+
 function paint() {
   const sheet = turn ? 'turn' : shownSheet;
   const frame = turn ? Math.round(turn.progress*8) : displayed;
@@ -136,7 +144,10 @@ function paint() {
     sprite.dataset.frame = frame;
     painted = key;
   }
-  prop.style.left = `${148+107*propSide}px`;
+  if (!prop.hidden) {
+    const left = `${148+107*propSide}px`;
+    if (prop.style.left !== left) prop.style.left = left;
+  }
 }
 
 function advance() {
@@ -203,7 +214,9 @@ function tick(now) {
   const elapsed = clip(now-was,0,100);
   was = now;
   frameElapsed += elapsed;
-  if (frameElapsed >= 50) { frameElapsed %= 50; advance(); }
+  // Elapsed is already capped at 100ms, so at most two frames catch up.
+  // Do not discard the second 50ms step when the WebView is temporarily slow.
+  while (frameElapsed >= 50) { frameElapsed -= 50; advance(); }
   updateMotion(elapsed, now);
   paint();
   schedule();
@@ -241,11 +254,7 @@ window.setState = (next, detail = '', seq = operation) => {
         brake = {start:x,velocity,elapsed:0,turn,side,propSide,bob,tilt};
       } else { turn = null; select('catch'); }
     } else if (next === 'disconnecting') {
-      turn = null;
-      if (shownSheet === 'catch' && displayed >= 29 && !reduced) {
-        bridge = range(displayed,28).filter((frame,index) => index%2 === 0 || frame === 28);
-        select('grip');
-      } else select('tug');
+      startRemovalWait();
     } else if (next === 'off') {
       turn = null;
       if (shownSheet === 'tug' && !reduced) {
@@ -308,9 +317,10 @@ window.hidePopup = (seq = operation) => {
 };
 
 motionQuery.addEventListener('change',event => {
-  reduced = event.matches; was = performance.now();
+  reduced = event.matches; was = performance.now(); frameElapsed = 0;
   if (reduced) { stopClock(); settleReduced(); paint(); }
   else if (state === 'connecting') { startChase(); advance(); paint(); }
+  else if (state === 'disconnecting') { startRemovalWait(); advance(); paint(); }
   schedule();
 });
 document.addEventListener('visibilitychange',() => {

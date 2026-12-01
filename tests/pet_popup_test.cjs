@@ -155,3 +155,26 @@ assert.equal(quiet.animation(),'wear');
 assert.equal(quiet.elements.prop.hidden,true);
 assert.equal(quiet.elements.bubbleDetail.textContent,'请试听确认声音');
 console.log('PASS reduced_motion_shows_confirmed_pose_without_running');
+
+const smooth=boot(), sparse=boot();
+smooth.show(20,'connecting'); sparse.show(20,'connecting');
+smooth.advance(4,50); sparse.advance(2,100);
+assert.equal(sparse.elements.sprite.dataset.frame,smooth.elements.sprite.dataset.frame,
+  'sprite timeline follows the same bounded elapsed time at 10Hz and 20Hz');
+assert.equal(sparse.positions(20).at(-1),smooth.positions(20).at(-1));
+console.log('PASS animation_and_desktop_motion_share_elapsed_time_under_slow_frames');
+
+const preference=boot();
+preference.show(21,'disconnecting');
+preference.advance(4);
+preference.events.get('motion:change')({matches:true});
+assert.equal(preference.frames.size,0);
+assert.equal(preference.animation(),'wear');
+preference.events.get('motion:change')({matches:false});
+assert.equal(preference.animation(),'grip','resume from the worn pose instead of restarting abruptly');
+assert.equal(preference.frames.size,1);
+preference.advance(10);
+assert.equal(preference.animation(),'tug','return to the still-pending disconnect animation');
+preference.window.setState('off','',21);
+assert.ok(['relax','release'].includes(preference.animation()));
+console.log('PASS reenabling_motion_resumes_pending_disconnect_without_early_release');
