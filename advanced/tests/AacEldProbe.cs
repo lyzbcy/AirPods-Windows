@@ -123,11 +123,23 @@ static class AacEldProbe
         if (count != expectedPackets) throw new InvalidDataException("AAC sample is missing test packets");
         await allAccessUnits.Task.WaitAsync(limit.Token);
         await decoder.WaitForPcmAsync(limit.Token);
+        try
+        {
+            await decoder.WaitForOutputLossAsync(TimeSpan.FromMilliseconds(150), limit.Token);
+            throw new InvalidOperationException("Quiet decoder did not report output loss");
+        }
+        catch (TimeoutException) { Console.WriteLine("PASS decoder_detects_missing_pcm_after_initial_output"); }
         stopCapture.Cancel();
         try { await receiving; }
         catch (OperationCanceledException) when (stopCapture.IsCancellationRequested) { }
         if (!wire.Stopped) throw new InvalidDataException("AAP microphone stop was not sent");
         await decoder.CompleteAsync(limit.Token);
+        try
+        {
+            await decoder.WaitForOutputLossAsync(TimeSpan.FromSeconds(10), limit.Token);
+            throw new InvalidOperationException("Decoder EOF did not report output loss");
+        }
+        catch (IOException) { Console.WriteLine("PASS decoder_detects_eof_after_initial_output"); }
         string[] outputArgs = ["-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", "-f", "s16le", "-flush_packets", "1", "pipe:1"];
         byte[] reference = await RunAsync(ffmpeg, ["-nostdin", "-v", "error", "-xerror", "-i", sample,
             "-frames:a", expectedPackets.ToString(System.Globalization.CultureInfo.InvariantCulture), .. outputArgs], limit.Token);
@@ -139,9 +151,30 @@ static class AacEldProbe
         UsbRequest read = new(2, 0x10002, true, 1, 0, packets * packetBytes, 0, packets, 1, new byte[8], [], layout);
         var completion = await capture.TransferIsoInputAsync(read, limit.Token);
         byte[] reply = UsbIpWire.SubmitReply(read, completion);
-        if (BinaryPrimitives.ReadInt32BigEndian(reply.AsSpan(24)) != reference.Length ||
-            !reply.AsSpan(48, reference.Length).SequenceEqual(reference) || UsbIpWire.U32(reply, 36) != 0)
-            throw new InvalidDataException("USB capture data did not match the direct AAC-ELD decode");
+        int remainder = reference.Length % packetBytes;
+        int fullBytes = reference.Length - remainder;
+        if (BinaryPrimitives.ReadInt32BigEndian(reply.AsSpan(24)) != fullBytes ||
+            !reply.AsSpan(48, fullBytes).SequenceEqual(reference.AsSpan(0, fullBytes)) ||
+            UsbIpWire.U32(reply, 36) != (remainder == 0 ? 0u : 1u) ||
+            pcmBuffer.Accounting.BufferedBytes != remainder)
+            throw new InvalidDataException($"USB capture data did not match the direct AAC-ELD decode: expected={reference.Length}, actual={completion.ActualLength}, packetErrors={UsbIpWire.U32(reply, 36)}, buffered={pcmBuffer.Accounting.BufferedBytes}");
+        if (remainder != 0)
+        {
+            // The public sample has a final partial millisecond. Verify that
+            // its samples survive intact until real data completes a USB frame.
+            byte[] continuation = Enumerable.Repeat((byte)0x5a, packetBytes - remainder).ToArray();
+            capture.TryWriteCapturePcm(generation, continuation);
+            var tail = await capture.TransferIsoInputAsync(read with
+            {
+                Length = packetBytes, Packets = 1, IsoPackets = [new(0, packetBytes)]
+            }, limit.Token);
+            if (tail.ActualLength != packetBytes ||
+                !tail.Input.AsSpan(0, remainder).SequenceEqual(reference.AsSpan(fullBytes)) ||
+                !tail.Input.AsSpan(remainder).SequenceEqual(continuation) ||
+                tail.IsoPackets!.Single().Status != 0)
+                throw new InvalidDataException("The buffered decoder tail did not survive the next complete USB frame");
+            Console.WriteLine($"PASS decoder_tail_completes_next_usb_frame retainedBytes={remainder}");
+        }
         pcmBuffer.Write([1, 2]);
         await decoder.DisposeAsync();
         if (await pcmBuffer.ReadAsync(new byte[2], limit.Token) != 0)

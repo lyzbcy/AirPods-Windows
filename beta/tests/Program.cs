@@ -295,6 +295,73 @@ await using (var session = new Session(fake))
     }
 }
 
+foreach (bool completeStart in new[] { true, false })
+{
+    fake = new FakeChannel();
+    await using var session = new Session(fake);
+    await session.StartAsync(true, TimeSpan.FromSeconds(1));
+    var startWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    fake.WriteBarrier = startWrite.Task;
+    int consumed = 0;
+    var capture = session.CaptureMicrophoneAsync((_, _) =>
+    {
+        Interlocked.Increment(ref consumed);
+        return ValueTask.CompletedTask;
+    }, TimeSpan.FromSeconds(2), default, idlePacketTimeout: TimeSpan.FromMilliseconds(120));
+    fake.Push(micPacket);
+    fake.Push(Protocol.SetNoise(NoiseMode.Anc));
+    await Until(() => session.ReadNoiseState().Mode == NoiseMode.Anc);
+    Check(Volatile.Read(ref consumed) == 0, "audio cannot be consumed until START has completed");
+    fake.WriteBarrier = null;
+    if (completeStart)
+    {
+        startWrite.SetResult();
+        await Until(() => Volatile.Read(ref consumed) == 2);
+        Check(true, "audio that arrived during START is retained after successful write");
+        try { await capture; Check(false, "midstream silence must not hang capture"); }
+        catch (TimeoutException)
+        {
+            Check(fake.Writes.Last().SequenceEqual(AapMicrophoneProtocol.Stop) && session.IsOpen,
+                "midstream packet timeout stops microphone and preserves control session");
+        }
+    }
+    else
+    {
+        startWrite.SetException(new IOException("Simulated START write failed"));
+        try { await capture; Check(false, "failed START"); }
+        catch (IOException)
+        {
+            Check(Volatile.Read(ref consumed) == 0 && fake.Writes.Last().SequenceEqual(AapMicrophoneProtocol.Stop),
+                "failed START discards buffered audio and attempts STOP");
+        }
+    }
+}
+
+fake = new FakeChannel();
+await using (var session = new Session(fake))
+{
+    await session.StartAsync(true, TimeSpan.FromSeconds(1));
+    var modeChange = session.ChangeNoiseAsync(NoiseMode.Transparency, TimeSpan.FromSeconds(2));
+    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+    var consumed = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var capture = session.CaptureMicrophoneAsync((frame, _) =>
+    {
+        consumed.TrySetResult(frame.Span[0]);
+        return ValueTask.CompletedTask;
+    }, TimeSpan.FromSeconds(2), stop.Token);
+    fake.Push(micPacket);
+    fake.Push(Protocol.SetNoise(NoiseMode.Transparency));
+    await modeChange;
+    await Until(() => fake.Writes.Last().SequenceEqual(AapMicrophoneProtocol.Start));
+    Check(!consumed.Task.IsCompleted, "audio received before the queued START is ignored");
+    byte[] next = micPacket.ToArray();
+    next[27] = 0x42;
+    fake.Push(next);
+    Check(await consumed.Task.WaitAsync(stop.Token) == 0x42, "only the current START window supplies audio");
+    stop.Cancel();
+    try { await capture; } catch (OperationCanceledException) { }
+}
+
 Console.WriteLine($"BETA_PASS assertions={checks} hardware=false");
 
 static async Task Until(Func<bool> predicate)

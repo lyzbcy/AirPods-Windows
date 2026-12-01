@@ -172,10 +172,12 @@ public sealed class Session : IAsyncDisposable
         (await ChangeAsync<AdaptiveNoise>(Protocol.SetAdaptiveLevel(level), timeout, cancellation, adaptiveOnly: true)).Level;
 
     public async Task CaptureMicrophoneAsync(Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> consume,
-        TimeSpan firstPacketTimeout, CancellationToken cancellation)
+        TimeSpan firstPacketTimeout, CancellationToken cancellation, TimeSpan? idlePacketTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(consume);
         if (firstPacketTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(firstPacketTimeout));
+        if (idlePacketTimeout is { } idle && idle <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(idlePacketTimeout));
         using var active = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellation);
         var capture = Channel.CreateBounded<IReadOnlyList<ReadOnlyMemory<byte>>>(8);
         lock (gate)
@@ -196,8 +198,11 @@ public sealed class Session : IAsyncDisposable
                 try
                 {
                     startAttempted = true;
-                    await channel.WriteAsync(AapMicrophoneProtocol.Start, firstPacket.Token);
+                    // The peer can start sending audio while the local write is
+                    // still completing. Hold it in this capture's bounded queue,
+                    // and only pass it to the consumer after a successful START.
                     lock (gate) microphoneAccepting = true;
+                    await channel.WriteAsync(AapMicrophoneProtocol.Start, firstPacket.Token);
                 }
                 finally { commands.Release(); }
                 frames = await capture.Reader.ReadAsync(firstPacket.Token);
@@ -209,7 +214,15 @@ public sealed class Session : IAsyncDisposable
                     active.Token.ThrowIfCancellationRequested();
                     await consume(frame, active.Token);
                 }
-                frames = await capture.Reader.ReadAsync(active.Token);
+                if (idlePacketTimeout is { } gap)
+                {
+                    using var packet = CancellationTokenSource.CreateLinkedTokenSource(active.Token);
+                    packet.CancelAfter(gap);
+                    try { frames = await capture.Reader.ReadAsync(packet.Token); }
+                    catch (OperationCanceledException) when (!active.IsCancellationRequested)
+                    { throw new TimeoutException("No further valid microphone packets arrived"); }
+                }
+                else frames = await capture.Reader.ReadAsync(active.Token);
             }
         }
         finally

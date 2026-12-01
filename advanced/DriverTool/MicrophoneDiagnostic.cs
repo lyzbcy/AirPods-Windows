@@ -251,24 +251,33 @@ sealed class MicrophoneDiagnostic(string executable, FileStream pinnedExecutable
         await using var decoder = await FfmpegAacEldDecoder.StartAsync(executable,
             AapMicrophoneProtocol.AudioSpecificConfig, pcm => microphone.TryWriteCapturePcm(generation, pcm.Span),
             () => microphone.ClearCapturePcm(generation), active.Token);
-        Task captured = session.CaptureMicrophoneAsync(decoder.WriteAsync, TimeSpan.FromSeconds(5), active.Token);
-        Task decoded = decoder.WaitForPcmAsync(active.Token);
+        Task captured = session.CaptureMicrophoneAsync(decoder.WriteAsync, TimeSpan.FromSeconds(5),
+            active.Token, idlePacketTimeout: TimeSpan.FromSeconds(5));
+        Task decoded = ObserveDecoderAsync();
         try
         {
             Task first = await Task.WhenAny(decoded, captured);
             await first;
-            if (first == decoded)
-            {
-                active.Token.ThrowIfCancellationRequested();
-                Console.WriteLine("{\"operation\":\"microphone-capture\",\"decodedPcm\":true,\"sampleRate\":48000}");
-                await captured;
-            }
         }
         finally
         {
             active.Cancel();
             try { await Task.WhenAll(captured, decoded); }
             catch (OperationCanceledException) when (active.IsCancellationRequested) { }
+        }
+
+        async Task ObserveDecoderAsync()
+        {
+            using (var firstOutput = CancellationTokenSource.CreateLinkedTokenSource(active.Token))
+            {
+                firstOutput.CancelAfter(TimeSpan.FromSeconds(10));
+                try { await decoder.WaitForPcmAsync(firstOutput.Token); }
+                catch (OperationCanceledException) when (!active.IsCancellationRequested)
+                { throw new TimeoutException("No accepted PCM came from the decoder"); }
+            }
+            active.Token.ThrowIfCancellationRequested();
+            Console.WriteLine("{\"operation\":\"microphone-capture\",\"decodedPcm\":true,\"sampleRate\":48000}");
+            await decoder.WaitForOutputLossAsync(TimeSpan.FromSeconds(5), active.Token);
         }
     }
 

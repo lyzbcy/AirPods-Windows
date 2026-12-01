@@ -18,6 +18,7 @@ public sealed class FfmpegAacEldDecoder : IAsyncDisposable
     bool inputClosed;
     int stopping;
     int disposed;
+    long lastPcmTimestamp;
 
     FfmpegAacEldDecoder(Process process, AacEldMatroska framing, Func<ReadOnlyMemory<byte>, bool> output,
         Action clearOutput)
@@ -94,6 +95,24 @@ public sealed class FfmpegAacEldDecoder : IAsyncDisposable
         }
     }
 
+    // After initial PCM, watch accepted output and unexpected EOF, even if
+    // the input side is still receiving compressed packets.
+    public async Task WaitForOutputLossAsync(TimeSpan maximumGap, CancellationToken cancellation)
+    {
+        if (maximumGap <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(maximumGap));
+        await WaitForPcmAsync(cancellation);
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var remaining = maximumGap - Stopwatch.GetElapsedTime(Interlocked.Read(ref lastPcmTimestamp));
+            if (remaining <= TimeSpan.Zero)
+                throw new TimeoutException("Decoder no longer produces accepted PCM");
+            try { await pcmReader.WaitAsync(remaining, cancellation); }
+            catch (TimeoutException) when (!pcmReader.IsCompleted) { continue; } // Recheck if output arrived during the wait.
+            throw new IOException("Decoder ended while capture was active");
+        }
+    }
+
     public async Task CompleteAsync(CancellationToken cancellation)
     {
         await input.WaitAsync(cancellation);
@@ -126,7 +145,10 @@ public sealed class FfmpegAacEldDecoder : IAsyncDisposable
             int total = count + carry;
             int complete = total & ~1;
             if (complete > 0 && output(bytes.AsMemory(0, complete)))
+            {
+                Interlocked.Exchange(ref lastPcmTimestamp, Stopwatch.GetTimestamp());
                 firstPcm.TrySetResult();
+            }
             carry = total - complete;
             if (carry != 0) bytes[0] = bytes[complete];
         }

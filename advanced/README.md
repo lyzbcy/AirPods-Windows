@@ -273,3 +273,9 @@ Decoded PCM fragments are retained until a complete nominal 1 ms frame is availa
 ### beta.5 PCM accounting
 
 The microphone diagnostic emits only aggregate counts at teardown: written, removed from buffer, overflowed, cleared, incomplete reads and buffered bytes. Written = read + overflow + cleared + buffered. Read counts are not Windows capture or audible proof. No audio contents are collected by this diagnostic accounting. Transport regression 240 checks; DriverTool build 0 warnings/errors.
+
+### beta.7 capture lifecycle
+
+The session buffers early audio during the START write and releases it only after that write succeeds. Audio preceding START is ignored; failed writes discard buffered input and attempt STOP. The microphone diagnostic detects missing valid access units (5 s), missing initial accepted PCM (10 s), subsequent PCM inactivity (5 s), and unexpected decoder EOF. The existing teardown and recovery path runs on failure; ordinary USB stream reconfiguration still uses generation isolation. The protocol lacks transaction IDs, so hardware testing remains necessary to assess late peer packets after capture restart.
+
+Offline results: 3183 session/protocol assertions, 251 transport checks (including 60 seconds of virtual-time burst input and USB wakeup jitter, with 5.76 MB reproduced exactly), 7 WinForms fixture checks, and the optional public AAC-ELD sample probe. The probe compares 8192 PCM16 samples at 48 kHz against direct decoding and verifies the remaining 64 bytes complete the next 96-byte USB frame. It also verifies PCM inactivity and decoder EOF. No physical capture or adapter binding is exercised.

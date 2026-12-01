@@ -410,6 +410,47 @@ async Task CheckMicrophoneClockAsync()
     clock.Advance(2);
     var reopenedResult = await reopened.WaitAsync(TimeSpan.FromSeconds(1));
     Check(reopenedResult.Input.SequenceEqual(nextPcm), "old_request_and_decoder_cleanup_leave_reopened_pcm_available");
+
+    // One minute of virtual capture with irregular producer chunks and USB
+    // wakeup jitter. This exercises the real queue and USB packet path without
+    // waiting a minute or opening any hardware.
+    var longClock = new CaptureTestClock();
+    var longBuffer = new PcmCaptureBuffer();
+    using var longCapture = new UsbAudioMicrophone(0x1234, 0x5678, longBuffer, longClock);
+    await longCapture.TransferAsync(control with { Setup = Convert.FromHexString("0009010000000000") }, default);
+    await longCapture.TransferAsync(control with { Setup = Convert.FromHexString("010B010001000000") }, default);
+    int longGeneration = longCapture.CaptureState.Generation;
+    const int transferFrames = 10;
+    const int transferBytes = transferFrames * frameBytes;
+    var longRequest = request with
+    {
+        Length = transferBytes, Packets = transferFrames,
+        IsoPackets = Enumerable.Range(0, transferFrames).Select(i => new UsbIsoPacket(i * frameBytes, frameBytes)).ToArray()
+    };
+    var burst = new byte[2 * transferBytes];
+    int delivered = 0;
+    for (int interval = 0; interval < 6000; interval++)
+    {
+        if (interval % 2 == 0)
+        {
+            for (int i = 0; i < burst.Length; i++) burst[i] = (byte)((delivered + i) % 251);
+            if (!longCapture.TryWriteCapturePcm(longGeneration, burst.AsSpan(0, 7 * frameBytes)) ||
+                !longCapture.TryWriteCapturePcm(longGeneration, burst.AsSpan(7 * frameBytes)))
+                throw new InvalidOperationException("Long capture lost its own producer");
+        }
+        var pending = longCapture.TransferIsoInputAsync(longRequest, default);
+        longClock.Advance(interval % 2 == 0 ? 12 : 8);
+        var packet = await pending.WaitAsync(TimeSpan.FromSeconds(1));
+        if (packet.ActualLength != transferBytes || packet.IsoPackets!.Any(p => p.Status != 0 || p.ActualLength != frameBytes) ||
+            !packet.Input.AsSpan().SequenceEqual(burst.AsSpan(interval % 2 * transferBytes, transferBytes)))
+            throw new InvalidDataException($"Long capture mismatch at interval {interval}");
+        delivered += transferBytes;
+    }
+    var longCounts = longBuffer.Accounting;
+    Check(delivered == 60 * UsbAudioMicrophone.SampleRate * 2 &&
+        longCounts.WrittenBytes == delivered && longCounts.ReadBytes == delivered &&
+        longCounts.OverflowBytes == 0 && longCounts.IncompleteReads == 0 && longCounts.BufferedBytes == 0,
+        "virtual_minute_capture_preserves_every_sample_through_burst_input_and_wakeup_jitter");
 }
 async Task<TcpClient> Open() {
     var connection = new TcpClient();
