@@ -12,7 +12,7 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 - 宿主：AutoHotkey v2（x64，`tools/ahk_v2_portable`）→ Ahk2Exe（`tools/ahk2exe_stable`；1.9.51 构建核对官方 1.1.37.02a2 哈希）→ 单文件 exe。
 - 界面：WebView2（系统 Evergreen）+ 原生 HTML/CSS/JS，无框架；`webui/build_ui.ps1` 内联图片生成四个 `*_built.html`，`FileInstall` 内嵌，虚拟主机映射加载。
 - 蓝牙/音频：PowerShell 5.1 子进程里运行时编译 C#（`scripts/KsBluetooth.cs`：MMDevice 拓扑 + KS `KSPROPERTY_ONESHOT_RECONNECT/DISCONNECT`）+ Core Audio（`lib/AudioRouting.ahk`）。不装驱动、不要管理员。
-- 更新：`scripts/UpdateCore.psm1`（Release 元数据、SHA-256、原子替换、健康检查、回滚）。
+- 更新：`scripts/UpdateCore.psm1`（官方 Release 元数据、固定三线路实测、完整大小/SHA-256、真实进度、原子替换、健康检查、回滚）。
 - 测试：Python 驱动的离线套件 `tests/run_suite.py`（.py / .ps1 / .ahk / .cjs）。
 - 独立实验室：`beta/`（.NET 8 WinForms，自包含）。Mac：Swift（`mac/`）。
 
@@ -84,10 +84,10 @@ AirPods 小助手帮助 Windows 用户从托盘一键连接已配对的蓝牙耳
 | Mac 菜单栏版 | 实验端，独立 CI | `mac/`、[docs/06](docs/06-Mac版方案.md) | 真机另验 |
 | 姿态实验 | 独立意图层完成速率无关光标、保持后单次滚动及中断退出；Mac 0.1.0 观察源码和 bundle 入口准备完成，macOS 14+ 待编译及真实姿态来源确认 | `advanced/motion_intent.py`、[mac/experiments](mac/experiments/README.md) | `python tests/motion_intent_test.py`（37 项） |
 
-未完成项：严格五轮冷连接与更多型号；长时通话稳定性；AAP 控制（等可信的已签名驱动通道）；立体声麦集成版真机验证；更新器的镜像下载线路；软件中心发布后目录/网页同步；公开发版需当次授权。
+未完成项：严格五轮冷连接与更多型号；长时通话稳定性；AAP 控制（等可信的已签名驱动通道）；立体声麦集成版真机验证；更新器 1.9.80 真正升级启动验收（镜像下载及隔离失败回滚已通过）；软件中心发布后目录/网页同步；公开发版需当次授权。
 
 ## 当前状态
-- 版本：Windows 正式和本机运行 **1.9.77**（公网 ZIP、EXE 哈希及启动版本一致；EXE-only 更新后旁置 build-manifest 仍是 1.9.72，不能单凭它判断实际版本；1.9.76 用户确认实际听音与 V4 动画，1.9.77 新反馈服务实际文本与合成附件确认，未重新实听）；本地候选 **1.9.79** 已构建打包未部署，真实只读预检无匹配的系统 WinUSB 驱动；独立实验室开发 **1.10.0-beta.7**；详见 [docs/roadmap.md](docs/roadmap.md)。
+- 版本：Windows 正式和本机运行 **1.9.77**（公网 ZIP、EXE 哈希及启动版本一致；EXE-only 更新后旁置 build-manifest 仍是 1.9.72，不能单凭它判断实际版本；1.9.76 用户确认实际听音与 V4 动画，1.9.77 新反馈服务实际文本与合成附件确认，未重新实听）；本地候选 **1.9.80** 已构建打包未部署，真实官方资产镜像下载、候选隔离回滚、19 项更新专项及 40 套 872 项离线测试通过；高级控制真实只读预检无匹配的系统 WinUSB 驱动；独立实验室开发 **1.10.0-beta.7**；详见 [docs/roadmap.md](docs/roadmap.md)。
 
 
 

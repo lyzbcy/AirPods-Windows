@@ -448,6 +448,9 @@
     border:1px solid rgba(0,0,0,.045);border-radius:12px;padding:10px 14px;line-height:1.7}
   .upd-meta b{color:var(--ink);font-weight:600}
   #updState{font-size:12px;margin-top:10px;min-height:18px;color:var(--honey-d)}
+  #updProgress{appearance:none;width:100%;height:8px;margin-top:6px;border:0;border-radius:10px;accent-color:var(--honey-d)}
+  #updProgress::-webkit-progress-bar{background:#e9dfc7;border-radius:10px}
+  #updProgress::-webkit-progress-value{background:linear-gradient(90deg,#e7b324,#f4ce65);border-radius:10px}
 
   .btn{border:none;border-radius:999px;padding:9px 18px;font-size:12.5px;font-weight:600;
     cursor:pointer;letter-spacing:.3px;flex:none;
@@ -1037,8 +1040,9 @@
   <div class="dlg">
     <h3><img src="assets/face_heart.png">发现新版本</h3>
     <div class="upd-meta">最新版本 <b id="updVer">-</b>　当前版本 <b id="updCur">-</b><br>建议更新以获得最新功能与修复</div>
-    <div class="upd-meta" style="font-size:11.5px">💡 国内用户建议先开启代理再一键更新（下载源在 GitHub，直连可能很慢或失败）</div>
-    <div id="updState"></div>
+    <div class="upd-meta" style="font-size:11.5px">自动检测 GitHub 及镜像下载线路，使用官方摘要校验。网络较慢时可重试或打开发布页。</div>
+    <div id="updState" role="status"></div>
+    <progress id="updProgress" max="100" hidden aria-label="更新包下载进度"></progress>
     <div class="row">
       <button class="btn ghost" onclick="closeModal('mUpd')">下次再说</button>
       <button class="btn ghost" onclick="rpc('openrelease')">打开发布页</button>
@@ -1080,6 +1084,7 @@ window.__event=(name,data)=>{
     if(!usbIpInstalling)refreshUsbIpStatus();
     return;
   }
+  if(name==='updateprogress'){showUpdateProgress(data);return}
   if(name==='usbipdone'){finishUsbIp(data);return}if(name==='update')showUpdate(data);if(name==='starask')showStarAsk();
 
   if(name==='toast')toast(data);if(name==='audioheld')onAudioHeld(data);
@@ -1734,12 +1739,30 @@ function fbIssue(){
 }
 
 /* ---------- update ---------- */
-let updUrl='';
+let updUrl='',updateInFlight=false;
 async function showUpdate(d){
   updUrl=d.url;
   document.getElementById('updVer').textContent='v'+d.ver;
   document.getElementById('updCur').textContent='v'+(await rpc('getversion'));
   openModal('mUpd');
+}
+function showUpdateProgress(data){
+  if(!updateInFlight)return;
+  const state=document.getElementById('updState'),bar=document.getElementById('updProgress');
+  const routes={direct:'GitHub 直连',ghproxy:'GH-Proxy 镜像',ghfast:'GHFast 镜像'};
+  if(!Object.prototype.hasOwnProperty.call(routes,data?.line))return;
+  const line=routes[data.line];
+  if(data.phase==='probe'){
+    bar.removeAttribute('value');state.textContent='正在检测 '+line+'…';return;
+  }
+  if(data.phase==='verify'){
+    bar.removeAttribute('value');state.textContent='下载完成，正在校验官方 SHA-256…';return;
+  }
+  if(data.phase==='download'&&Number.isInteger(data.bytes)&&Number.isInteger(data.total)&&
+      data.total>0&&data.bytes>=0&&data.bytes<=data.total){
+    bar.value=100*data.bytes/data.total;
+    state.textContent=line+' · '+(data.bytes/1048576).toFixed(1)+' / '+(data.total/1048576).toFixed(1)+' MB';
+  }
 }
 /* ---------- 设置 ---------- */
 let usbIpStatusRequest=0,usbIpInstalling=false,usbIpRecoveryChecking=false;
@@ -1982,13 +2005,17 @@ document.getElementById('swRescue').addEventListener('change', async e=>{
 });
 
 async function doUpdate(){
-  const b=document.getElementById('updGo'),st=document.getElementById('updState');
-  b.disabled=true;st.textContent='正在下载并校验，原程序暂不退出…';
+  const b=document.getElementById('updGo'),st=document.getElementById('updState'),bar=document.getElementById('updProgress');
+  if(updateInFlight||b.disabled)return;
+  updateInFlight=true;b.disabled=true;bar.hidden=false;bar.removeAttribute('value');st.textContent='正在检查官方版本，原程序暂不退出…';
+  let handedOff=false;
   try{
     const r=await rpc('doupdate');
+    handedOff=r==='ok';
     st.textContent=r==='ok'?'校验通过，正在重启；启动失败将恢复旧版。':String(r);
-  }catch(e){st.textContent=e.message||'更新未完成'}
-  finally{b.disabled=false}
+    if(handedOff)bar.value=100;
+  }catch(e){st.textContent='更新未完成，请重试或打开发布页。'}
+  finally{updateInFlight=false;if(!handedOff){b.disabled=false;bar.hidden=true}}
 }
 
 

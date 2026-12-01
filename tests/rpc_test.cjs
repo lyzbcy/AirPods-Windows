@@ -344,5 +344,35 @@ const rpc=(...args)=>context.rpc(...args),pending=()=>vm.runInContext('Object.ke
   assert.match(advancedNodes.radioMenuState.textContent,/尚未确认.*未开始切换/);
   console.log('PASS winusb_compatibility_block_explains_no_change');
 
+  const progressBar={hidden:true,value:0,removeAttribute(k){if(k==='value')delete this.value}};
+  const updateNodes={updGo:{disabled:false},updState:{textContent:''},updProgress:progressBar};
+  let finishUpdate,updateCalls=0;
+  Object.assign(context,{document:{getElementById:id=>updateNodes[id]},rpc:async cmd=>{
+    assert.equal(cmd,'doupdate');updateCalls++;return new Promise(resolve=>finishUpdate=resolve);
+  }});
+  vm.runInContext(html.slice(html.indexOf("let updUrl="),html.indexOf('/* ---------- 设置 ---------- */')),context);
+  vm.runInContext(html.slice(html.indexOf('async function doUpdate()'),html.indexOf('/* ---------- star ask')),context);
+  const downloading=context.doUpdate();
+  await context.doUpdate();assert.equal(updateCalls,1);
+  context.showUpdateProgress({phase:'probe',line:'ghfast'});
+  assert.match(updateNodes.updState.textContent,/正在检测/);
+  context.showUpdateProgress({phase:'download',line:'ghfast',bytes:50,total:100});
+  assert.equal(progressBar.value,50);
+  const previous=updateNodes.updState.textContent;
+  context.showUpdateProgress({phase:'download',line:'constructor',bytes:99,total:100});
+  context.showUpdateProgress({phase:'download',line:'direct',bytes:101,total:100});
+  assert.equal(updateNodes.updState.textContent,previous);
+  context.showUpdateProgress({phase:'download',line:'direct',bytes:0,total:100});
+  assert.equal(progressBar.value,0);assert.match(updateNodes.updState.textContent,/GitHub 直连/);
+  context.showUpdateProgress({phase:'verify',line:'direct'});
+  assert.match(updateNodes.updState.textContent,/正在校验/);
+  finishUpdate('更新未完成，请重试');await downloading;
+  assert.equal(updateNodes.updGo.disabled,false);assert.equal(progressBar.hidden,true);
+  const retry=context.doUpdate();finishUpdate('ok');await retry;
+  assert.equal(progressBar.value,100);assert.equal(updateNodes.updGo.disabled,true);
+  context.showUpdateProgress({phase:'download',line:'direct',bytes:1,total:100});
+  assert.match(updateNodes.updState.textContent,/正在重启/);
+  console.log('PASS update_progress_is_measured_and_handoff_cannot_be_restarted');
+
   console.log('RESULT failures=0');
 })().catch(e=>{console.error(e);process.exitCode=1});

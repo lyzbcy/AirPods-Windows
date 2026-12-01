@@ -78,6 +78,13 @@ if (pushedEvents.Length != 1) {
     FileAppend("FAIL unchanged_progress_is_not_resent`n", "*")
     ExitApp(1)
 }
+progressJob.progressEvent := "updateprogress", progressJob.progressSeen := ""
+ReportJobProgress(progressJob)
+if (pushedEvents.Length != 2 || InStr(pushedEvents[2], 'updateprogress {"phase":"download"') != 1) {
+    FileAppend("FAIL update_progress_has_distinct_event`n", "*")
+    ExitApp(1)
+}
+FileAppend("PASS update_progress_has_distinct_event`n", "*")
 DllCall("CloseHandle", "ptr", progressHandle)
 backgroundJobs.RemoveAt(backgroundJobs.Length)
 FileAppend("PASS progress_forwarded_with_fixed_keys_only`nPASS unchanged_progress_is_not_resent`n", "*")

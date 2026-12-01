@@ -257,6 +257,26 @@ with sync_playwright() as pw:
         page.evaluate("()=>window.__event('radiostopped','WinUsbCompatibilityUnavailable')")
         ok('advanced_preflight_unknown_is_not_presented_as_a_match',
            '尚未确认' in page.locator('#radioMenuState').inner_text() and not page.locator('#radioMenu').is_visible())
+        page.evaluate("()=>closeModal('mAdvanced')")
+        page.wait_for_function("()=>!document.getElementById('mAdvanced').classList.contains('open')")
+        page.evaluate("""()=>{const previousRpc=rpc;rpc=async(cmd,...args)=>{
+          if(cmd==='getversion')return '1.9.79';
+          if(cmd==='doupdate')return new Promise(resolve=>window.finishUpdateFixture=resolve);
+          return previousRpc(cmd,...args);
+        };showUpdate({ver:'1.9.80',url:''})}""")
+        page.locator('#updGo').click()
+        page.wait_for_function("()=>typeof window.finishUpdateFixture==='function'")
+        page.evaluate("()=>window.__event('updateprogress',{phase:'download',line:'ghproxy',bytes:31457280,total:62914560})")
+        ok('update_modal_displays_measured_download_progress',
+           page.locator('#updProgress').is_visible() and page.locator('#updProgress').evaluate('(e)=>e.value')==50
+           and 'GH-Proxy' in page.locator('#updState').inner_text() and page.locator('#updGo').is_disabled())
+        page.wait_for_function("()=>getComputedStyle(document.getElementById('mUpd')).opacity==='1'&&getComputedStyle(document.querySelector('#mUpd .dlg')).transform==='none'")
+        page.screenshot(path=shots/'update-download-progress.png')
+        page.evaluate("()=>window.finishUpdateFixture('下载或校验未完成，请重试或打开发布页。')")
+        page.wait_for_function("()=>!document.getElementById('updGo').disabled")
+        ok('update_failure_keeps_retry_and_manual_release_path',
+           not page.locator('#updProgress').is_visible() and page.locator('#mUpd').get_by_role('button',name='打开发布页',exact=True).is_visible()
+           and '请重试' in page.locator('#updState').inner_text())
         assert not errors,errors
     finally:
         browser.close()

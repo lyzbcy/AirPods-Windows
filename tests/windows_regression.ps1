@@ -25,8 +25,13 @@ try {
  } | Out-Null
 } catch {$message=$_.Exception.Message}
 Check 'corrupt_backup_explicit_failure_not_false_rollback' ($message -like 'ROLLBACK_FAILED:*' -and (Get-Content $corruptTarget -Raw) -eq 'new candidate fixture')
-$release=[pscustomobject]@{draft=$false;prerelease=$false;tag_name='v1.9.99';assets=@([pscustomobject]@{name='AirPodsBuddy-Windows.zip';browser_download_url='https://github.com/lyzbcy/AirPods-Windows/releases/download/v1.9.99/AirPodsBuddy-Windows.zip';digest=('sha256:'+'a'*64)})}
+$release=[pscustomobject]@{draft=$false;prerelease=$false;tag_name='v1.9.99';assets=@([pscustomobject]@{name='AirPodsBuddy-Windows.zip';browser_download_url='https://github.com/lyzbcy/AirPods-Windows/releases/download/v1.9.99/AirPodsBuddy-Windows.zip';digest=('sha256:'+'a'*64);size=1024})}
 Check 'trusted_metadata_and_digest_accepted' ((Get-ApprovedRelease '1.9.19' {$release}).Version -eq '1.9.99')
+$release.assets[0].size=0
+Check 'missing_or_zero_archive_size_rejected' (MustThrow {Get-ApprovedRelease '1.9.19' {$release}})
+$release.assets[0].size=101MB
+Check 'oversized_archive_metadata_rejected' (MustThrow {Get-ApprovedRelease '1.9.19' {$release}})
+$release.assets[0].size=1024
 $release.assets[0].digest=''
 Check 'missing_digest_rejected' (MustThrow {Get-ApprovedRelease '1.9.19' {$release}})
 $release.assets[0].digest='sha256:'+'a'*64;$release.assets[0].browser_download_url='https://evil.invalid/a.zip'

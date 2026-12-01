@@ -65,7 +65,7 @@ try {
             if ($r.kind -eq 'checkupdate') { $result.status='available';break }
             # Metadata and digest are fetched again here; no URL from the web page.
             $zip=Join-Path (Split-Path $Request) 'update.zip'
-            Invoke-WebRequest -Uri $release.Url -OutFile $zip -TimeoutSec 90 -UseBasicParsing
+            $null=Receive-VerifiedUpdateArchive -Release $release -OutFile $zip -ProgressFile (Join-Path (Split-Path $Request) 'update-progress.txt')
             $exe=Expand-VerifiedUpdate -Zip $zip -Sha256 $release.Sha256 -Destination (Join-Path (Split-Path $Request) 'unpacked')
             $result.candidate=$exe; $result.hash=(Get-FileHash -LiteralPath $exe).Hash; $result.status='ready'
         }

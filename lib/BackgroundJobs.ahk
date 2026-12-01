@@ -7,7 +7,8 @@ StartBackgroundJob(kind, payload, callback, timeoutMs := 45000, progressName := 
     dir := A_Temp "\AirPodsBuddy_jobs\" DllCall("GetCurrentProcessId") "-" A_TickCount "-" (++serial)
     job := {dir: dir, handle: 0, started: A_TickCount, timeout: timeoutMs, callback: callback, keep: false}
     if progressName != ""
-        job.progress := dir "\" progressName, job.progressSeen := ""
+        job.progress := dir "\" progressName, job.progressSeen := "",
+            job.progressEvent := kind = "stageupdate" ? "updateprogress" : "setupprogress"
     try {
         DirCreate(dir)
         request := dir "\request.json"
@@ -94,13 +95,15 @@ JobProgressJson(text) {
 ReportJobProgress(job) {
     if !FileExist(job.progress)
         return
-    text := FileRead(job.progress, "UTF-8")
+    try text := FileRead(job.progress, "UTF-8")
+    catch
+        return
     if text = job.progressSeen
         return
     job.progressSeen := text
     json := JobProgressJson(text)
     if json != ""
-        PushEvent("setupprogress", json)
+        PushEvent(job.HasOwnProp("progressEvent") ? job.progressEvent : "setupprogress", json)
 }
 
 ; Process completion wins over a late UI timer tick. A completed worker must

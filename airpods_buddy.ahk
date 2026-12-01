@@ -18,7 +18,7 @@ Persistent   ; 常驻托盘：关闭窗口 = 缩到托盘，程序继续运行�
 #Include lib\PetDesktopMotion.ahk
 
 ; ------------------------- Config ------------------------------------
-APP_VERSION   := "1.9.79"
+APP_VERSION   := "1.9.80"
 FEEDBACK_RELAY := "https://111.231.25.152:8443/airpods-feedback/feedback"
 UPDATE_API    := "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases/latest"
 RELEASE_PAGE  := "https://github.com/lyzbcy/AirPods-Windows/releases/latest"
@@ -2613,7 +2613,7 @@ DoUpdate(id) {
         return
     }
     updateBusy := true
-    if !StartBackgroundJob("stageupdate", '{"version":' JsonStr(APP_VERSION) '}', (result, job) => FinishUpdateStage(id, result, job), 120000) {
+    if !StartBackgroundJob("stageupdate", '{"version":' JsonStr(APP_VERSION) '}', (result, job) => FinishUpdateStage(id, result, job), 120000, "update-progress.txt") {
         updateBusy := false
         Reply(id, JsonStr("更新任务启动失败"))
     }
@@ -2924,9 +2924,10 @@ OnUpdateCheck(result, manual) {
 
 FinishUpdateStage(id, result, job) {
     global updateBusy, appRoot
+    handedOff := false
     try {
         if result["status"] != "ready" {
-            Reply(id, JsonStr("更新校验未完成，原程序保持不变"))
+            Reply(id, JsonStr("下载或校验未完成，原程序保持不变。请重试或打开发布页手动下载。"))
             return
         }
         token := Format("{:032X}", A_TickCount * 100000 + DllCall("GetCurrentProcessId"))
@@ -2935,12 +2936,16 @@ FinishUpdateStage(id, result, job) {
         FileAppend(payload, request, "UTF-8-RAW")
         Run('"' A_WinDir '\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' appRoot '\update-swap.ps1" -Request "' request '"',, "Hide")
         job.keep := true
+        handedOff := true
         Reply(id, JsonStr("ok"))
         SetTimer(() => ExitApp(), -1200)
     } catch as e {
         LogMsg("update handoff failed: " e.Message, "ERROR")
         Reply(id, JsonStr("更新交接失败，原程序保持不变"))
-    } finally updateBusy := false
+    } finally {
+        if !handedOff
+            updateBusy := false
+    }
 }
 
 MarkUpdateHealthy(core, args) {
