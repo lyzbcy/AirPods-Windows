@@ -7094,6 +7094,141 @@
       ],
       "source": "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases",
       "observed_at": "2026-12-05T09:18:06.969183+00:00"
+    },
+    {
+      "date": "2026-12-06",
+      "total_downloads": 1069,
+      "release_count": 20,
+      "assets": [
+        {
+          "id": 519495944,
+          "release": "v1.0.0",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 2
+        },
+        {
+          "id": 519511218,
+          "release": "v1.0.1",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 1
+        },
+        {
+          "id": 519544744,
+          "release": "v1.1.0",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 3
+        },
+        {
+          "id": 519552526,
+          "release": "v1.1.1",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 3
+        },
+        {
+          "id": 519570075,
+          "release": "v1.1.2",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 7
+        },
+        {
+          "id": 526831893,
+          "release": "v1.8.3",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 92
+        },
+        {
+          "id": 528548100,
+          "release": "v1.8.4",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 41
+        },
+        {
+          "id": 532366860,
+          "release": "v1.9.0",
+          "name": "AirPodsBuddy.exe",
+          "downloads": 8
+        },
+        {
+          "id": 532492428,
+          "release": "v1.9.0",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 82
+        },
+        {
+          "id": 545807011,
+          "release": "v1.9.1",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 5
+        },
+        {
+          "id": 545817877,
+          "release": "v1.9.2",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 2
+        },
+        {
+          "id": 545941382,
+          "release": "v1.9.4",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 9
+        },
+        {
+          "id": 546982934,
+          "release": "v1.9.7",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 9
+        },
+        {
+          "id": 547876021,
+          "release": "v1.9.8",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 106
+        },
+        {
+          "id": 577911791,
+          "release": "v1.9.10",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 13
+        },
+        {
+          "id": 579046618,
+          "release": "v1.9.12",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 76
+        },
+        {
+          "id": 592500993,
+          "release": "v1.9.20",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 15
+        },
+        {
+          "id": 593065539,
+          "release": "v1.9.21",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 204
+        },
+        {
+          "id": 665215327,
+          "release": "v1.9.24",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 293
+        },
+        {
+          "id": 808556230,
+          "release": "v1.9.72",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 4
+        },
+        {
+          "id": 809115478,
+          "release": "v1.9.77",
+          "name": "AirPodsBuddy-Windows.zip",
+          "downloads": 94
+        }
+      ],
+      "source": "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases",
+      "observed_at": "2026-12-06T08:59:49.948034+00:00"
     }
   ]
 }
