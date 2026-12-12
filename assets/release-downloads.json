@@ -7772,7 +7772,7 @@
     },
     {
       "date": "2026-12-12",
-      "total_downloads": 1122,
+      "total_downloads": 1132,
       "release_count": 20,
       "assets": [
         {
@@ -7899,11 +7899,11 @@
           "id": 809115478,
           "release": "v1.9.77",
           "name": "AirPodsBuddy-Windows.zip",
-          "downloads": 145
+          "downloads": 155
         }
       ],
       "source": "https://api.github.com/repos/lyzbcy/AirPods-Windows/releases",
-      "observed_at": "2026-12-11T16:37:50.333760+00:00"
+      "observed_at": "2026-12-12T15:42:04.461941+00:00"
     }
   ]
 }
