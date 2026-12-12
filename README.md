@@ -118,4 +118,4 @@ MIT
 
 ## 维护与验收
 
-当前源码 v1.9.20；实际发布版号与资产以 [GitHub Release](https://github.com/lyzbcy/AirPods-Windows/releases/latest)为准。开发入口 [SKILL.md](SKILL.md)，审计清单 [doc/07-审计修复清单.md](doc/07-审计修复清单.md)。Windows 与 Mac 应用各有独立 CI，不把 Stream Deck helper 的构建当主应用验收。
+当前源码 v1.9.20；实际发布版号与资产以 [GitHub Release](https://github.com/lyzbcy/AirPods-Windows/releases/latest)为准。审计清单 [doc/07-审计修复清单.md](doc/07-审计修复清单.md)。Windows 与 Mac 应用各有独立 CI，不把 Stream Deck helper 的构建当主应用验收。

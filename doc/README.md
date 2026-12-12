@@ -1,6 +1,6 @@
 # AirPods 小助手 · 文档索引
 
-先读项目根 SKILL.md 和 AGENTS.md；本页只做导航。按任务打开对应文档，不要一次通读历史。Windows 当前源码版本在 airpods_buddy.ahk 的 APP_VERSION；**项目内当前状态的唯一入口是 [04-项目进度.md](04-项目进度.md) 顶部最新条目**，其后日期标题均为当时快照。公开发布事实再与 GitHub Release 和 verification/ 原始回执交叉核对，不以旧候选的“草稿／阻断”覆盖最新状态。
+本页为历史文档导航。按任务打开对应文档，不要一次通读历史。Windows 当前源码版本在 airpods_buddy.ahk 的 APP_VERSION；**项目内当前状态的唯一入口是 [04-项目进度.md](04-项目进度.md) 顶部最新条目**，其后日期标题均为当时快照。公开发布事实再与 GitHub Release 和 verification/ 原始回执交叉核对，不以旧候选的“草稿／阻断”覆盖最新状态。
 
 ## 快速事实
 
