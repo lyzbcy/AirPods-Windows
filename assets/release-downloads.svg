@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" role="img" aria-labelledby="title description">
 <title id="title">AirPodsBuddy Release 下载趋势</title>
-<desc id="description">截至 2026-12-16，公开 Release 附件累计 1177 次下载。仅绘制真实快照；包含更新和重复下载，不代表独立用户。</desc>
+<desc id="description">截至 2026-12-16，公开 Release 附件累计 1203 次下载。仅绘制真实快照；包含更新和重复下载，不代表独立用户。</desc>
 <rect x="1" y="1" width="958" height="438" rx="22" fill="#fffdf7" stroke="#e8e1d3"/>
 <g font-family="Segoe UI, Microsoft YaHei, PingFang SC, sans-serif">
 <text x="40" y="47" fill="#262722" font-size="24" font-weight="700">Release 下载趋势</text>
 <text x="40" y="74" fill="#6b7063" font-size="14">AirPodsBuddy · GitHub 公开附件累计下载次数</text>
-<text x="918" y="62" text-anchor="end" fill="#587844" font-size="40" font-weight="700">1,177</text>
+<text x="918" y="62" text-anchor="end" fill="#587844" font-size="40" font-weight="700">1,203</text>
 <text x="918" y="86" text-anchor="end" fill="#6b7063" font-size="13">截至 2026-12-16 · 上海日期</text>
 <path d="M40 110H920" stroke="#e8e1d3"/>
 <text x="76" y="135" fill="#72786a" font-size="12">累计下载次数</text>
@@ -84,7 +84,7 @@
 <path d="M830.00 233.34L849.33 231.52" stroke="#729858" stroke-width="3" fill="none" stroke-dasharray="6 5"/>
 <path d="M849.33 231.52L859.00 231.08" stroke="#729858" stroke-width="3" fill="none"/>
 <path d="M859.00 231.08L868.67 229.95" stroke="#729858" stroke-width="3" fill="none"/>
-<path d="M868.67 229.95L888.00 227.60" stroke="#729858" stroke-width="3" fill="none" stroke-dasharray="6 5"/>
+<path d="M868.67 229.95L888.00 225.34" stroke="#729858" stroke-width="3" fill="none" stroke-dasharray="6 5"/>
 <circle cx="76.00" cy="296.42" r="3.5" fill="#729858" stroke="#fffdf7" stroke-width="1.5"/>
 <circle cx="230.67" cy="281.71" r="3.5" fill="#729858" stroke="#fffdf7" stroke-width="1.5"/>
 <circle cx="240.33" cy="280.93" r="3.5" fill="#729858" stroke="#fffdf7" stroke-width="1.5"/>
@@ -151,9 +151,9 @@
 <circle cx="849.33" cy="231.52" r="3.5" fill="#729858" stroke="#fffdf7" stroke-width="1.5"/>
 <circle cx="859.00" cy="231.08" r="3.5" fill="#729858" stroke="#fffdf7" stroke-width="1.5"/>
 <circle cx="868.67" cy="229.95" r="3.5" fill="#729858" stroke="#fffdf7" stroke-width="1.5"/>
-<circle cx="888.00" cy="227.60" r="3.5" fill="#729858" stroke="#fffdf7" stroke-width="1.5"/>
+<circle cx="888.00" cy="225.34" r="3.5" fill="#729858" stroke="#fffdf7" stroke-width="1.5"/>
 <text x="76.00" y="284.42" text-anchor="middle" fill="#446334" font-size="13" font-weight="700">386</text>
-<text x="888.00" y="215.60" text-anchor="middle" fill="#446334" font-size="13" font-weight="700">1,177</text>
+<text x="888.00" y="213.34" text-anchor="middle" fill="#446334" font-size="13" font-weight="700">1,203</text>
 <text x="76.00" y="355" text-anchor="middle" fill="#72786a" font-size="12">09-23</text>
 <text x="279.00" y="355" text-anchor="middle" fill="#72786a" font-size="12">10-14</text>
 <text x="482.00" y="355" text-anchor="middle" fill="#72786a" font-size="12">11-04</text>
