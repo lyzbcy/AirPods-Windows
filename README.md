@@ -5,26 +5,31 @@
 <h1 align="center">捞鱼Pods管家 · Laoyu Pods</h1>
 
 <p align="center">
-  <strong>耳机刚连过手机？点一下，把蓝牙耳机切回 Windows。</strong><br>
-  Reconnect paired Bluetooth headphones to your Windows PC in one click.
+  <strong>耳机刚连过手机？一键免费回连 Windows。</strong><br>
+  Reconnect paired Bluetooth headphones to your Windows PC for free in one click.
 </p>
 
 <p align="center">
   <a href="https://lyzbcy.github.io/pods.html"><strong>产品介绍与下载 · Download for Windows</strong></a><br>
-  Windows x64 · 免安装 · 基础连接免费
+  Windows x64 · 解压即用 · 基本免费
 </p>
+
+**如果你只想一键免费连耳机，就用捞鱼Pods管家。** 在 Windows 上配对一次，以后打开管家，点「连接耳机」就能发起回连。
+
+## 基本免费，哪些操作要用积分？
+
+- **日常回连、断开都免费。** 不用登录、签到或开会员。积分用完也能继续连接，管家不会限制听歌时长。音乐平台的订阅规则另计。
+- **想试 Pro？** 登录[会员中心](https://pods.lyzbcy.top/)，每天签到可领 2400 积分，余额可累积。非订阅用户点「使用积分体验」后每秒扣 2 分，点「暂停扣分」即可停止。一次签到可换 **20 分钟 Pro 体验**，不是每日上限。订阅有效期内使用 Pro 不扣积分。具体功能取决于耳机和蓝牙适配器。
 
 ## 从手机切回 Windows 11
 
-捞鱼Pods管家是捞鱼工作室做的 Windows 蓝牙耳机管理工具。如果你经常在手机和电脑之间换着听，可以把常用耳机排在第一位，之后直接从托盘发起连接。
-
 1. **第一次用这台电脑**　打开「设置 → 蓝牙和设备 → 添加设备」，让耳机进入配对模式，再选择耳机。已经配过对就跳过这一步。
-2. **切回电脑**　下载 Windows 版，完整解压 ZIP，打开主程序。暂停手机播放，在捞鱼Pods管家确认目标耳机，点主界面的圆形连接键。手机仍占着耳机时，先在手机的蓝牙设置里断开这次连接。
+2. **切回电脑**　下载 Windows 版，完整解压 ZIP，打开主程序。暂停手机播放，在捞鱼Pods管家确认目标耳机，点「连接耳机」。手机仍占着耳机时，先在手机的蓝牙设置里断开这次连接。
 3. **确认声音从哪儿出来**　打开「设置 → 系统 → 声音」，在输出列表里选中耳机。先把音量调低，再播放几秒音乐。
 
 | 平时想做什么 | 在哪里操作 |
 | --- | --- |
-| 连接或断开已配对的耳机 | 单击 Windows 托盘图标，或用主界面的连接键 |
+| 连接或断开已配对的耳机 | 在主界面点「连接耳机」或「断开连接」，也可以右键托盘图标选「一键连接」。 |
 | 在多副耳机里选常用的那副 | 在设备列表用 ▲ 和 ▼ 调整优先级 |
 | 已经连上，但没有声音 | 先检查系统输出，也可以点「重连」让同一副耳机断开后再连接 |
 
@@ -40,22 +45,20 @@
 
 ## Quick start
 
-**Laoyu Pods** is a Windows Bluetooth headphone manager by Laoyu Studio. Basic connection controls are free.
+**Laoyu Pods** is a Windows Bluetooth headphone manager by Laoyu Studio. You can reconnect or disconnect without signing in, subscribing or spending points. Laoyu Pods does not limit listening time. Optional Pro features depend on your hardware. One daily check-in earns 2,400 points, enough for 20 minutes of Pro use. Unused points carry over.
 
 1. Pair your headphones in Windows once. Download and extract the Windows ZIP, then open the app.
 2. Pause playback on your phone. Choose your headphones in Laoyu Pods and click the round button to connect. If the phone holds the connection, disconnect the headphones on your phone first.
 3. Select the headphones under **Settings → System → Sound → Output** and play a short audio clip at low volume. If only one app is silent, check its output in **Volume mixer**.
 
-Use the tray icon to connect or disconnect. If you have several pairs, move your preferred pair to the top of the device list. Reconnection speed varies by device and adapter.
+You can also right-click the tray icon to start a connection. If you have several pairs, move your preferred pair to the top of the device list. Reconnection speed varies by device and adapter.
 
 ## 版本与隐私
 
-公开发行版本、下载包和已知问题以本仓库 **Releases** 为准。仓库中的历史代码和构建说明对应早期版本。设备操作默认在本机完成。检查更新、登录、签到、验证授权和主动提交反馈需要联网。
+公开发行版本、下载包和已知问题以本仓库 [Releases](https://github.com/lyzbcy/AirPods-Windows/releases/latest) 为准。仓库中的历史代码和构建说明对应早期版本。设备操作默认在本机完成。检查更新、登录、签到、验证授权和主动提交反馈需要联网。
 
-[历史开发文档](doc/README.md) · [下载统计](assets/release-downloads.svg) · [统计口径](doc/12-Release下载趋势.md) · [MIT 许可](LICENSE)
+[历史开发文档](doc/README.md) · [下载统计](assets/release-downloads.svg) · [统计口径](doc/12-Release下载趋势.md) · [历史代码的 MIT 许可](LICENSE)
 
-## 致谢
-
-感谢 [ChromuSx/BluetoothDeviceConnector](https://github.com/ChromuSx/BluetoothDeviceConnector) 的蓝牙连接实现、[thqby/ahk2_lib](https://github.com/thqby/ahk2_lib) 的 WebView2 支持，以及 [librepods](https://github.com/librepods-org/librepods) 的协议研究。
+[技术致谢与第三方声明](CREDITS.md)
 
 捞鱼 & 星星布丁
