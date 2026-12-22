@@ -1,121 +1,61 @@
-# 🎧 AirPods 小助手 AirPodsBuddy
-
-<div align="center">
-  <img src="logo.png" alt="AirPodsBuddy" width="200">
-</div>
-
-<div align="center">
-  <img src="https://img.shields.io/badge/Platform-Windows-blue?style=for-the-badge" alt="Platform">
-  <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT License">
-  <img src="https://img.shields.io/badge/Version-1.9.20-brightgreen?style=for-the-badge" alt="Version">
-  <img src="https://img.shields.io/badge/%E5%8D%95%E6%96%87%E4%BB%B6-3.4MB-orange?style=for-the-badge" alt="Single exe 3.4MB">
-</div>
-
 <p align="center">
-<strong>给 Windows 的一口甜：点一下，AirPods 就连上。</strong><br>
-<sub>🏠 <a href=https://lyzbcy.github.io/airpods-buddy.html>产品介绍页</a> · 📦 <a href=https://github.com/lyzbcy/AirPods-Windows/releases/latest>下载</a></sub><br>
-奶油黄白 Apple 风 · 常驻托盘 · 优先级连接 · 无遥测 · 主动反馈可附日志<br>
-<sub>Mac 版开发中（核心：防自动跳走看门狗）→ <a href="mac/AirPodsBuddyMac/README.md">mac/AirPodsBuddyMac/README.md</a></sub>
+  <img src="logo.png" alt="星星布丁" width="112">
 </p>
 
----
+<h1 align="center">捞鱼Pods管家 · Laoyu Pods</h1>
 
-> v1.9.20 已接受偶发 Windows 蓝牙/音频路由失效作为[已知问题](RELEASE_NOTES_v1.9.20.md)公开披露；严格五轮真机验收没有通过。下载请以 [Release 页面](https://github.com/lyzbcy/AirPods-Windows/releases/latest)为准，验收证据见[开发清单](doc/07-审计修复清单.md)。
+<p align="center">
+  <strong>耳机刚连过手机？点一下，把蓝牙耳机切回 Windows。</strong><br>
+  Reconnect paired Bluetooth headphones to your Windows PC in one click.
+</p>
 
-## 🤔 为什么需要它？（和系统设置比一比）
+<p align="center">
+  <a href="https://lyzbcy.github.io/pods.html"><strong>产品介绍与下载 · Download for Windows</strong></a><br>
+  Windows x64 · 免安装 · 基础连接免费
+</p>
 
-在 iPhone 上连 AirPods：开盖，弹窗，点一下。
-在 Windows 上连 AirPods：**没有弹窗**——Windows 不支持 Apple 的私有协议，
-每次都要：
+## 从手机切回 Windows 11
 
-| | Windows 原生 | AirPods 小助手 |
-|---|---|---|
-| 连接步骤 | 设置 → 蓝牙和其他设备 → 找到设备 → 点连接（4~5 步） | **单击托盘图标 / 点一下大圆钮（1 步）** |
-| 耳机好几个 | 每次都要自己找哪个是哪个 | **按你的优先级自动挑**（支持 ▲▼ 排序） |
-| 断开 | 再进设置点断开 | 右键托盘 → 一键断开全部 |
-| 音质 | 容易连成低音质通话模式（HFP） | 默认 A2DP+HFP 完整模式 |
-| 常驻 | 无 | 托盘常驻 + 开机自启，不占任务栏 |
+捞鱼Pods管家是捞鱼工作室做的 Windows 蓝牙耳机管理工具。如果你经常在手机和电脑之间换着听，可以把常用耳机排在第一位，之后直接从托盘发起连接。
 
-> 类似需求的知名开源项目还有
-> [AirPodsDesktop](https://github.com/SpriteOvO/AirPodsDesktop)、
-> [PodBridge](https://github.com/bhemsen/PodBridge)、
-> [MagicPods](https://apps.microsoft.com/detail/9p6skkfkshkm)——
-> 它们证明了一件事：**Windows 用户苦"连 AirPods 繁琐"久矣**。
-> 我们的差异点：**3.4MB 单文件、零依赖零后台服务、纯本地零遥测、优先级连接、界面是和星星布丁一起调出来的米白可爱风** 💕
+1. **第一次用这台电脑**　打开「设置 → 蓝牙和设备 → 添加设备」，让耳机进入配对模式，再选择耳机。已经配过对就跳过这一步。
+2. **切回电脑**　下载 Windows 版，完整解压 ZIP，打开主程序。暂停手机播放，在捞鱼Pods管家确认目标耳机，点主界面的圆形连接键。手机仍占着耳机时，先在手机的蓝牙设置里断开这次连接。
+3. **确认声音从哪儿出来**　打开「设置 → 系统 → 声音」，在输出列表里选中耳机。先把音量调低，再播放几秒音乐。
 
-## ✨ 功能
+| 平时想做什么 | 在哪里操作 |
+| --- | --- |
+| 连接或断开已配对的耳机 | 单击 Windows 托盘图标，或用主界面的连接键 |
+| 在多副耳机里选常用的那副 | 在设备列表用 ▲ 和 ▼ 调整优先级 |
+| 已经连上，但没有声音 | 先检查系统输出，也可以点「重连」让同一副耳机断开后再连接 |
 
-- 🚀 **一键连接/断开**：大圆钮一点即连；**左键单击托盘图标直接切换**（右键才弹菜单）
-- 🧚 **星星布丁小宠物**：点托盘后她从右下角弹出来陪你等连接——等待张望→
-  连上开心跳跃撒💕→断开挥手拜拜，全帧动画+桌面级透明（素材取自
-  Codex 版星星布丁宠物精灵图）
-- 🥇 **设备优先级**：列表 ▲▼ 调整顺序，"一键连接"永远先连你最想要的那个；
-  苹果设备（AirPods / Beats）默认排前面，其他耳机标"其他"不捣乱
-- 🔵 **三态托盘图标**：未连接=可爱脸 / 已连接=心动脸+绿环 / 连接中=加油脸+旋转弧
-- 🎨 **Apple 风界面**：奶油黄白底+蜂蜜金主按钮，macOS 级克制质感，长名字优雅截断
-- 🖱️ **无边框窗口可拖动**：按住顶栏/标题区即可移动
-- ℹ️ 降噪/通透：Windows 用户态无法访问 Apple 控制通道（需内核驱动，见
-  [MagicPods](https://github.com/steam3d/MagicPods-Windows) 路线），菜单内已
-  诚实说明并指路；Mac 版不存在此限制
-- 🖥️ **托盘常驻**：关窗=缩托盘，开机自启，随时唤出
-- 🔒 **纯本地**：连接诊断主要在本地完成；网络仅用于更新及用户主动提交的反馈（可勾选日志）
-- 🔄 **自动更新**：有新版弹窗一键升级
-- 📋 **日志排查**：出错不弹窗吓人，全记在本地日志里
+## 显示已连接，为什么没声音？
 
-## 📥 下载使用（三步）
+先在 Windows 的「系统 → 声音 → 输出」里找耳机。**切换输出只能选择当前可用的设备。**
 
-1. 到 [Releases](https://github.com/lyzbcy/AirPods-Windows/releases/latest) 下载 `AirPodsBuddy-Windows.zip`
-2. 解压，双击 `AirPodsBuddy.exe`（无需安装；建议放到固定位置）
-3. 耳机先在 Windows 蓝牙设置里配对过一次，之后就只用点它了
+- **找不到耳机**　检查耳机是否还连着手机，再从电脑的蓝牙设备列表发起连接。
+- **能找到耳机，但听不到测试音**　确认选中了正确的设备，检查静音和音量，再试一次重连。
+- **测试音正常，只有会议或游戏没声**　检查 Windows 音量混合器和应用里的扬声器设置。开麦后声音变闷时，可以试用电脑麦克风输入、耳机输出。
 
-> ⚠️ 个别安全软件可能误报/拦截 AHK 编译的程序（毕竟它会操作蓝牙），
-> 请加入信任列表。程序纯本地运行，可自行审计源码。
->
-> 💡 极少数精简版系统缺少微软 WebView2 组件（首次运行会自动引导安装，
-> 约 2MB 官方包；断网时也会自动借用本机 Edge 内核，无需手动处理）。
-> 注意：**单独安装 Edge 浏览器解决不了这个问题**——程序用的是独立的
-> WebView2 Runtime。
+不同蓝牙适配器和耳机的表现有差异，部分环境可能连接或断开较慢，也可能显示已连接但无声。仍有问题时，请通过应用内「问题反馈」说明系统版本、耳机型号和卡在哪一步。提交前可自行决定是否附上日志。
 
-## 📈 Release 下载趋势
+## Quick start
 
-![AirPodsBuddy Release 附件累计下载趋势](assets/release-downloads.svg)
+**Laoyu Pods** is a Windows Bluetooth headphone manager by Laoyu Studio. Basic connection controls are free.
 
-统计所有公开 Release 附件的累计下载次数，**包含版本更新和重复下载，不代表独立用户数**。图中只画真实采集快照，缺少逐日记录的区间用虚线连接。每天自动更新；[原始数据](assets/release-downloads.json) · [统计口径与维护说明](doc/12-Release下载趋势.md)。
+1. Pair your headphones in Windows once. Download and extract the Windows ZIP, then open the app.
+2. Pause playback on your phone. Choose your headphones in Laoyu Pods and click the round button to connect. If the phone holds the connection, disconnect the headphones on your phone first.
+3. Select the headphones under **Settings → System → Sound → Output** and play a short audio clip at low volume. If only one app is silent, check its output in **Volume mixer**.
 
-## ❓ 常见问题
+Use the tray icon to connect or disconnect. If you have several pairs, move your preferred pair to the top of the device list. Reconnection speed varies by device and adapter.
 
-**AirPods 5 等新耳机如何配对？连上却没有声音怎么办？**
+## 版本与隐私
 
-AirPods 5 可以作为蓝牙耳机与非 Apple 设备配对；本程序目前只验证了已配对设备的经典蓝牙音频端点，**尚无 AirPods 5 真机日志或听音验收**，不能保证每台 Windows 电脑都能连接。AirPods 5 / AirPods 4 / AirPods Pro 3 的配对方式：耳机放在充电盒内、打开盒盖，轻点盒体正面两下，直到指示灯闪白，再在 Windows「设置 → 蓝牙和设备 → 添加设备」中选择耳机。见 [Apple 配对说明](https://support.apple.com/en-ge/guide/airpods/dev499c9718b/web)。Apple 的 [AirPods 5 技术规格](https://support.apple.com/en-euro/148759)列出 Bluetooth 5.3，并未说明其支持 LE Audio；不能凭 Windows 的 LE Audio 更新推断这就是故障根因。
+公开发行版本、下载包和已知问题以本仓库 **Releases** 为准。仓库中的历史代码和构建说明对应早期版本。设备操作默认在本机完成。检查更新、登录、签到、验证授权和主动提交反馈需要联网。
 
-连接异常时，请按影响范围由小到大手动检查：
+[历史开发文档](doc/README.md) · [下载统计](assets/release-downloads.svg) · [统计口径](doc/12-Release下载趋势.md) · [MIT 许可](LICENSE)
 
-1. 在 Windows 声音设置确认**实际默认播放设备**是耳机，并试听；「蓝牙已连接」不等于音频端点已就绪。
-2. 如果 Windows 自带「连接」也失败，先手动关闭再开启**电脑蓝牙**，然后重试；这会短暂影响本机所有蓝牙设备，程序不会代做。
-3. 仍失败时，仅遗忘这副耳机并按上面的白灯步骤重新配对；这会重建这副耳机与本机的配对。
-4. 最后再重启电脑。上述顺序来自本机用户恢复经验，不是已证实的通用根因或自动修复。
+## 致谢
 
-仍未恢复时，在程序底部点「问题反馈（可附日志）」，选相符问题并保留日志勾选，填写 Windows 版本、耳机在 Windows 显示的**准确名称**、失败发生在发现/配对/连接/播放哪一步。只有口头「AirPods 5 不支持」反馈，尚无法做型号专属真机结论。
+感谢 [ChromuSx/BluetoothDeviceConnector](https://github.com/ChromuSx/BluetoothDeviceConnector) 的蓝牙连接实现、[thqby/ahk2_lib](https://github.com/thqby/ahk2_lib) 的 WebView2 支持，以及 [librepods](https://github.com/librepods-org/librepods) 的协议研究。
 
-## 🛠 开发者
-
-- 技术栈：AutoHotkey v2 + WebView2（系统自带 Edge 内核），编译为单文件 exe
-- 完整文档在 [`doc/`](doc/README.md)（渐进式披露：初心 / 原理 / 技术方案 / 进度 / 踩坑记录）
-- 构建：改 `webui/index.html` → `webui/build_ui.ps1` → Ahk2Exe 编译（详见 doc/02）
-
-## 🙏 致谢
-
-- 蓝牙核心逻辑复用自 [ChromuSx/BluetoothDeviceConnector](https://github.com/ChromuSx/BluetoothDeviceConnector)（MIT）
-- WebView2 承载使用 [thqby 的 WebView2-AHK 库](https://github.com/thqby/ahk2_lib)
-- 降噪/通透切换基于 [librepods](https://github.com/librepods-org/librepods) 项目逆向发现的
-  Apple AAP 协议规范（L2CAP 服务 `74ec2172-...` + 0x0D 监听模式指令）独立实现，
-  感谢他们的开创性逆向工作 🙏（协议规范以事实引用，实现为本项目独立编写）
-- 用爱发电 · 捞鱼 & 星星布丁 💕
-
-## 📄 License
-
-MIT
-
-## 维护与验收
-
-当前源码 v1.9.20；实际发布版号与资产以 [GitHub Release](https://github.com/lyzbcy/AirPods-Windows/releases/latest)为准。审计清单 [doc/07-审计修复清单.md](doc/07-审计修复清单.md)。Windows 与 Mac 应用各有独立 CI，不把 Stream Deck helper 的构建当主应用验收。
+捞鱼 & 星星布丁
