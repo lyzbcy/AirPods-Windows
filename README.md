@@ -33,6 +33,17 @@
 | 在多副耳机里选常用的那副 | 在设备列表用 ▲ 和 ▼ 调整优先级 |
 | 已经连上，但没有声音 | 先检查系统输出，也可以点「重连」让同一副耳机断开后再连接 |
 
+## 为什么点托盘图标只打开了窗口？
+
+日常回连免费。捞鱼Pods管家的左键默认是「打开主界面」。第一次在 Windows 配对后，两种方式都能发起回连：
+
+- **保留默认设置**：右键点托盘图标，选「一键连接」。
+- **改成左键单击回连**：打开管家「设置」→「左键单击托盘图标」→「快速连接 / 断开」→「完成」。
+
+开启后，先把鼠标停在图标上。提示「左键连接」时，单击会按设备优先级发起连接；提示「左键断开」时，单击会断开当前耳机。多副同时连接时，提示「左键选择耳机」，单击后再选要断开的那一副。右键的「一键断开」会尝试断开所有已连接的耳机。
+
+[查看设置图和三种托盘提示](https://lyzbcy.github.io/posts/windows-pods-reconnect/#为什么点托盘图标只打开了窗口)
+
 ## 显示已连接，为什么没声音？
 
 先在 Windows 的「系统 → 声音 → 输出」里找耳机。**切换输出只能选择当前可用的设备。**
@@ -52,6 +63,8 @@
 3. Select the headphones under **Settings → System → Sound → Output** and play a short audio clip at low volume. If only one app is silent, check its output in **Volume mixer**.
 
 You can also right-click the tray icon to start a connection. If you have several pairs, move your preferred pair to the top of the device list. Reconnection speed varies by device and adapter.
+
+By default, left-clicking the tray icon opens the main window. To reconnect with one click, open Settings, change the tray left-click action to quick connect / disconnect, and save. Hover first: if one pair is already connected, clicking disconnects it. With multiple pairs connected, you can choose which pair to disconnect.
 
 ## 版本与隐私
 
