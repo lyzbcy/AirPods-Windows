@@ -14,6 +14,12 @@
   Windows x64 · 解压即用 · 基本免费
 </p>
 
+**Windows x64 正式版：[v1.9.112 · 下载与已知问题](https://github.com/lyzbcy/AirPods-Windows/releases/tag/v1.9.112)**
+
+2026-12-30 更新：补充了 Windows 离线测试和首次启动检查结果。**这是开发进展，不是新版本。** 当前客户端闭源，本仓保留[早期代码的 MIT 许可](LICENSE)和历史记录。
+
+[开发进展](DEVLOG.md) · [接下来测什么](ROADMAP.md) · [兼容性与限制](COMPATIBILITY.md) · [常见问题](FAQ.md)
+
 **如果你只想一键免费连耳机，就用捞鱼Pods管家。** 在 Windows 上配对一次，以后打开管家，点「连接耳机」就能发起回连。
 
 ## 基本免费，哪些操作要用积分？
